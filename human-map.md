@@ -14,6 +14,7 @@
 src/
   main.tsx                         Монтирование React в HTML-страницу
   App.tsx                          Демонстрация: редактор и JSON-превью
+  exampleDocument.ts               Подготовленные данные демонстрации
   App.css                          Раскладка демонстрационной страницы
   index.css                        Общие стили страницы
   editor/
@@ -28,7 +29,6 @@ src/
     model/
       noteDocument.ts              Внешние типы и создание обычного абзаца
       noteDocumentConverter.ts     Преобразование внешних блоков и Tiptap JSON
-      exampleDocument.ts           Подготовленные данные демонстрации
       tests/
         noteDocumentConverter.test.ts
     identity/
@@ -52,7 +52,7 @@ src/
 | Что происходит при Enter и Backspace? | [PlainParagraph.ts](src/editor/PlainParagraph.ts) |
 | Как работает вставка нескольких строк? | [plainTextPaste.ts](src/editor/plainTextPaste.ts) |
 | Почему ID не дублируются после разделения? | [paragraphIdentity.ts](src/editor/identity/paragraphIdentity.ts) и [BlockIdentityExtension.ts](src/editor/identity/BlockIdentityExtension.ts) |
-| Где изменить исходный текст демонстрации? | [exampleDocument.ts](src/editor/model/exampleDocument.ts) |
+| Где изменить исходный текст демонстрации? | [exampleDocument.ts](src/exampleDocument.ts) |
 | Как проверить редактор вручную? | [README.md](README.md), раздел «Ручная проверка» |
 
 ## Как проходят данные
@@ -72,7 +72,7 @@ App: exampleDocument (NoteDocument)
   --> App: обновление JSON-превью
 ```
 
-Содержимое редактируется в Tiptap. React-состояние в App.tsx хранит снимок для превью и не управляет документом редактора.
+Содержимое редактируется в Tiptap. React-состояние в App.tsx хранит снимок для превью и не управляет документом редактора. Стартовые данные exampleDocument.ts принадлежат демонстрации рядом с App.tsx и используют только публичный тип NoteDocument из ./editor, без внутренних фабрик редактора.
 
 `initialContent` применяется при создании компонента. Для другой заметки компонент перемонтируют, например меняя React key. `onChange` вызывается после изменения документа без debounce; начальная загрузка и перемещение курсора его не вызывают.
 

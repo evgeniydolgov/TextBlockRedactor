@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { TextEditor } from './editor'
-import { exampleDocument } from './editor/model/exampleDocument'
+import { exampleDocument } from './exampleDocument'
 import './App.css'
 
 function App() {
