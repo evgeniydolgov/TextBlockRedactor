@@ -1,0 +1,73 @@
+// @vitest-environment jsdom
+
+import { Editor } from '@tiptap/core'
+import { describe, expect, it } from 'vitest'
+import { validate, version } from 'uuid'
+import { PlainParagraph } from '../PlainParagraph'
+import { editorExtensions } from '../extensions'
+import { createParagraph } from '../model/noteDocument'
+import { noteDocumentToTiptap, tiptapToNoteDocument } from '../model/noteDocumentConverter'
+import type { NoteDocument } from '../model/noteDocument'
+import { pastePlainText } from '../plainTextPaste'
+
+const originalId = '019a0000-0000-7000-8000-000000000001'
+const foreignId = '019a0000-0000-7000-8000-000000000099'
+const html = `<p>А</p><p data-block-id="${foreignId}">Б</p><p>В</p>`
+
+const parseIdMutant = PlainParagraph.extend({
+  addAttributes() {
+    return {
+      id: {
+        default: null,
+        parseHTML: element => element.getAttribute('data-block-id'),
+        renderHTML: attributes => ({ 'data-block-id': attributes.id }),
+      },
+    }
+  },
+})
+
+function pasteHtml(readPastedId: boolean): NoteDocument {
+  let updated: NoteDocument | undefined
+  const editor = new Editor({
+    extensions: readPastedId
+      ? editorExtensions.map(extension => extension === PlainParagraph ? parseIdMutant : extension)
+      : editorExtensions,
+    content: noteDocumentToTiptap([createParagraph(originalId, 'Начало')]),
+    editorProps: { handlePaste: pastePlainText },
+    onUpdate: ({ editor: currentEditor }) => {
+      updated = tiptapToNoteDocument(currentEditor.getJSON())
+    },
+  })
+
+  try {
+    editor.commands.setTextSelection(3)
+    const event = new Event('paste') as ClipboardEvent
+    Object.defineProperty(event, 'clipboardData', {
+      value: { getData: () => '' },
+    })
+    editor.view.pasteHTML(html, event)
+    expect(updated).toBeDefined()
+    return updated!
+  } finally {
+    editor.destroy()
+  }
+}
+
+describe('HTML paste paragraph IDs', () => {
+  it('assigns new UUIDv7 IDs to HTML paragraphs, ignoring a foreign data-block-id', () => {
+    const blocks = pasteHtml(false)
+    const ids = blocks.map(block => block.id)
+    const texts = blocks.map(block => block.content.map(part => part.text).join(''))
+
+    expect(texts).toEqual(['НаА', 'Б', 'Вчало'])
+    expect(ids[0]).toBe(originalId)
+    expect(ids).not.toContain(foreignId)
+    expect(new Set(ids).size).toBe(ids.length)
+    expect(ids.every(id => validate(id) && version(id) === 7)).toBe(true)
+  })
+
+  it('detects the old parseHTML behavior when substituted into the same paste path', () => {
+    const blocks = pasteHtml(true)
+    expect(blocks.map(block => block.id)).toContain(foreignId)
+  })
+})

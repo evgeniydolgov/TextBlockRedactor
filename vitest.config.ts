@@ -1,0 +1,12 @@
+import { defineConfig } from 'vitest/config'
+
+export default defineConfig({
+  test: {
+    environment: 'node',
+    include: [
+      'src/editor/model/tests/noteDocumentConverter.test.ts',
+      'src/editor/identity/tests/paragraphIdentity.test.ts',
+      'src/editor/tests/htmlPaste.test.ts',
+    ],
+  },
+})
