@@ -4,6 +4,8 @@
   border: 1px solid #ccd2d8;
   border-radius: 8px;
   background: #fff;
+  color: #1c2833;
+  caret-color: currentColor;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }

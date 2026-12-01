@@ -30,3 +30,28 @@
   background: #eef1f5;
   font-size: 13px;
 }
+
+.integration-demo {
+  margin-top: 48px;
+}
+
+.example-selector {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 16px 0;
+}
+
+.example-selector button {
+  padding: 8px 12px;
+  border: 1px solid #ccd2d8;
+  border-radius: 6px;
+  background: #fff;
+  color: #243746;
+  cursor: pointer;
+}
+
+.example-selector button[aria-pressed='true'] {
+  border-color: #315fba;
+  background: #e8efff;
+}
