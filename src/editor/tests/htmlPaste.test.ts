@@ -3,7 +3,7 @@
 import { Editor } from '@tiptap/core'
 import { describe, expect, it } from 'vitest'
 import { validate, version } from 'uuid'
-import { PlainParagraph } from '../PlainParagraph'
+import { PlainParagraph } from '../paragraph/PlainParagraph'
 import { editorExtensions } from '../extensions'
 import { createParagraph } from '../model/noteDocument'
 import { noteDocumentToTiptap, tiptapToNoteDocument } from '../model/noteDocumentConverter'

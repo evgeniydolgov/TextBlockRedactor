@@ -7,6 +7,7 @@ export default defineConfig({
       'src/editor/model/tests/noteDocumentConverter.test.ts',
       'src/editor/identity/tests/paragraphIdentity.test.ts',
       'src/editor/tests/htmlPaste.test.ts',
+      'src/editor/tests/paragraphKeyboard.test.ts',
       'src/integration/tests/editorDocument.test.ts',
       'src/integration/tests/TextBlockRedactor.test.tsx',
     ],
