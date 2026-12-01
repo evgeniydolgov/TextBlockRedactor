@@ -1,12 +1,10 @@
 import { useState } from 'react'
-import { TextEditor } from './editor'
-import { exampleDocument } from './exampleDocument'
+import { TransferDemo } from './demo/TransferDemo'
 import { TextBlockRedactor } from './integration'
 import { exampleEditors } from './exampleEditors'
 import './App.css'
 
 function App() {
-  const [document, setDocument] = useState(exampleDocument)
   const [selectedExample, setSelectedExample] = useState(exampleEditors[0])
 
   return (
@@ -15,11 +13,7 @@ function App() {
         <h1>Текстовый редактор</h1>
         <p>Обычный текст. Enter — новый абзац, Backspace — объединение в начале абзаца.</p>
       </header>
-      <TextEditor initialContent={exampleDocument} onChange={setDocument} />
-      <section className="document-preview" aria-labelledby="document-preview-title">
-        <h2 id="document-preview-title">Документ</h2>
-        <pre>{JSON.stringify(document, null, 2)}</pre>
-      </section>
+      <TransferDemo />
       <section className="integration-demo" aria-labelledby="integration-demo-title">
         <h2 id="integration-demo-title">Подключение через editor</h2>
         <p>Пример первичной загрузки из editor.document. Локальные правки не меняют исходный объект и не сохраняются.</p>

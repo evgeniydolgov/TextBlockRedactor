@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { createParagraph } from '../../editor/model/noteDocument'
 import { createLocalDraftStore } from '../index'
-import { memoryStorage } from './memoryStorage'
+import { memoryStorage } from '../../demo/memoryStorage'
 
 const id = '019a0000-0000-7000-8000-000000000001'
 

@@ -11,6 +11,7 @@ export default defineConfig({
       'src/integration/tests/editorDocument.test.ts',
       'src/integration/tests/TextBlockRedactor.test.tsx',
       'src/transfer/tests/*.test.ts',
+      'src/demo/tests/*.test.tsx',
     ],
   },
 })

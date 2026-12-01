@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createParagraph, type NoteDocument } from '../../editor/model/noteDocument'
 import { createDocumentTransfer, createLocalDraftStore, DeliveryRejected, type DraftStore } from '../index'
-import { memoryStorage } from './memoryStorage'
+import { memoryStorage } from '../../demo/memoryStorage'
 
 const id = '019a0000-0000-7000-8000-000000000001'
 const doc = (text: string): NoteDocument => [createParagraph(id, text)]
