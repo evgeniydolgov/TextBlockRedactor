@@ -47,13 +47,14 @@ ID должны быть уникальными UUID v7. `content` допуск�
 
 ## Перенос в приложение
 
-Для ручного подключения скопируйте исходники `src/editor/` и `src/integration/`
+Для подключения с сохранением скопируйте `src/editor/`, `src/integration/` и `src/transfer/`
 без папок `tests/` в одну общую папку целевого приложения. Сохраните соседство:
 
 ```text
 text-block-redactor/
   editor/
   integration/
+  transfer/
 ```
 
 Например, при размещении в `src/vendor/text-block-redactor/` импорт будет таким:
@@ -75,10 +76,87 @@ import { TextBlockRedactor } from 'src/vendor/text-block-redactor/integration'
 `key={activeNote.id}` и создание `editor` оставьте прежними. Импорт
 `BlockNoteView`, если больше не используется, можно убрать.
 
-Сейчас поддерживается только prop `editor`. Остальные props исходного view и
-его children в новый JSX не переносятся: `theme`, `editable`, меню, обработчики
-клика и `onChange` не реализованы в этой оболочке. Содержимое `NoteSideMenuMemo`
-относится к BlockNote и не подключается к нашему Tiptap.
+Оболочка принимает `editor` и необязательный `onChange(document)`. Для режима
+только чтения используйте представление приложения. Оболочка редактируема.
+
+## Сохранение через BlocksAgent
+
+Монтируйте компонент ниже в ветке, где загрузка серверных `blocks` завершена,
+заметка состоит из поддерживаемых абзацев, `isEditable` и
+`ffBlockOperationsEnable` включены. Передайте `key={noteId}` при смене заметки.
+Пустой массив означает загруженную пустую заметку. Для этой ветки используйте
+один механизм сохранения: старые `useNoteSaveChanges` и `useNoteFunctions`
+монтируются только в ветке BlockNote. В них есть эффекты, которые могут
+сохранять заметку даже при закомментированном `BlockNoteView`.
+
+Пример для размещения рядом с каталогами `integration/` и `transfer/`:
+
+```tsx
+import { useLayoutEffect, useRef, useState } from 'react'
+import { updateBlock, updateBlocksOperations } from 'src/agents/BlocksAgent'
+import { BlocksOperation } from 'src/types/BlockTypes'
+import { TextBlockRedactor, editorDocumentToNoteDocument } from './integration'
+import {
+  createDocumentTransfer, createRestDelivery, type DocumentTransfer,
+  type TransferIssue,
+} from './transfer'
+
+const deliver = createRestDelivery({
+  updateBlock,
+  updateBlocksOperations: ({ noteId, operations }) => updateBlocksOperations({
+    noteId,
+    operations: operations.map(op => op.operation === 'DELETE'
+      ? { ...op, operation: BlocksOperation.DELETE }
+      : { ...op, operation: BlocksOperation.CREATE }),
+  }),
+})
+
+export function WritableNote({ noteId, blocks }: { noteId: string; blocks: unknown[] }) {
+  const [confirmed] = useState(() => editorDocumentToNoteDocument({ document: blocks }))
+  const session = useRef<DocumentTransfer | null>(null)
+  const [issue, setIssue] = useState<TransferIssue | null>(null)
+
+  useLayoutEffect(() => {
+    const transfer = createDocumentTransfer({ noteId, confirmed, deliver, onIssue: setIssue })
+    session.current = transfer
+    return () => {
+      transfer.close()
+      session.current = null
+    }
+  }, [noteId, confirmed])
+
+  return <>
+    <TextBlockRedactor editor={{ document: confirmed }}
+      onChange={document => session.current?.update(document)} />
+    {issue && <p role="alert">{String(issue.error)}</p>}
+  </>
+}
+```
+
+Для показа и базы сравнения пример берёт одни серверные блоки. Уже созданный
+`editor` также можно передать оболочке, если его исходный документ получен из
+той же загрузки. У пустой заметки подтверждённая база — `[]`. Первый введённый
+абзац будет отправлен через CREATE с ID, выданным редактором.
+
+После правки `update` записывает снимок в localStorage. Через секунду тишины
+трансфер отправляет полный одиночный блок через PUT либо один диапазон через
+POST. Ответ относится только к отправленному снимку. Для восстановления позже
+можно прочитать `createLocalDraftStore().read(noteId)` из `./transfer`.
+Каждая запись содержит `sessionId` и `document`. При новом открытии приложение
+показывает серверный документ и сохраняет старый черновик отдельно.
+
+### Обработка ошибок приложением
+
+- `storage` означает сбой доступа к черновику. Текущий снимок доступен трансферу
+  в памяти, отправка продолжается. После закрытия вкладки этот снимок может быть потерян.
+- Для гарантированного отказа без записи клиент может отклонить Promise с
+  `new DeliveryRejected(message)` из `./transfer`. Когда причина устранена,
+  вызовите `session.current?.retry()` для повторной отправки актуального снимка.
+- Любая другая ошибка доставки даёт `reconcile`. Если API сообщает о частичном
+  успехе в теле ответа, обёртка клиента должна отклонить Promise. Заново загрузите
+  блоки этой заметки и передайте их в `transfer.reconcile(editorDocumentToNoteDocument({ document: blocks }))`.
+  Для асинхронного чтения сохраните ссылку на исходную сессию до начала запроса.
+  Закрытая сессия проигнорирует результат. Вызов с новой базой сохраняет локальный текст.
 
 ## Жизненный цикл и ограничения
 
@@ -87,10 +165,9 @@ import { TextBlockRedactor } from 'src/vendor/text-block-redactor/integration'
 Для другой заметки необходимо перемонтирование. В исходном приложении его
 обеспечивает `key={activeNote.id}` на родительском `NoteEditor`.
 
-Локальный ввод работает только внутри нашего Tiptap. Он не меняет переданный
-BlockNote и не вызывает `onChangeNote` или сохранение приложения. После
-перезагрузки приложения локальные правки не восстановятся. Обратная связь,
-API, синхронизация, режим чтения и полное повторение UI остаются следующими этапами.
+Без `onChange` ввод остаётся в памяти. С обработчиком оболочка выдаёт
+NoteDocument после каждой правки. Исходный BlockNote сохраняет собственное
+состояние. При закрытии сессии таймер отменяется, её черновик остаётся на диске.
 
 ## Самостоятельная проверка
 
@@ -107,8 +184,9 @@ API, синхронизация, режим чтения и полное пов�
    с исходным `id`. Несколько текстовых фрагментов отображаются одним абзацем.
 3. Смену заметки: после перемонтирования виден новый документ без старого текста.
 4. Пустую заметку: отображается доступный для ввода пустой абзац.
-5. Локальную правку: она не меняет исходный `editor.document` и не запускает
-   сохранение через новую оболочку. Это ожидаемое ограничение текущего этапа.
+5. В режиме сохранения изменить один блок и дождаться PUT. Затем изменить блоки
+   2 и 6 из 10 в пределах секунды. В одном POST должны быть DELETE пяти ID и
+   CREATE пяти блоков с прежними ID между блоками 1 и 7.
 
 Локальные тесты с jsdom не подтверждают работу реального экземпляра BlockNote
 в приложении. Браузерную проверку агент не выполняет.

@@ -10,6 +10,7 @@ export default defineConfig({
       'src/editor/tests/paragraphKeyboard.test.ts',
       'src/integration/tests/editorDocument.test.ts',
       'src/integration/tests/TextBlockRedactor.test.tsx',
+      'src/transfer/tests/*.test.ts',
     ],
   },
 })

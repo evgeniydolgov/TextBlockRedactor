@@ -1,16 +1,16 @@
 import { useState } from 'react'
-import { TextEditor } from '../editor'
+import { TextEditor, type NoteDocument } from '../editor'
 import { editorDocumentToNoteDocument } from './editorDocument'
 import type { EditorDocumentSource } from './editorDocument'
 
 export type TextBlockRedactorProps = {
   editor: EditorDocumentSource
+  onChange?: (document: NoteDocument) => void
 }
 
-// Rendering-only integration: local changes are not sent back to BlockNote.
 const ignoreLocalChanges = () => {}
 
-export function TextBlockRedactor({ editor }: TextBlockRedactorProps) {
+export function TextBlockRedactor({ editor, onChange = ignoreLocalChanges }: TextBlockRedactorProps) {
   const [initialContent] = useState(() => editorDocumentToNoteDocument(editor))
-  return <TextEditor initialContent={initialContent} onChange={ignoreLocalChanges} />
+  return <TextEditor initialContent={initialContent} onChange={onChange} />
 }

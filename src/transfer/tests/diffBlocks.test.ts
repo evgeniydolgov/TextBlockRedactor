@@ -1,0 +1,56 @@
+import { describe, expect, it } from 'vitest'
+import { createParagraph, type NoteDocument } from '../../editor/model/noteDocument'
+import { diffBlocks } from '../index'
+
+const id = (n: number) => `019a0000-0000-7000-8000-${String(n).padStart(12, '0')}`
+const block = (n: number, text = `text ${n}`) => createParagraph(id(n), text)
+
+function apply(base: NoteDocument, change: NonNullable<ReturnType<typeof diffBlocks>>): NoteDocument {
+  if (change.kind === 'edit') {
+    return base.map((old) => old.id === change.block.id ? change.block : old)
+  }
+  const first = change.deletedIds.length
+    ? base.findIndex((old) => old.id === change.deletedIds[0])
+    : change.after === null ? 0 : base.findIndex((old) => old.id === change.after) + 1
+  expect(first).toBeGreaterThanOrEqual(0)
+  expect(base.slice(first, first + change.deletedIds.length).map((old) => old.id)).toEqual(change.deletedIds)
+  expect(first === 0 ? null : base[first - 1].id).toBe(change.after)
+  expect(base[first + change.deletedIds.length]?.id ?? null).toBe(change.before)
+  return [...base.slice(0, first), ...change.blocks, ...base.slice(first + change.deletedIds.length)]
+}
+
+describe('diffBlocks (1.1)', () => {
+  it('skips equal snapshots and ignores object identity', () => {
+    const base = [block(1), block(2)]
+    expect(diffBlocks(base, structuredClone(base))).toBeNull()
+  })
+
+  it('uses an edit for exactly one existing block with the same ID and order', () => {
+    const base = [block(1), block(2), block(3)]
+    const latest = [base[0], block(2, 'new text'), base[2]]
+    const change = diffBlocks(base, latest)
+    expect(change).toEqual({ kind: 'edit', block: latest[1] })
+    expect(apply(base, change!)).toEqual(latest)
+  })
+
+  const cases: [string, NoteDocument, NoteDocument, string[], string[], string | null, string | null][] = [
+    ['ID replacement', [block(1), block(2), block(3)], [block(1), block(4), block(3)], [id(2)], [id(4)], id(1), id(3)],
+    ['split', [block(1), block(2), block(3)], [block(1), block(2, 'first half'), block(4, 'second half'), block(3)], [id(2)], [id(2), id(4)], id(1), id(3)],
+    ['merge', [block(1), block(2), block(4), block(3)], [block(1), block(2, 'merged'), block(3)], [id(2), id(4)], [id(2)], id(1), id(3)],
+    ['insert at start', [block(1), block(2)], [block(3), block(1), block(2)], [], [id(3)], null, id(1)],
+    ['insert at end', [block(1), block(2)], [block(1), block(2), block(3)], [], [id(3)], id(2), null],
+    ['delete at start', [block(1), block(2)], [block(2)], [id(1)], [], null, id(2)],
+    ['delete at end', [block(1), block(2)], [block(1)], [id(2)], [], id(1), null],
+    ['reorder IDs', [block(1), block(2), block(3)], [block(2), block(1), block(3)], [id(1), id(2)], [id(2), id(1)], null, id(3)],
+  ]
+
+  it.each(cases)('%s produces a replaceable range', (_name, base, latest, deletedIds, createdIds, after, before) => {
+    const change = diffBlocks(base, latest)
+    expect(change?.kind).toBe('range')
+    if (!change || change.kind !== 'range') return
+    expect(change.deletedIds).toEqual(deletedIds)
+    expect(change.blocks.map((item) => item.id)).toEqual(createdIds)
+    expect([change.after, change.before]).toEqual([after, before])
+    expect(apply(base, change)).toEqual(latest)
+  })
+})
