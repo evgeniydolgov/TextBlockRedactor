@@ -1,6 +1,6 @@
 import { v4 as uuidv4, v7 as uuidv7 } from 'uuid'
 import type { NoteDocument } from '../editor'
-import { editorDocumentToNoteDocument } from '../integration/editorDocument'
+import { blocksToNoteDocument } from '../integration/blocksToNoteDocument'
 
 type DraftRecord = { sessionId: string; document: NoteDocument }
 type StoredDraft = DraftRecord & { writeId: string }
@@ -45,7 +45,7 @@ export function createLocalDraftStore(storage?: Storage): DraftStore {
       const current = readStoredDraft(getStorage(), draftKey(noteId))
       if (!current) return []
 
-      const document = editorDocumentToNoteDocument({ document: current.document })
+      const document = blocksToNoteDocument(current.document)
       return [{ sessionId: current.sessionId, document }]
     },
   }

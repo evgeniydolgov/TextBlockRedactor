@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { createParagraph } from '../../editor/model/noteDocument'
-import { editorDocumentToNoteDocument } from '../editorDocument'
-import type { EditorDocumentSource } from '../editorDocument'
+import { blocksToNoteDocument } from '../blocksToNoteDocument'
 
 const firstId = '019a0000-0000-7000-8000-000000000001'
 const secondId = '019a0000-0000-7000-8000-000000000002'
@@ -16,8 +15,8 @@ function paragraph(id: string, text = '') {
   }
 }
 
-describe('editor document boundary', () => {
-  it('accepts a class instance with a document getter and extra methods, preserving order and text', () => {
+describe('blocks to note document boundary', () => {
+  it('preserves order and IDs, joins text fragments, and excludes server fields without mutating input', () => {
     const blocks = [
       { ...paragraph(secondId), position: 99, noteId: 'other', createdAt: 'yesterday', updatedAt: 'today', content: [
         { type: 'text', text: 'При', styles: {} },
@@ -25,14 +24,9 @@ describe('editor document boundary', () => {
       ] },
       { ...paragraph(firstId), position: 1 },
     ]
-    class ExistingEditor {
-      get document() { return blocks }
-      insertBlocks() { throw new Error('source command must not run') }
-    }
-    const editor: EditorDocumentSource = new ExistingEditor()
     const original = structuredClone(blocks)
 
-    const snapshot = editorDocumentToNoteDocument(editor)
+    const snapshot = blocksToNoteDocument(blocks)
 
     expect(snapshot).toEqual([createParagraph(secondId, 'Привет, мир'), createParagraph(firstId)])
     expect(blocks).toEqual(original)
@@ -42,24 +36,24 @@ describe('editor document boundary', () => {
     expect(blocks).toEqual(original)
   })
 
-  it('keeps an empty source document empty for the editor to normalize', () => {
-    const source = { document: [] }
-    expect(editorDocumentToNoteDocument(source)).toEqual([])
-    expect(source.document).toEqual([])
+  it('keeps an empty block array empty for the editor to normalize', () => {
+    const blocks: unknown[] = []
+    expect(blocksToNoteDocument(blocks)).toEqual([])
+    expect(blocks).toEqual([])
   })
 
   it.each([
-    ['missing document', {}, /массив.*document/i],
-    ['non-array document', { document: {} }, /массив.*document/i],
-    ['table', { document: [{ ...paragraph(firstId), type: 'table' }] }, /paragraph/i],
-    ['formatted text', { document: [{ ...paragraph(firstId), content: [{ type: 'text', text: 'bold', styles: { bold: true } }] }] }, /styles/i],
-    ['non-default props', { document: [{ ...paragraph(firstId), props: { ...paragraph(firstId).props, textAlignment: 'center' } }] }, /props/i],
-    ['nested blocks', { document: [{ ...paragraph(firstId), children: [paragraph(secondId)] }] }, /вложенные/i],
-    ['invalid content', { document: [{ ...paragraph(firstId), content: 'text' }] }, /content/i],
-    ['invalid block', { document: [null] }, /структура/i],
-    ['invalid id', { document: [paragraph('not-uuid')] }, /UUID v7/i],
-    ['duplicate ids', { document: [paragraph(firstId), paragraph(firstId)] }, /повторяющийся id/i],
-  ])('rejects %s with a useful error', (_name, source, message) => {
-    expect(() => editorDocumentToNoteDocument(source as EditorDocumentSource)).toThrow(message as RegExp)
+    ['missing array', undefined, /массив/i],
+    ['object instead of array', { blocks: [] }, /массив/i],
+    ['table', [{ ...paragraph(firstId), type: 'table' }], /paragraph/i],
+    ['formatted text', [{ ...paragraph(firstId), content: [{ type: 'text', text: 'bold', styles: { bold: true } }] }], /styles/i],
+    ['non-default props', [{ ...paragraph(firstId), props: { ...paragraph(firstId).props, textAlignment: 'center' } }], /props/i],
+    ['nested blocks', [{ ...paragraph(firstId), children: [paragraph(secondId)] }], /вложенные/i],
+    ['invalid content', [{ ...paragraph(firstId), content: 'text' }], /content/i],
+    ['invalid block', [null], /структура/i],
+    ['invalid id', [paragraph('not-uuid')], /UUID v7/i],
+    ['duplicate ids', [paragraph(firstId), paragraph(firstId)], /повторяющийся id/i],
+  ])('rejects %s with a useful error', (_name, blocks, message) => {
+    expect(() => blocksToNoteDocument(blocks)).toThrow(message as RegExp)
   })
 })

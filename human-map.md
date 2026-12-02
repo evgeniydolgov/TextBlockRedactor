@@ -6,33 +6,32 @@
 
 Минимальный редактор на React + TypeScript + Tiptap/ProseMirror поддерживает обычный текст, разделение абзацев по Enter, объединение по Backspace и текстовую вставку. Демонстрация показывает JSON в памяти. Для подключения к приложению есть модуль трансфера, который сохраняет черновики и отправляет изменившиеся блоки через переданные сетевые функции.
 
-На вход подаются подготовленные обычные абзацы. Оболочка TextBlockRedactor также принимает существующий объект editor и отображает начальный снимок editor.document. Она не записывает локальные правки обратно в этот объект. Поддержка произвольных документов BlockNote, заголовков, файлов, таблиц, вложенности и форматирования пока не реализована.
+Оболочка `TextBlockRedactor` принимает `noteId` и массив `blocks` с обычными абзацами. Она проверяет блоки, создаёт исходный снимок и сохраняет входные данные без изменений.
 
 ## Дерево исходников
 
 ```text
 src/
   main.tsx                         Монтирование React в HTML-страницу
-  App.tsx                          Демонстрации ядра и подключения через editor
+  App.tsx                          Выбор заметки, редактор, JSON и последний REST-запрос
   demo/
-    TransferDemo.tsx               Верхний редактор, полный JSON и последний REST-запрос
     memoryStorage.ts               Хранилище в памяти для черновика демо и тестов
   exampleDocument.ts               Подготовленные данные демонстрации
-  exampleEditors.ts                Объекты editor для обычной, пустой и другой заметки
+  exampleNotes.ts                  Массивы блоков обычной, пустой и другой заметки
   App.css                          Раскладка демонстрационной страницы
   index.css                        Общие стили страницы
   integration/
-    index.ts                       Экспорты оболочки и структурных типов входа
-    TextBlockRedactor.tsx           Чтение при монтировании и необязательный onChange
-    editorDocument.ts              Сборка отдельного снимка NoteDocument
-    validateEditorParagraphs.ts    Проверка входного документа, формы абзацев и ID
+    index.ts                       Экспорты оболочки и типа её пропсов
+    TextBlockRedactor.tsx          Исходный снимок и сессия по noteId
+    blocksToNoteDocument.ts        Нормализация массива в NoteDocument
+    validateParagraphBlocks.ts    Проверка массива, формы абзацев и ID
     tests/
-      editorDocument.test.ts       Структурный вход, ошибки и независимость снимка
+      editorDocument.test.ts       Вход, ошибки и независимость снимка
       TextBlockRedactor.test.tsx    Монтирование React/Tiptap и изоляция локального ввода в jsdom
   transfer/
     index.ts                       Публичный API сессии, адаптеров и типов
     diffBlocks.ts                  Общие префикс и суффикс, границы замены
-    localDraftStore.ts             Черновики по ID заметки и сессии в localStorage
+    localDraftStore.ts             Один черновик на noteId в localStorage
     documentTransfer.ts            Таймер 1000 мс, отправка и подтверждение снимков
     restDelivery.ts                PUT и пакет DELETE/CREATE для BlocksAgent
     tests/                         Сравнение, подготовка запросов, черновики и таймеры
@@ -69,7 +68,7 @@ src/
 | Как редактор используется приложением? | [App.tsx](src/App.tsx) |
 | Что можно импортировать из редактора? | [editor/index.ts](src/editor/index.ts) |
 | Какие у компонента вход и выход? | [TextEditor.tsx](src/editor/TextEditor.tsx) |
-| Как принять существующий editor вместо BlockNoteView? | [TextBlockRedactor.tsx](src/integration/TextBlockRedactor.tsx), [адаптер](src/integration/editorDocument.ts) |
+| Как открыть заметку по массиву блоков? | [TextBlockRedactor.tsx](src/integration/TextBlockRedactor.tsx), [адаптер](src/integration/blocksToNoteDocument.ts) |
 | Как перенести оболочку и проверить подключение? | [Инструкция](docs/blocknote-view-integration.md) |
 | Как устроен формат данных? | [noteDocument.ts](src/editor/model/noteDocument.ts) |
 | Как загрузить блоки в Tiptap и получить обратно? | [noteDocumentConverter.ts](src/editor/model/noteDocumentConverter.ts) |
@@ -84,15 +83,17 @@ src/
 | Симптом | Где правило | Откуда вызывается | Проверка |
 | --- | --- | --- | --- |
 | После Enter повторился или сменился ID | [Назначение ID](src/editor/identity/paragraphIdentity.ts) сохраняет первый экземпляр ID и выдаёт новый для повтора | [Привязка Enter](src/editor/paragraph/PlainParagraph.ts) вызывает [команду разделения](src/editor/paragraph/paragraphCommands.ts). [Плагин](src/editor/identity/BlockIdentityExtension.ts), зарегистрированный в [extensions.ts](src/editor/extensions.ts), нормализует ID после правки | [Тест клавиш](src/editor/tests/paragraphKeyboard.test.ts) и [тест нормализации](src/editor/identity/tests/paragraphIdentity.test.ts) |
-| При загрузке отклонён блок | [Валидатор](src/integration/validateEditorParagraphs.ts) проверяет ID, тип, свойства и текст | [Оболочка](src/integration/TextBlockRedactor.tsx) читает документ через [адаптер](src/integration/editorDocument.ts) | [Тест адаптера](src/integration/tests/editorDocument.test.ts) |
+| При загрузке отклонён блок | [Валидатор](src/integration/validateParagraphBlocks.ts) проверяет ID, тип, свойства и текст | [Оболочка](src/integration/TextBlockRedactor.tsx) читает массив через [адаптер](src/integration/blocksToNoteDocument.ts) | [Тест адаптера](src/integration/tests/editorDocument.test.ts) |
 | В пустой заметке нет абзаца | `noteDocumentToTiptap` создаёт первый абзац с новым UUID v7. [Конвертер](src/editor/model/noteDocumentConverter.ts) | [TextEditor](src/editor/TextEditor.tsx) вызывает конвертер при первой загрузке | [Тест конвертера](src/editor/model/tests/noteDocumentConverter.test.ts) и [тест оболочки](src/integration/tests/TextBlockRedactor.test.tsx) |
 | В выгрузке пропал текст или изменился ID | `tiptapToNoteDocument` собирает текст и переносит ID в выходной формат. [Конвертер](src/editor/model/noteDocumentConverter.ts) | [TextEditor](src/editor/TextEditor.tsx) вызывает конвертер в `onUpdate` перед передачей снимка в `onChange` | [Тест конвертера](src/editor/model/tests/noteDocumentConverter.test.ts) |
 
 ## Как проходят данные
 
 ```text
-App: exampleDocument (NoteDocument)
-  --> TextEditor: initialContent
+App: exampleNotes / блоки загруженной заметки
+  --> TextBlockRedactor: noteId, blocks
+  --> blocksToNoteDocument: проверка и нормализация
+  --> исходный снимок для TextEditor и подтверждённой базы сессии
   --> noteDocumentToTiptap
   --> Tiptap / ProseMirror: внутренний документ
 
@@ -101,33 +102,21 @@ App: exampleDocument (NoteDocument)
   --> BlockIdentityExtension: нормализация ID
   --> TextEditor: onUpdate
   --> tiptapToNoteDocument
-  --> onChange(NoteDocument)
-  --> TransferDemo: обновление JSON документа и session.update
+  --> TextBlockRedactor: обновление сессии и onChange
+  --> App: обновление JSON
   --> после 1000 мс тишины: сравнение с подтверждённым снимком
   --> REST-адаптер и клиент в памяти: метод, путь и тело последнего запроса
 ```
 
-Содержимое редактируется в Tiptap. [TransferDemo](src/demo/TransferDemo.tsx) хранит снимок для превью и подключает сессию к локальному клиенту. Панель «Последний запрос после паузы» сохраняет предыдущий пакет до следующей отправки. Локальное подтверждение делает отправленный снимок базой для следующего сравнения. Стартовые данные находятся в exampleDocument.ts.
+Содержимое редактируется в Tiptap. [App](src/App.tsx) отрисовывает JSON и последний запрос, передаёт обёртке демо-клиент и хранилище в памяти. Локальное подтверждение делает отправленный снимок базой для следующего сравнения.
 
 `initialContent` применяется при создании компонента. Для другой заметки компонент перемонтируют, например меняя React key. `onChange` вызывается после изменения документа без debounce; начальная загрузка и перемещение курсора его не вызывают.
 
-### Подключение через editor
+### Подключение через blocks
 
-```text
-Существующий editor.document
-  --> TextBlockRedactor: editor (чтение при монтировании)
-  --> editorDocumentToNoteDocument
-      --> validateEditorParagraphs: проверка входа
-      --> сборка отдельного снимка
-  --> TextEditor: initialContent
-  --> Tiptap / ProseMirror
+`blocks` имеет тип `readonly unknown[]`. Адаптер сохраняет ID, текст и порядок, объединяет текстовые фрагменты, исключает серверные поля и отклоняет неподдерживаемые блоки. Смена `noteId` открывает новый снимок и закрывает прежнюю сессию. При том же `noteId` редактор сохраняет открытый текст.
 
-Локальный ввод --> TextEditor.onChange --> TextBlockRedactor.onChange (если передан)
-```
-
-Вход EditorDocumentSource требует только readonly document: unknown; дополнительные методы существующего экземпляра не вызываются. Адаптер сохраняет ID, текст и порядок, объединяет текстовые фрагменты, игнорирует серверные поля и отклоняет неподдерживаемые документы с понятной ошибкой. Исходные данные не мутируются. Новые снимки editor.document не отслеживаются; смена заметки требует перемонтирования. Ядро src/editor не зависит от BlockNote.
-
-В App.tsx отдельная демонстрация использует объекты из exampleEditors.ts. JSON в этом разделе показывает входной документ, а не локальные правки. Исходная демонстрация ядра выше по-прежнему обновляет свой JSON через onChange.
+`App` показывает копию исходного снимка из `onInitialDocument`, затем отображает правки из `onChange`. У пустой заметки начальный JSON и база трансфера равны `[]`. Редактор показывает пустой абзац с UUID v7, который используется в `CREATE` после первого ввода.
 
 Разработка и изменения выполняются только внутри TextBlockRedactor. Другие проекты разрешено читать как контекст. Перенос компонента в приложение и проверку в браузере пользователь выполняет самостоятельно по инструкции docs/blocknote-view-integration.md.
 
@@ -220,4 +209,4 @@ ProseMirror используется через @tiptap/pm. Пакет BlockNote
 
 Документацию проверяют чтением и проверкой локальных ссылок. При изменении логики запускают только относящиеся к ней проверки; работу с тестами выполняет Sol. Полный quality gate и браузерные проверки агент запускает только по отдельной явной команде пользователя. Коммиты и изменения индекса пользователь выполняет вручную.
 
-[Тест адаптера](src/integration/tests/editorDocument.test.ts) проверяет вход editor.document, текст, ID, порядок, ошибки неподдерживаемых данных и отсутствие мутации. [Тест оболочки](src/integration/tests/TextBlockRedactor.test.tsx) монтирует React и настоящий TextEditor в jsdom; проверяет отображение, перемонтирование и изоляцию локального ввода. Он не использует реальный BlockNote. Для текущего этапа подключение в целевом приложении и браузерная проверка остаются за пользователем.
+[Тест адаптера](src/integration/tests/editorDocument.test.ts) проверяет массив, текст, ID, порядок, ошибки и неизменность входа. [Тест оболочки](src/integration/tests/TextBlockRedactor.test.tsx) проверяет начальный снимок, смену заметки и трансфер через React и Tiptap в jsdom. [Тест демо](src/demo/tests/App.test.tsx) проверяет начальный JSON, правки и предпросмотр запросов.

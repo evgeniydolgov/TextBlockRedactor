@@ -13,13 +13,9 @@ function isPlainTextPart(part: unknown): part is { text: string } {
     isRecord(part.styles) && Object.keys(part.styles).length === 0
 }
 
-export function validateEditorParagraphs(editor: unknown) {
-  if (!isRecord(editor)) {
-    throw new Error('Ожидался editor с массивом document.')
-  }
-  const blocks = editor.document
+export function validateParagraphBlocks(blocks: unknown) {
   if (!Array.isArray(blocks)) {
-    throw new Error('Ожидался массив editor.document.')
+    throw new Error('Ожидался массив блоков.')
   }
 
   const ids = new Set<string>()

@@ -3,9 +3,9 @@
 import { StrictMode, act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { validate, version } from 'uuid'
 import type { NoteDocument } from '../../editor'
-import { editorDocumentToNoteDocument } from '../../integration/editorDocument'
-import { exampleEditors } from '../../exampleEditors'
+import { exampleNotes } from '../../exampleNotes'
 import type { BlocksClient } from '../../transfer/restDelivery'
 import App from '../../App'
 
@@ -90,7 +90,7 @@ function paragraphs() {
 }
 
 async function selectNote(id: string) {
-  const example = exampleEditors.find(item => item.id === id)!
+  const example = exampleNotes.find(item => item.id === id)!
   const button = [...host.querySelectorAll<HTMLButtonElement>('[role="group"][aria-label="Пример заметки"] button')]
     .find(element => element.textContent === example.label)!
   await act(async () => button.click())
@@ -124,7 +124,29 @@ describe('unified editor demo', () => {
     const setItem = vi.spyOn(Storage.prototype, 'setItem')
     const removeItem = vi.spyOn(Storage.prototype, 'removeItem')
     await renderApp()
-    const initial = editorDocumentToNoteDocument(exampleEditors[0].editor)
+    const initial: NoteDocument = [
+      {
+        id: '019f0000-0000-7000-8000-000000000001',
+        type: 'paragraph',
+        props: { textColor: 'default', backgroundColor: 'default', textAlignment: 'left' },
+        content: [{ type: 'text', text: 'Текст из массива блоков.', styles: {} }],
+        children: [],
+      },
+      {
+        id: '019f0000-0000-7000-8000-000000000003',
+        type: 'paragraph',
+        props: { textColor: 'default', backgroundColor: 'default', textAlignment: 'left' },
+        content: [{ type: 'text', text: '', styles: {} }],
+        children: [],
+      },
+      {
+        id: '019f0000-0000-7000-8000-000000000002',
+        type: 'paragraph',
+        props: { textColor: 'default', backgroundColor: 'default', textAlignment: 'left' },
+        content: [{ type: 'text', text: 'Enter разделяет абзац, Backspace объединяет.', styles: {} }],
+        children: [],
+      },
+    ]
     expect(host.querySelectorAll('[role="textbox"][aria-label="Текст заметки"]')).toHaveLength(1)
     expect(preview()).toEqual(initial)
     expect(paragraphs()).toEqual(initial.map(block => ({ id: block.id, text: block.content.map(part => part.text).join('') })))
@@ -164,10 +186,13 @@ describe('unified editor demo', () => {
     await selectNote('empty')
     expect(preview()).toEqual([])
     expect(paragraphs()).toHaveLength(1)
+    const emptyParagraphId = paragraphs()[0].id!
+    expect(validate(emptyParagraphId) && version(emptyParagraphId) === 7).toBe(true)
     expectNoRequest()
     await pasteIntoParagraph(0, 'Новый абзац')
     const current = preview()
     expect(current).toHaveLength(1)
+    expect(current[0].id).toBe(emptyParagraphId)
     expect(current[0].content[0].text).toBe('Новый абзац')
     await advance(999)
     expectNoRequest()
@@ -179,6 +204,7 @@ describe('unified editor demo', () => {
       ] },
     })
     expect(deliveryCalls.record).toHaveBeenCalledTimes(1)
+    expect((request().body as { operations: { blocks: NoteDocument }[] }).operations[0].blocks[0].id).toBe(emptyParagraphId)
 
     await pasteIntoParagraph(0, 'После подтверждения')
     expect(request().methodAndPath).toBe('POST /blocks/operations')
@@ -195,7 +221,13 @@ describe('unified editor demo', () => {
     await pasteIntoParagraph(0, 'Неотправленная правка')
     await advance(500)
     await selectNote('another')
-    const another = editorDocumentToNoteDocument(exampleEditors[2].editor)
+    const another: NoteDocument = [{
+      id: '019f0000-0000-7000-8000-000000000004',
+      type: 'paragraph',
+      props: { textColor: 'default', backgroundColor: 'default', textAlignment: 'left' },
+      content: [{ type: 'text', text: 'Текст другой заметки.', styles: {} }],
+      children: [],
+    }]
     expect(host.querySelectorAll('[role="textbox"][aria-label="Текст заметки"]')).toHaveLength(1)
     expect(paragraphs()).toEqual([{ id: another[0].id, text: 'Текст другой заметки.' }])
     expect(preview()).toEqual(another)
@@ -207,7 +239,9 @@ describe('unified editor demo', () => {
     await advance(1000)
     expect(request()).toEqual({ methodAndPath: `PUT /blocks/${another[0].id}`, body: { ...preview()[0], noteId: 'another' } })
     await selectNote('paragraphs')
-    expect(preview()).toEqual(editorDocumentToNoteDocument(exampleEditors[0].editor))
+    expect(preview().map(block => block.content[0].text)).toEqual([
+      'Текст из массива блоков.', '', 'Enter разделяет абзац, Backspace объединяет.',
+    ])
     expectNoRequest()
   })
 

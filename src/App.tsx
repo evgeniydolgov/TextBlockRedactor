@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { memoryStorage } from './demo/memoryStorage'
-import { editorDocumentToNoteDocument, TextBlockRedactor } from './integration'
-import { exampleEditors } from './exampleEditors'
+import type { NoteDocument } from './editor'
+import { exampleNotes } from './exampleNotes'
+import { TextBlockRedactor } from './integration'
 import { createLocalDraftStore, createRestDelivery, type TransferIssue } from './transfer'
 import './App.css'
 
@@ -12,8 +13,8 @@ function reportTransferIssue(issue: TransferIssue) {
 }
 
 function App() {
-  const [selectedExample, setSelectedExample] = useState(exampleEditors[0])
-  const [document, setDocument] = useState(() => editorDocumentToNoteDocument(selectedExample.editor))
+  const [selectedExample, setSelectedExample] = useState(exampleNotes[0])
+  const [document, setDocument] = useState<NoteDocument>([])
   const [request, setRequest] = useState<RequestPreview | null>(null)
   const [drafts] = useState(() => createLocalDraftStore(memoryStorage()))
   const [deliver] = useState(() => createRestDelivery({
@@ -25,10 +26,10 @@ function App() {
     },
   }))
 
-  function selectExample(example: (typeof exampleEditors)[number]) {
+  function selectExample(example: (typeof exampleNotes)[number]) {
     if (example.id === selectedExample.id) return
     setSelectedExample(example)
-    setDocument(editorDocumentToNoteDocument(example.editor))
+    setDocument([])
     setRequest(null)
   }
 
@@ -39,7 +40,7 @@ function App() {
         <p>Обычный текст. Enter — новый абзац, Backspace — объединение в начале абзаца.</p>
       </header>
       <div className="example-selector" role="group" aria-label="Пример заметки">
-        {exampleEditors.map(example => (
+        {exampleNotes.map(example => (
           <button
             key={example.id}
             type="button"
@@ -52,9 +53,10 @@ function App() {
       </div>
       <TextBlockRedactor
         noteId={selectedExample.id}
-        editor={selectedExample.editor}
+        blocks={selectedExample.blocks}
         deliver={deliver}
         drafts={drafts}
+        onInitialDocument={setDocument}
         onChange={setDocument}
         onIssue={reportTransferIssue}
       />

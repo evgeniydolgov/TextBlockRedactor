@@ -1,14 +1,14 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { TextEditor, type NoteDocument } from '../editor'
 import { createDocumentTransfer, type DeliverBlocks, type DocumentTransfer, type DraftStore, type TransferIssue } from '../transfer'
-import { editorDocumentToNoteDocument } from './editorDocument'
-import type { EditorDocumentSource } from './editorDocument'
+import { blocksToNoteDocument } from './blocksToNoteDocument'
 
 export type TextBlockRedactorProps = {
   noteId: string
-  editor: EditorDocumentSource
+  blocks: readonly unknown[]
   deliver?: DeliverBlocks
   drafts?: DraftStore
+  onInitialDocument?: (document: NoteDocument) => void
   onChange?: (document: NoteDocument) => void
   onIssue?: (issue: TransferIssue) => void
 }
@@ -17,10 +17,18 @@ export function TextBlockRedactor(props: TextBlockRedactorProps) {
   return <NoteEditor key={props.noteId} {...props} />
 }
 
-function NoteEditor({ noteId, editor, deliver, drafts, onChange, onIssue }: TextBlockRedactorProps) {
-  const [initialContent] = useState(() => editorDocumentToNoteDocument(editor))
+function NoteEditor({ noteId, blocks, deliver, drafts, onInitialDocument, onChange, onIssue }: TextBlockRedactorProps) {
+  const [initialContent] = useState(() => blocksToNoteDocument(blocks))
   const transfer = useRef<DocumentTransfer | null>(null)
   const issueHandler = useRef(onIssue)
+  const initialDocumentHandler = useRef(onInitialDocument)
+
+  useLayoutEffect(() => {
+    const publish = initialDocumentHandler.current
+    // Consume the opening callback before it runs, including StrictMode effect replay.
+    initialDocumentHandler.current = undefined
+    publish?.(structuredClone(initialContent))
+  }, [initialContent])
 
   useLayoutEffect(() => {
     issueHandler.current = onIssue
