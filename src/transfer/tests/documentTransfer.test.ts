@@ -19,7 +19,7 @@ beforeEach(() => vi.useFakeTimers())
 afterEach(() => { vi.useRealTimers() })
 
 describe('document transfer debounce and drafts (2.2)', () => {
-  it('does not send an older draft on open and keeps it after a new session confirms', async () => {
+  it('does not send an older draft on open and replaces it on the next edit', async () => {
     const drafts = createLocalDraftStore(memoryStorage())
     drafts.open('n').write(doc('older draft'))
     const deliver = vi.fn(async () => undefined)
@@ -28,8 +28,12 @@ describe('document transfer debounce and drafts (2.2)', () => {
     expect(deliver).not.toHaveBeenCalled()
     expect(drafts.read('n').map((entry) => entry.document)).toEqual([doc('older draft')])
     session.update(doc('current'))
-    await tick(1000)
-    expect(drafts.read('n').map((entry) => entry.document)).toEqual([doc('older draft')])
+    expect(drafts.read('n').map((entry) => entry.document)).toEqual([doc('current')])
+    await tick(999)
+    expect(deliver).not.toHaveBeenCalled()
+    await tick(1)
+    expect(deliver).toHaveBeenCalledExactlyOnceWith('n', { kind: 'edit', block: doc('current')[0] })
+    expect(drafts.read('n')).toEqual([])
     session.close()
   })
 
@@ -44,6 +48,7 @@ describe('document transfer debounce and drafts (2.2)', () => {
     await tick(700)
     session.update(doc('second'))
     expect(drafts.read('n')[0].document).toEqual(doc('second'))
+    expect(drafts.read('n')).toHaveLength(1)
     await tick(999)
     expect(deliver).not.toHaveBeenCalled()
     await tick(1)
@@ -76,6 +81,55 @@ describe('document transfer debounce and drafts (2.2)', () => {
     expect(onIssue).toHaveBeenCalledWith({ kind: 'storage', error })
     await tick(1000)
     expect(deliver).toHaveBeenCalledExactlyOnceWith('n', { kind: 'edit', block: doc('second')[0] })
+    session.close()
+  })
+})
+
+describe('draft ownership during confirmation', () => {
+  it('keeps another session’s newer draft after late confirmation', async () => {
+    const pending = deferred()
+    const drafts = createLocalDraftStore(memoryStorage())
+    const first = createDocumentTransfer({
+      noteId: 'n', confirmed: doc('base'), drafts,
+      deliver: vi.fn(() => pending.promise), onIssue: vi.fn(),
+    })
+    first.update(doc('sent'))
+    await tick(1000)
+    const second = createDocumentTransfer({
+      noteId: 'n', confirmed: doc('base'), drafts,
+      deliver: vi.fn(async () => undefined), onIssue: vi.fn(),
+    })
+    second.update(doc('newer'))
+    expect(drafts.read('n').map(entry => entry.document)).toEqual([doc('newer')])
+    pending.resolve()
+    await Promise.resolve()
+    expect(drafts.read('n').map(entry => entry.document)).toEqual([doc('newer')])
+    first.close()
+    second.close()
+  })
+
+  it('does not clear an older write after its replacement failed', async () => {
+    const backing = memoryStorage()
+    let writes = 0
+    const failure = new Error('storage full')
+    const storage: Storage = {
+      get length() { return backing.length },
+      clear: () => backing.clear(),
+      getItem: key => backing.getItem(key),
+      key: index => backing.key(index),
+      removeItem: key => backing.removeItem(key),
+      setItem: (key, value) => { if (++writes === 2) throw failure; backing.setItem(key, value) },
+    }
+    const drafts = createLocalDraftStore(storage)
+    const onIssue = vi.fn()
+    const deliver = vi.fn(async () => undefined)
+    const session = createDocumentTransfer({ noteId: 'n', confirmed: doc('base'), drafts, deliver, onIssue })
+    session.update(doc('first'))
+    session.update(doc('base'))
+    expect(onIssue).toHaveBeenCalledWith({ kind: 'storage', error: failure })
+    await tick(1000)
+    expect(deliver).not.toHaveBeenCalled()
+    expect(drafts.read('n').map(entry => entry.document)).toEqual([doc('first')])
     session.close()
   })
 })
@@ -182,7 +236,7 @@ describe('errors and closure (2.4)', () => {
     next.update(doc('new text'))
     oldRequest.resolve()
     await Promise.resolve()
-    expect(drafts.read('old')).toHaveLength(2)
+    expect(drafts.read('old').map(entry => entry.document)).toEqual([doc('second')])
     expect(drafts.read('new')[0].document).toEqual(doc('new text'))
     await tick(1000)
     expect(nextDeliver).toHaveBeenCalledTimes(1)

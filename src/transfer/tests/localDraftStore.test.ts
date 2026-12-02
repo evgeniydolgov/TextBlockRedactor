@@ -1,30 +1,77 @@
 import { describe, expect, it } from 'vitest'
-import { createParagraph } from '../../editor/model/noteDocument'
-import { createLocalDraftStore } from '../index'
+import { createParagraph, type NoteDocument } from '../../editor/model/noteDocument'
 import { memoryStorage } from '../../demo/memoryStorage'
+import { createLocalDraftStore } from '../index'
 
 const id = '019a0000-0000-7000-8000-000000000001'
+const doc = (text: string): NoteDocument => [createParagraph(id, text)]
+const draftKey = (noteId: string) => `text-block-redactor:draft:${encodeURIComponent(noteId)}`
 
-describe('local drafts (2.1)', () => {
-  it('reads a draft after reopening the store and isolates notes', () => {
-    const storage = memoryStorage()
-    const first = createLocalDraftStore(storage)
-    const document = [createParagraph(id, 'draft')]
-    first.open('note-A').write(document)
-    const reopened = createLocalDraftStore(storage)
-    expect(reopened.read('note-A')).toEqual([{ sessionId: expect.any(String), document }])
-    expect(reopened.read('note-B')).toEqual([])
+function storageWithoutIteration(): { storage: Storage; backing: Storage } {
+  const backing = memoryStorage()
+  const storage: Storage = {
+    get length(): number { throw new Error('length must not be read') },
+    key() { throw new Error('key() must not be called') },
+    clear() { throw new Error('global clear() must not be called') },
+    getItem: key => backing.getItem(key),
+    removeItem: key => backing.removeItem(key),
+    setItem: (key, value) => backing.setItem(key, value),
+  }
+  return { storage, backing }
+}
+
+describe('local drafts', () => {
+  it('reads the note key directly and keeps other notes isolated', () => {
+    const { storage, backing } = storageWithoutIteration()
+    backing.setItem(draftKey('note/A'), JSON.stringify({
+      sessionId: 'session-A', writeId: 'write-A', document: doc('first'),
+    }))
+    backing.setItem(draftKey('note-B'), JSON.stringify({
+      sessionId: 'session-B', writeId: 'write-B', document: doc('other'),
+    }))
+
+    const drafts = createLocalDraftStore(storage)
+    expect(drafts.read('note/A')).toEqual([{ sessionId: 'session-A', document: doc('first') }])
+    expect(drafts.read('note-B')).toEqual([{ sessionId: 'session-B', document: doc('other') }])
+    expect(drafts.read('missing')).toEqual([])
+    expect(backing.length).toBe(2)
   })
 
-  it('preserves the prior session draft when the new session writes and clears', () => {
-    const store = createLocalDraftStore(memoryStorage())
-    const oldDocument = [createParagraph(id, 'old')]
-    const newDocument = [createParagraph(id, 'new')]
-    store.open('same-note').write(oldDocument)
-    const current = store.open('same-note')
-    current.write(newDocument)
-    expect(store.read('same-note')).toHaveLength(2)
-    current.clear()
-    expect(store.read('same-note')).toEqual([{ sessionId: expect.any(String), document: oldDocument }])
+  it('overwrites the note key on each edit and reopening', () => {
+    const { storage, backing } = storageWithoutIteration()
+    const first = createLocalDraftStore(storage)
+    const writer = first.open('note/A')
+    writer.write(doc('first'))
+    writer.write(doc('second'))
+    first.open('note-B').write(doc('other'))
+
+    const reopened = createLocalDraftStore(storage)
+    reopened.open('note/A').write(doc('latest'))
+
+    expect(reopened.read('note/A')).toEqual([{ sessionId: expect.any(String), document: doc('latest') }])
+    expect(reopened.read('note-B')).toEqual([{ sessionId: expect.any(String), document: doc('other') }])
+    expect(backing.length).toBe(2)
+    expect(backing.getItem(draftKey('note/A'))).not.toBeNull()
+    expect(backing.getItem(draftKey('note-B'))).not.toBeNull()
+  })
+
+  it('keeps a different writeId and removes its own last successful write', () => {
+    const { storage, backing } = storageWithoutIteration()
+    const drafts = createLocalDraftStore(storage)
+    const first = drafts.open('note/A')
+    const second = drafts.open('note/A')
+    first.write(doc('first'))
+    const firstWriteId = JSON.parse(backing.getItem(draftKey('note/A'))!).writeId
+    second.write(doc('second'))
+    const secondWriteId = JSON.parse(backing.getItem(draftKey('note/A'))!).writeId
+    expect(secondWriteId).not.toBe(firstWriteId)
+    drafts.open('note-B').write(doc('other'))
+
+    first.clear()
+    expect(drafts.read('note/A').map(entry => entry.document)).toEqual([doc('second')])
+    second.clear()
+    expect(drafts.read('note/A')).toEqual([])
+    expect(drafts.read('note-B').map(entry => entry.document)).toEqual([doc('other')])
+    expect(backing.length).toBe(1)
   })
 })

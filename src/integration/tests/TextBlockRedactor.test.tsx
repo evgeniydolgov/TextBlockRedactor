@@ -152,11 +152,14 @@ describe('TextBlockRedactor', () => {
 
   it('creates the editor-assigned paragraph from an empty server document after the pause', async () => {
     const source = { document: [] }
+    const drafts = createLocalDraftStore(window.localStorage)
+    const priorDraft = [paragraph(firstId, 'Привет')]
+    drafts.open('empty-note').write(priorDraft)
     const updateBlock = vi.fn(async () => {})
     const updateBlocksOperations = vi.fn(async () => {})
     const transfer = createDocumentTransfer({
       noteId: 'empty-note', confirmed: [],
-      drafts: createLocalDraftStore(window.localStorage),
+      drafts,
       deliver: createRestDelivery({ updateBlock, updateBlocksOperations }),
       onIssue: vi.fn(),
     })
@@ -166,13 +169,19 @@ describe('TextBlockRedactor', () => {
       const editorId = renderedParagraphs()[0].id
       expect(editorId).toBeTruthy()
       expect(updateBlocksOperations).not.toHaveBeenCalled()
-      expect(window.localStorage.length).toBe(0)
+      expect(renderedParagraphs()).toEqual([{ id: editorId, text: '' }])
+      expect(drafts.read('empty-note').map(entry => entry.document)).toEqual([priorDraft])
+      expect(window.localStorage.length).toBe(1)
       await selectParagraph(0)
-      expect(window.localStorage.length).toBe(0)
+      expect(window.localStorage.length).toBe(1)
       vi.useFakeTimers()
 
       await pasteIntoParagraph(0, 'Первый текст')
       expect(renderedParagraphs()).toEqual([{ id: editorId, text: 'Первый текст' }])
+      expect(drafts.read('empty-note').map(entry => entry.document)).toEqual([[
+        paragraph(editorId!, 'Первый текст'),
+      ]])
+      expect(window.localStorage.length).toBe(1)
       expect(updateBlocksOperations).not.toHaveBeenCalled()
       await flushDebounce()
 
