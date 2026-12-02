@@ -1,152 +1,227 @@
 // @vitest-environment jsdom
 
-import { act } from 'react'
+import { StrictMode, act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { NoteDocument } from '../../editor/model/noteDocument'
-import { exampleDocument } from '../../exampleDocument'
+import type { NoteDocument } from '../../editor'
+import { editorDocumentToNoteDocument } from '../../integration/editorDocument'
+import { exampleEditors } from '../../exampleEditors'
+import type { BlocksClient } from '../../transfer/restDelivery'
 import App from '../../App'
 
-let publish: ((document: NoteDocument) => void) | undefined
+const deliveryCalls = vi.hoisted(() => ({ record: vi.fn() }))
 
-vi.mock('../../editor', () => ({
-  TextEditor: ({ onChange }: { onChange: (document: NoteDocument) => void }) => {
-    publish = onChange
-    return <div data-testid="main-editor" />
-  },
-}))
-vi.mock('../../integration', () => ({ TextBlockRedactor: () => null }))
+vi.mock('../../transfer', async importOriginal => {
+  const actual = await importOriginal<typeof import('../../transfer')>()
+  return {
+    ...actual,
+    createRestDelivery: (client: BlocksClient) => actual.createRestDelivery({
+      async updateBlock(id, body) {
+        deliveryCalls.record('PUT', id, body)
+        return client.updateBlock(id, body)
+      },
+      async updateBlocksOperations(body) {
+        deliveryCalls.record('POST', '/blocks/operations', body)
+        return client.updateBlocksOperations(body)
+      },
+    }),
+  }
+})
 
 let host: HTMLDivElement
 let root: Root
+const rect = { top: 0, bottom: 0, left: 0, right: 0, width: 0, height: 0, x: 0, y: 0, toJSON: () => ({}) }
 
-beforeEach(async () => {
+beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
+  deliveryCalls.record.mockClear()
+  window.localStorage.clear()
   host = document.createElement('div')
   document.body.append(host)
   root = createRoot(host)
-  await act(async () => root.render(<App />))
-  vi.useFakeTimers()
+  Object.defineProperty(Range.prototype, 'getClientRects', {
+    configurable: true, value: () => ({ length: 1, item: () => rect, 0: rect }),
+  })
+  Object.defineProperty(Range.prototype, 'getBoundingClientRect', { configurable: true, value: () => rect })
 })
 
 afterEach(async () => {
   await act(async () => root.unmount())
   host.remove()
-  publish = undefined
   vi.useRealTimers()
   vi.restoreAllMocks()
+  delete (Range.prototype as Partial<Range>).getClientRects
+  delete (Range.prototype as Partial<Range>).getBoundingClientRect
 })
 
-function mainPreview() {
+async function renderApp(strict = false) {
+  await act(async () => root.render(strict ? <StrictMode><App /></StrictMode> : <App />))
+  vi.useFakeTimers()
+}
+
+function preview() {
   const heading = host.querySelector('#document-preview-title')
   expect(heading?.textContent).toBe('Документ')
-  const section = heading!.closest('section')!
-  return JSON.parse(section.querySelector('pre')!.textContent!) as NoteDocument
+  return JSON.parse(heading!.closest('section')!.querySelector('pre')!.textContent!) as NoteDocument
 }
 
 function requestPanel() {
-  const heading = [...host.querySelectorAll('h2')]
-    .find(element => element.textContent === 'Последний запрос после паузы')
-  expect(heading).toBeTruthy()
-  return heading!.closest('section')!
+  const heading = host.querySelector('#request-preview-title')
+  expect(heading?.textContent).toBe('Последний запрос после паузы')
+  const section = heading!.closest('section')!
+  expect(section.previousElementSibling).toBe(host.querySelector('#document-preview-title')!.closest('section'))
+  return section
 }
 
-function displayedRequest() {
+function request() {
   const panel = requestPanel()
-  const pre = panel.querySelector('pre')
-  expect(pre).toBeTruthy()
-  return { text: panel.textContent!, body: JSON.parse(pre!.textContent!) }
+  return { methodAndPath: panel.querySelector('code')?.textContent, body: JSON.parse(panel.querySelector('pre')!.textContent!) }
 }
 
-async function change(document: NoteDocument) {
-  await act(async () => publish!(document))
+function expectNoRequest() {
+  expect(requestPanel().textContent).toContain('Запросов пока нет')
+  expect(requestPanel().querySelector('pre')).toBeNull()
+}
+
+function paragraphs() {
+  return [...host.querySelectorAll<HTMLElement>('[role="textbox"] > p')].map(element => ({
+    id: element.getAttribute('data-block-id'), text: element.textContent,
+  }))
+}
+
+async function selectNote(id: string) {
+  const example = exampleEditors.find(item => item.id === id)!
+  const button = [...host.querySelectorAll<HTMLButtonElement>('[role="group"][aria-label="Пример заметки"] button')]
+    .find(element => element.textContent === example.label)!
+  await act(async () => button.click())
+  expect(button.getAttribute('aria-pressed')).toBe('true')
+}
+
+async function pasteIntoParagraph(index: number, text: string) {
+  const textbox = host.querySelector<HTMLElement>('[role="textbox"]')!
+  const paragraph = textbox.querySelectorAll('p')[index]
+  textbox.focus()
+  const range = document.createRange()
+  range.selectNodeContents(paragraph)
+  const selection = window.getSelection()!
+  selection.removeAllRanges()
+  selection.addRange(range)
+  document.dispatchEvent(new Event('selectionchange'))
+  await act(async () => { textbox.dispatchEvent(new Event('mouseup', { bubbles: true })) })
+  const paste = new Event('paste', { bubbles: true, cancelable: true })
+  Object.defineProperty(paste, 'clipboardData', {
+    value: { getData: (type: string) => type === 'text/plain' ? text : '' },
+  })
+  await act(async () => { textbox.dispatchEvent(paste) })
 }
 
 async function advance(ms: number) {
   await act(async () => { await vi.advanceTimersByTimeAsync(ms) })
 }
 
-function withText(text: string): NoteDocument {
-  const blocks = structuredClone(exampleDocument)
-  blocks[0].content = [{ type: 'text', text, styles: {} }]
-  return blocks
-}
+describe('unified editor demo', () => {
+  it('shows one real editor and the selected note source, using memory drafts', async () => {
+    const setItem = vi.spyOn(Storage.prototype, 'setItem')
+    const removeItem = vi.spyOn(Storage.prototype, 'removeItem')
+    await renderApp()
+    const initial = editorDocumentToNoteDocument(exampleEditors[0].editor)
+    expect(host.querySelectorAll('[role="textbox"][aria-label="Текст заметки"]')).toHaveLength(1)
+    expect(preview()).toEqual(initial)
+    expect(paragraphs()).toEqual(initial.map(block => ({ id: block.id, text: block.content.map(part => part.text).join('') })))
+    expectNoRequest()
+    await pasteIntoParagraph(0, 'Изменённый абзац')
+    expect(preview()[0].content).toEqual([{ type: 'text', text: 'Изменённый абзац', styles: {} }])
+    expect(setItem).not.toHaveBeenCalled()
+    expect(removeItem).not.toHaveBeenCalled()
+    expect(window.localStorage.length).toBe(0)
+  })
 
-describe('main demo transfer preview', () => {
-  it('shows the initial document and keeps the previous request until a full second after the latest edit', async () => {
-    expect(mainPreview()).toEqual(exampleDocument)
-    expect(requestPanel().textContent).toContain('Запросов пока нет')
-    expect(requestPanel().querySelector('pre')).toBeNull()
-
-    const first = withText('Первая правка')
-    const latest = withText('Последняя правка')
-    await change(first)
-    expect(mainPreview()).toEqual(first)
-    expect(requestPanel().textContent).toContain('Запросов пока нет')
+  it('waits 1000 ms after the latest edit before showing PUT with the complete current block', async () => {
+    await renderApp()
+    await pasteIntoParagraph(0, 'Первая правка')
+    expect(preview()[0].content[0].text).toBe('Первая правка')
     await advance(600)
-    await change(latest)
-    expect(mainPreview()).toEqual(latest)
+    await pasteIntoParagraph(0, 'Последняя правка')
+    expect(preview()[0].content[0].text).toBe('Последняя правка')
     await advance(999)
-    expect(requestPanel().textContent).toContain('Запросов пока нет')
+    expectNoRequest()
     await advance(1)
+    const latest = preview()
+    const confirmedRequest = { methodAndPath: `PUT /blocks/${latest[0].id}`, body: { ...latest[0], noteId: 'paragraphs' } }
+    expect(request()).toEqual(confirmedRequest)
+    expect(deliveryCalls.record).toHaveBeenCalledTimes(1)
 
-    const delivered = displayedRequest()
-    expect(delivered.text).toContain(`PUT /blocks/${exampleDocument[0].id}`)
-    expect(delivered.body).toEqual({ ...latest[0], noteId: 'demo-note' })
-    expect(requestPanel().querySelector('pre')).not.toBe(
-      host.querySelector('#document-preview-title')!.closest('section')!.querySelector('pre'),
-    )
-
-    const pending = withText('Ещё одна правка')
-    await change(pending)
-    expect(mainPreview()).toEqual(pending)
-    expect(displayedRequest()).toEqual(delivered)
-    await change(latest)
+    await pasteIntoParagraph(0, 'Промежуточная правка')
+    expect(request()).toEqual(confirmedRequest)
+    await pasteIntoParagraph(0, 'Последняя правка')
     await advance(1000)
-    expect(mainPreview()).toEqual(latest)
-    expect(displayedRequest()).toEqual(delivered)
+    expect(request()).toEqual(confirmedRequest)
+    expect(deliveryCalls.record).toHaveBeenCalledTimes(1)
   })
 
-  it('shows the actual POST body, then computes the next PUT against the confirmed replacement', async () => {
-    const replacement = structuredClone(exampleDocument[0])
-    replacement.id = '019f0000-0000-7000-8000-000000000099'
-    replacement.content = [{ type: 'text', text: 'Новый абзац', styles: {} }]
-    await change([replacement])
-    expect(mainPreview()).toEqual([replacement])
-    await advance(1000)
-    const post = displayedRequest()
-    expect(post.text).toContain('POST /blocks/operations')
-    expect(post.body).toEqual({
-      noteId: 'demo-note',
-      operations: [
-        { operation: 'DELETE', ids: exampleDocument.map(block => block.id) },
-        { operation: 'CREATE', blocks: [replacement], position: { after: null, before: null } },
-      ],
+  it('shows POST for a new paragraph in the empty note', async () => {
+    await renderApp()
+    await selectNote('empty')
+    expect(preview()).toEqual([])
+    expect(paragraphs()).toHaveLength(1)
+    expectNoRequest()
+    await pasteIntoParagraph(0, 'Новый абзац')
+    const current = preview()
+    expect(current).toHaveLength(1)
+    expect(current[0].content[0].text).toBe('Новый абзац')
+    await advance(999)
+    expectNoRequest()
+    await advance(1)
+    expect(request()).toEqual({
+      methodAndPath: 'POST /blocks/operations',
+      body: { noteId: 'empty', operations: [
+        { operation: 'CREATE', blocks: current, position: { after: null, before: null } },
+      ] },
     })
+    expect(deliveryCalls.record).toHaveBeenCalledTimes(1)
 
-    const typed = structuredClone(replacement)
-    typed.content = [{ type: 'text', text: 'Новый абзац после подтверждения', styles: {} }]
-    await change([typed])
-    expect(mainPreview()).toEqual([typed])
-    expect(displayedRequest()).toEqual(post)
+    await pasteIntoParagraph(0, 'После подтверждения')
+    expect(request().methodAndPath).toBe('POST /blocks/operations')
     await advance(1000)
-    const put = displayedRequest()
-    expect(put.text).toContain(`PUT /blocks/${replacement.id}`)
-    expect(put.body).toEqual({ ...typed, noteId: 'demo-note' })
+    expect(request()).toEqual({
+      methodAndPath: `PUT /blocks/${current[0].id}`,
+      body: { ...preview()[0], noteId: 'empty' },
+    })
+    expect(deliveryCalls.record).toHaveBeenCalledTimes(2)
   })
 
-  it('cancels a pending delivery on unmount', async () => {
-    await change(withText('Временная правка'))
-    await change(structuredClone(exampleDocument))
+  it('resets both panels on selection and cancels the previous note pending request', async () => {
+    await renderApp()
+    await pasteIntoParagraph(0, 'Неотправленная правка')
+    await advance(500)
+    await selectNote('another')
+    const another = editorDocumentToNoteDocument(exampleEditors[2].editor)
+    expect(host.querySelectorAll('[role="textbox"][aria-label="Текст заметки"]')).toHaveLength(1)
+    expect(paragraphs()).toEqual([{ id: another[0].id, text: 'Текст другой заметки.' }])
+    expect(preview()).toEqual(another)
+    expectNoRequest()
     await advance(1000)
-    expect(mainPreview()).toEqual(exampleDocument)
-    expect(requestPanel().textContent).toContain('Запросов пока нет')
-    expect(requestPanel().querySelector('pre')).toBeNull()
+    expectNoRequest()
+    expect(deliveryCalls.record).not.toHaveBeenCalled()
+    await pasteIntoParagraph(0, 'Правка другой заметки')
+    await advance(1000)
+    expect(request()).toEqual({ methodAndPath: `PUT /blocks/${another[0].id}`, body: { ...preview()[0], noteId: 'another' } })
+    await selectNote('paragraphs')
+    expect(preview()).toEqual(editorDocumentToNoteDocument(exampleEditors[0].editor))
+    expectNoRequest()
+  })
 
-    await change(withText('Несохранённая правка'))
-    expect(vi.getTimerCount()).toBeGreaterThan(0)
-    await act(async () => root.unmount())
-    expect(vi.getTimerCount()).toBe(0)
+  it('does not duplicate a request under StrictMode effect replay', async () => {
+    const setItem = vi.spyOn(Storage.prototype, 'setItem')
+    await renderApp(true)
+    expectNoRequest()
+    expect(setItem).not.toHaveBeenCalled()
+    await pasteIntoParagraph(0, 'Одна правка')
     await advance(1000)
+    expect(request()).toEqual({ methodAndPath: `PUT /blocks/${preview()[0].id}`, body: { ...preview()[0], noteId: 'paragraphs' } })
+    expect(setItem).not.toHaveBeenCalled()
+    expect(deliveryCalls.record).toHaveBeenCalledTimes(1)
+    await advance(1000)
+    expect(deliveryCalls.record).toHaveBeenCalledTimes(1)
   })
 })
