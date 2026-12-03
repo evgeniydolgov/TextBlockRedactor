@@ -85,6 +85,147 @@ describe('document transfer debounce and drafts (2.2)', () => {
   })
 })
 
+describe('restored draft delivery', () => {
+  it('sends a restored edit after the pause without rewriting its storage record', async () => {
+    const drafts = createLocalDraftStore(memoryStorage())
+    const writeId = drafts.open('n').write(doc('Привет Мир'))
+    const restored = drafts.read('n')[0]
+    const deliver = vi.fn(async () => undefined)
+    const session = createDocumentTransfer({
+      noteId: 'n', confirmed: doc('Привет'), restored, drafts, deliver, onIssue: vi.fn(),
+    })
+
+    expect(drafts.read('n')[0].writeId).toBe(writeId)
+    await tick(999)
+    expect(deliver).not.toHaveBeenCalled()
+    await tick(1)
+    expect(deliver).toHaveBeenCalledExactlyOnceWith('n', { kind: 'edit', block: doc('Привет Мир')[0] })
+    expect(drafts.read('n')).toEqual([])
+    session.close()
+  })
+
+  it('clears a restored snapshot already confirmed by the server without a request', async () => {
+    const drafts = createLocalDraftStore(memoryStorage())
+    drafts.open('n').write(doc('Привет'))
+    const deliver = vi.fn(async () => undefined)
+    const session = createDocumentTransfer({
+      noteId: 'n', confirmed: doc('Привет'), restored: drafts.read('n')[0],
+      drafts, deliver, onIssue: vi.fn(),
+    })
+
+    await tick(1000)
+    expect(deliver).not.toHaveBeenCalled()
+    expect(drafts.read('n')).toEqual([])
+    session.close()
+  })
+
+  it('keeps a replacement from another session while clearing a restored snapshot', async () => {
+    const drafts = createLocalDraftStore(memoryStorage())
+    drafts.open('n').write(doc('Привет'))
+    const session = createDocumentTransfer({
+      noteId: 'n', confirmed: doc('Привет'), restored: drafts.read('n')[0],
+      drafts, deliver: vi.fn(async () => undefined), onIssue: vi.fn(),
+    })
+    drafts.open('n').write(doc('Другая правка'))
+
+    await tick(1000)
+    expect(drafts.read('n')[0].document).toEqual(doc('Другая правка'))
+    session.close()
+  })
+
+  it('leaves the restored record available after a rejected delivery', async () => {
+    const drafts = createLocalDraftStore(memoryStorage())
+    drafts.open('n').write(doc('Привет Мир'))
+    const error = new DeliveryRejected('not applied')
+    const onIssue = vi.fn()
+    const session = createDocumentTransfer({
+      noteId: 'n', confirmed: doc('Привет'), restored: drafts.read('n')[0],
+      drafts, deliver: vi.fn(async () => { throw error }), onIssue,
+    })
+
+    await tick(1000)
+    expect(onIssue).toHaveBeenCalledWith({ kind: 'rejected', error })
+    expect(drafts.read('n')[0].document).toEqual(doc('Привет Мир'))
+    session.close()
+  })
+
+  it('sends an edit made before the restored snapshot reaches the network', async () => {
+    const drafts = createLocalDraftStore(memoryStorage())
+    drafts.open('n').write(doc('Привет Мир'))
+    const deliver = vi.fn(async () => undefined)
+    const session = createDocumentTransfer({
+      noteId: 'n', confirmed: doc('Привет'), restored: drafts.read('n')[0],
+      drafts, deliver, onIssue: vi.fn(),
+    })
+
+    await tick(700)
+    session.update(doc('Привет Мир!'))
+    expect(drafts.read('n')[0].document).toEqual(doc('Привет Мир!'))
+    await tick(999)
+    expect(deliver).not.toHaveBeenCalled()
+    await tick(1)
+    expect(deliver).toHaveBeenCalledExactlyOnceWith('n', { kind: 'edit', block: doc('Привет Мир!')[0] })
+    session.close()
+  })
+
+  it('confirms the restored request, then delivers an edit typed while it was in flight', async () => {
+    const pending = deferred()
+    const drafts = createLocalDraftStore(memoryStorage())
+    drafts.open('n').write(doc('Привет Мир'))
+    const deliver = vi.fn().mockImplementationOnce(() => pending.promise).mockResolvedValue(undefined)
+    const session = createDocumentTransfer({
+      noteId: 'n', confirmed: doc('Привет'), restored: drafts.read('n')[0],
+      drafts, deliver, onIssue: vi.fn(),
+    })
+
+    await tick(1000)
+    expect(deliver).toHaveBeenCalledTimes(1)
+    session.update(doc('Привет Мир!'))
+    const latestWriteId = drafts.read('n')[0].writeId
+    await tick(1000)
+    expect(deliver).toHaveBeenCalledTimes(1)
+    pending.resolve()
+    await Promise.resolve()
+    expect(deliver).toHaveBeenNthCalledWith(2, 'n', { kind: 'edit', block: doc('Привет Мир!')[0] })
+    expect(drafts.read('n')[0].writeId).toBe(latestWriteId)
+    await Promise.resolve()
+    expect(drafts.read('n')).toEqual([])
+    session.close()
+  })
+
+  it('does not clear the restored writeId when saving a new edit fails', async () => {
+    const backing = memoryStorage()
+    const storageError = new Error('storage full')
+    let writes = 0
+    const storage: Storage = {
+      get length() { return backing.length },
+      clear: () => backing.clear(),
+      getItem: key => backing.getItem(key),
+      key: index => backing.key(index),
+      removeItem: key => backing.removeItem(key),
+      setItem: (key, value) => {
+        if (++writes === 2) throw storageError
+        backing.setItem(key, value)
+      },
+    }
+    const drafts = createLocalDraftStore(storage)
+    drafts.open('n').write(doc('Привет Мир'))
+    const onIssue = vi.fn()
+    const deliver = vi.fn(async () => undefined)
+    const session = createDocumentTransfer({
+      noteId: 'n', confirmed: doc('Привет'), restored: drafts.read('n')[0],
+      drafts, deliver, onIssue,
+    })
+
+    session.update(doc('Привет Мир!'))
+    expect(onIssue).toHaveBeenCalledWith({ kind: 'storage', error: storageError })
+    await tick(1000)
+    expect(deliver).toHaveBeenCalledExactlyOnceWith('n', { kind: 'edit', block: doc('Привет Мир!')[0] })
+    expect(drafts.read('n')[0].document).toEqual(doc('Привет Мир'))
+    session.close()
+  })
+})
+
 describe('draft ownership during confirmation', () => {
   it('keeps another session’s newer draft after late confirmation', async () => {
     const pending = deferred()

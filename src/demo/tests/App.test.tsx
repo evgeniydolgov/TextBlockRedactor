@@ -240,9 +240,14 @@ describe('unified editor demo', () => {
     expect(request()).toEqual({ methodAndPath: `PUT /blocks/${another[0].id}`, body: { ...preview()[0], noteId: 'another' } })
     await selectNote('paragraphs')
     expect(preview().map(block => block.content[0].text)).toEqual([
-      'Текст из массива блоков.', '', 'Enter разделяет абзац, Backspace объединяет.',
+      'Неотправленная правка', '', 'Enter разделяет абзац, Backspace объединяет.',
     ])
     expectNoRequest()
+    await advance(1000)
+    expect(request()).toEqual({
+      methodAndPath: `PUT /blocks/${preview()[0].id}`,
+      body: { ...preview()[0], noteId: 'paragraphs' },
+    })
   })
 
   it('does not duplicate a request under StrictMode effect replay', async () => {

@@ -31,8 +31,8 @@ describe('local drafts', () => {
     }))
 
     const drafts = createLocalDraftStore(storage)
-    expect(drafts.read('note/A')).toEqual([{ sessionId: 'session-A', document: doc('first') }])
-    expect(drafts.read('note-B')).toEqual([{ sessionId: 'session-B', document: doc('other') }])
+    expect(drafts.read('note/A')).toEqual([{ sessionId: 'session-A', writeId: 'write-A', document: doc('first') }])
+    expect(drafts.read('note-B')).toEqual([{ sessionId: 'session-B', writeId: 'write-B', document: doc('other') }])
     expect(drafts.read('missing')).toEqual([])
     expect(backing.length).toBe(2)
   })
@@ -41,37 +41,48 @@ describe('local drafts', () => {
     const { storage, backing } = storageWithoutIteration()
     const first = createLocalDraftStore(storage)
     const writer = first.open('note/A')
-    writer.write(doc('first'))
-    writer.write(doc('second'))
+    const firstWriteId = writer.write(doc('first'))
+    const secondWriteId = writer.write(doc('second'))
+    expect(firstWriteId).toEqual(expect.any(String))
+    expect(secondWriteId).not.toBe(firstWriteId)
     first.open('note-B').write(doc('other'))
 
     const reopened = createLocalDraftStore(storage)
-    reopened.open('note/A').write(doc('latest'))
+    const latestWriteId = reopened.open('note/A').write(doc('latest'))
 
-    expect(reopened.read('note/A')).toEqual([{ sessionId: expect.any(String), document: doc('latest') }])
-    expect(reopened.read('note-B')).toEqual([{ sessionId: expect.any(String), document: doc('other') }])
+    expect(reopened.read('note/A')).toEqual([{ sessionId: expect.any(String), writeId: latestWriteId, document: doc('latest') }])
+    expect(reopened.read('note-B')).toEqual([{ sessionId: expect.any(String), writeId: expect.any(String), document: doc('other') }])
     expect(backing.length).toBe(2)
     expect(backing.getItem(draftKey('note/A'))).not.toBeNull()
     expect(backing.getItem(draftKey('note-B'))).not.toBeNull()
   })
 
-  it('keeps a different writeId and removes its own last successful write', () => {
+  it('clears a restored writeId and preserves a newer write from another session', () => {
     const { storage, backing } = storageWithoutIteration()
     const drafts = createLocalDraftStore(storage)
     const first = drafts.open('note/A')
     const second = drafts.open('note/A')
-    first.write(doc('first'))
-    const firstWriteId = JSON.parse(backing.getItem(draftKey('note/A'))!).writeId
-    second.write(doc('second'))
-    const secondWriteId = JSON.parse(backing.getItem(draftKey('note/A'))!).writeId
+    const firstWriteId = first.write(doc('first'))
+    const restoredWriteId = drafts.read('note/A')[0].writeId
+    expect(restoredWriteId).toBe(firstWriteId)
+    const secondWriteId = second.write(doc('second'))
     expect(secondWriteId).not.toBe(firstWriteId)
     drafts.open('note-B').write(doc('other'))
 
-    first.clear()
+    first.clear(restoredWriteId)
     expect(drafts.read('note/A').map(entry => entry.document)).toEqual([doc('second')])
-    second.clear()
+    drafts.open('note/A').clear(secondWriteId)
     expect(drafts.read('note/A')).toEqual([])
     expect(drafts.read('note-B').map(entry => entry.document)).toEqual([doc('other')])
     expect(backing.length).toBe(1)
+  })
+
+  it('does not clear a draft when the expected writeId is unknown', () => {
+    const drafts = createLocalDraftStore(memoryStorage())
+    drafts.open('note/A').write(doc('first'))
+
+    drafts.open('note/A').clear('different-id')
+
+    expect(drafts.read('note/A')[0].document).toEqual(doc('first'))
   })
 })

@@ -7,30 +7,45 @@ export class DeliveryRejected extends Error {}
 
 export type TransferIssue = { kind: 'storage' | 'rejected' | 'reconcile'; error: unknown }
 
+type PendingSnapshot = { document: NoteDocument; writeId?: string }
+
 export type TransferOptions = {
   noteId: string
   confirmed: NoteDocument
+  restored?: { document: NoteDocument; writeId: string }
   deliver: DeliverBlocks
   drafts?: DraftStore
   onIssue(issue: TransferIssue): void
 }
 
 export function createDocumentTransfer({
-  noteId, confirmed: initial, deliver, drafts = createLocalDraftStore(), onIssue,
+  noteId, confirmed: initial, restored, deliver, drafts = createLocalDraftStore(), onIssue,
 }: TransferOptions) {
   const draft = drafts.open(noteId)
   let confirmed = structuredClone(initial)
-  let latest = confirmed
+  let latest: PendingSnapshot = restored ? structuredClone(restored) : { document: confirmed }
   let phase: 'idle' | 'sending' | 'rejected' | 'reconcile' = 'idle'
   let closed = false
   let timer: ReturnType<typeof setTimeout> | undefined
 
-  function accessDraft(action: () => void) {
+  function accessDraft<T>(action: () => T): T | undefined {
     try {
-      action()
+      return action()
     } catch (error) {
       onIssue({ kind: 'storage', error })
     }
+  }
+
+  function clearDraft({ writeId }: PendingSnapshot) {
+    if (writeId !== undefined) accessDraft(() => draft.clear(writeId))
+  }
+
+  function scheduleSend() {
+    clearTimeout(timer)
+    timer = setTimeout(() => {
+      timer = undefined
+      void sendWhenReady()
+    }, 1000)
   }
 
   // An outstanding request and a running debounce each hold the next send.
@@ -38,9 +53,9 @@ export function createDocumentTransfer({
   async function sendWhenReady(): Promise<void> {
     if (closed || phase !== 'idle' || timer !== undefined) return
     const sent = latest
-    const change = diffBlocks(confirmed, sent)
+    const change = diffBlocks(confirmed, sent.document)
     if (!change) {
-      accessDraft(() => draft.clear())
+      clearDraft(sent)
       return
     }
 
@@ -55,25 +70,24 @@ export function createDocumentTransfer({
     }
     if (closed) return
 
-    confirmed = sent
+    confirmed = sent.document
     phase = 'idle'
     if (latest === sent) {
-      accessDraft(() => draft.clear())
+      clearDraft(sent)
     } else {
       void sendWhenReady()
     }
   }
 
+  if (restored) scheduleSend()
+
   return {
     update(document: NoteDocument) {
       if (closed) return
-      latest = structuredClone(document)
-      clearTimeout(timer)
-      timer = setTimeout(() => {
-        timer = undefined
-        void sendWhenReady()
-      }, 1000)
-      accessDraft(() => draft.write(latest))
+      const snapshot: PendingSnapshot = { document: structuredClone(document) }
+      latest = snapshot
+      scheduleSend()
+      snapshot.writeId = accessDraft(() => draft.write(snapshot.document))
     },
     retry() {
       if (phase !== 'rejected' || closed) return
