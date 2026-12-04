@@ -24,7 +24,8 @@ export function createDocumentTransfer({
   const draft = drafts.open(noteId)
   let confirmed = structuredClone(initial)
   let latest: PendingSnapshot = restored ? structuredClone(restored) : { document: confirmed }
-  let phase: 'idle' | 'sending' | 'rejected' | 'reconcile' = 'idle'
+  let phase: 'idle' | 'sending' | 'reconcile' = 'idle'
+  let rejectedDocument: NoteDocument | undefined
   let closed = false
   let timer: ReturnType<typeof setTimeout> | undefined
 
@@ -48,11 +49,13 @@ export function createDocumentTransfer({
     }, 1000)
   }
 
-  // An outstanding request and a running debounce each hold the next send.
-  // Whichever finishes last calls this with the latest document and base.
+  // Both delivery completion and the debounce check the latest document.
   async function sendWhenReady(): Promise<void> {
     if (closed || phase !== 'idle' || timer !== undefined) return
     const sent = latest
+    if (rejectedDocument && !diffBlocks(rejectedDocument, sent.document)) return
+
+    rejectedDocument = undefined
     const change = diffBlocks(confirmed, sent.document)
     if (!change) {
       clearDraft(sent)
@@ -64,8 +67,15 @@ export function createDocumentTransfer({
       await deliver(noteId, change)
     } catch (error) {
       if (closed) return
-      phase = error instanceof DeliveryRejected ? 'rejected' : 'reconcile'
-      onIssue({ kind: phase, error })
+      if (error instanceof DeliveryRejected) {
+        rejectedDocument = sent.document
+        phase = 'idle'
+        onIssue({ kind: 'rejected', error })
+        void sendWhenReady()
+      } else {
+        phase = 'reconcile'
+        onIssue({ kind: 'reconcile', error })
+      }
       return
     }
     if (closed) return
@@ -90,8 +100,8 @@ export function createDocumentTransfer({
       snapshot.writeId = accessDraft(() => draft.write(snapshot.document))
     },
     retry() {
-      if (phase !== 'rejected' || closed) return
-      phase = 'idle'
+      if (!rejectedDocument || closed) return
+      rejectedDocument = undefined
       void sendWhenReady()
     },
     reconcile(freshConfirmed: NoteDocument) {

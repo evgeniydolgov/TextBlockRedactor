@@ -317,22 +317,163 @@ describe('serial delivery (2.3)', () => {
 })
 
 describe('errors and closure (2.4)', () => {
-  it('retries a known rejection only on explicit request, from the latest snapshot', async () => {
+  it('sends a corrected edit after a known rejection and the ordinary pause', async () => {
     const drafts = createLocalDraftStore(memoryStorage())
     const deliver = vi.fn().mockRejectedValueOnce(new DeliveryRejected('not applied')).mockResolvedValue(undefined)
     const onIssue = vi.fn()
     const session = createDocumentTransfer({ noteId: 'n', confirmed: doc('base'), drafts, deliver, onIssue })
-    session.update(doc('first'))
+    session.update(doc('Привет Мир§'))
     await tick(1000)
+    expect(deliver).toHaveBeenNthCalledWith(1, 'n', { kind: 'edit', block: doc('Привет Мир§')[0] })
     expect(onIssue).toHaveBeenCalledWith({ kind: 'rejected', error: expect.any(DeliveryRejected) })
-    session.update(doc('latest'))
+    await tick(5000)
+    expect(deliver).toHaveBeenCalledTimes(1)
+    session.update(doc('Привет Мир'))
+    expect(drafts.read('n')[0].document).toEqual(doc('Привет Мир'))
+    await tick(999)
+    expect(deliver).toHaveBeenCalledTimes(1)
+    await tick(1)
+    expect(deliver).toHaveBeenNthCalledWith(2, 'n', { kind: 'edit', block: doc('Привет Мир')[0] })
+    expect(drafts.read('n')).toEqual([])
+    session.close()
+  })
+
+  it('uses the last corrected edit and resets the pause after a rejection', async () => {
+    const deliver = vi.fn().mockRejectedValueOnce(new DeliveryRejected('not applied')).mockResolvedValue(undefined)
+    const session = createDocumentTransfer({
+      noteId: 'n', confirmed: doc('base'), drafts: createLocalDraftStore(memoryStorage()), deliver, onIssue: vi.fn(),
+    })
+    session.update(doc('bad'))
+    await tick(1000)
+    session.update(doc('first correction'))
+    await tick(700)
+    session.update(doc('last correction'))
+    await tick(999)
+    expect(deliver).toHaveBeenCalledTimes(1)
+    await tick(1)
+    expect(deliver).toHaveBeenNthCalledWith(2, 'n', { kind: 'edit', block: doc('last correction')[0] })
+    session.close()
+  })
+
+  it('waits after a rejected document is edited and then restored to the same content', async () => {
+    const deliver = vi.fn().mockRejectedValueOnce(new DeliveryRejected('not applied')).mockResolvedValue(undefined)
+    const session = createDocumentTransfer({
+      noteId: 'n', confirmed: doc('base'), drafts: createLocalDraftStore(memoryStorage()), deliver, onIssue: vi.fn(),
+    })
+    session.update(doc('bad'))
+    await tick(1000)
+    session.update(doc('correction'))
+    session.update(doc('bad'))
     await tick(1000)
     expect(deliver).toHaveBeenCalledTimes(1)
-    expect(drafts.read('n')[0].document).toEqual(doc('latest'))
+    session.update(doc('good'))
+    await tick(1000)
+    expect(deliver).toHaveBeenNthCalledWith(2, 'n', { kind: 'edit', block: doc('good')[0] })
+    session.close()
+  })
+
+  it('clears the current draft without another request when the edit returns to the confirmed base', async () => {
+    const drafts = createLocalDraftStore(memoryStorage())
+    const deliver = vi.fn().mockRejectedValueOnce(new DeliveryRejected('not applied')).mockResolvedValue(undefined)
+    const session = createDocumentTransfer({ noteId: 'n', confirmed: doc('base'), drafts, deliver, onIssue: vi.fn() })
+    session.update(doc('bad'))
+    await tick(1000)
+    session.update(doc('base'))
+    await tick(1000)
+    expect(deliver).toHaveBeenCalledTimes(1)
+    expect(drafts.read('n')).toEqual([])
+    session.close()
+  })
+
+  it('requires another edit after each known rejection', async () => {
+    const deliver = vi.fn()
+      .mockRejectedValueOnce(new DeliveryRejected('first refusal'))
+      .mockRejectedValueOnce(new DeliveryRejected('second refusal'))
+      .mockResolvedValue(undefined)
+    const session = createDocumentTransfer({
+      noteId: 'n', confirmed: doc('base'), drafts: createLocalDraftStore(memoryStorage()), deliver, onIssue: vi.fn(),
+    })
+    session.update(doc('bad'))
+    await tick(1000)
+    session.update(doc('still bad'))
+    await tick(1000)
+    expect(deliver).toHaveBeenCalledTimes(2)
+    await tick(5000)
+    expect(deliver).toHaveBeenCalledTimes(2)
+    session.update(doc('good'))
+    await tick(1000)
+    expect(deliver).toHaveBeenNthCalledWith(3, 'n', { kind: 'edit', block: doc('good')[0] })
+    session.close()
+  })
+
+  it('allows explicit retry of the same rejected document', async () => {
+    const deliver = vi.fn().mockRejectedValueOnce(new DeliveryRejected('not applied')).mockResolvedValue(undefined)
+    const session = createDocumentTransfer({
+      noteId: 'n', confirmed: doc('base'), drafts: createLocalDraftStore(memoryStorage()), deliver, onIssue: vi.fn(),
+    })
+    session.update(doc('same'))
+    await tick(1000)
+    await tick(5000)
+    expect(deliver).toHaveBeenCalledTimes(1)
     session.retry()
     await Promise.resolve()
-    expect(deliver).toHaveBeenNthCalledWith(2, 'n', { kind: 'edit', block: doc('latest')[0] })
+    expect(deliver).toHaveBeenNthCalledWith(2, 'n', { kind: 'edit', block: doc('same')[0] })
     session.close()
+  })
+
+  it('sends an edit made during a request after its debounce and rejection finish', async () => {
+    const pending = deferred()
+    const deliver = vi.fn().mockImplementationOnce(() => pending.promise).mockResolvedValue(undefined)
+    const session = createDocumentTransfer({
+      noteId: 'n', confirmed: doc('base'), drafts: createLocalDraftStore(memoryStorage()), deliver, onIssue: vi.fn(),
+    })
+    session.update(doc('bad'))
+    await tick(1000)
+    session.update(doc('corrected'))
+    await tick(1000)
+    expect(deliver).toHaveBeenCalledTimes(1)
+    pending.reject(new DeliveryRejected('not applied'))
+    await Promise.resolve()
+    expect(deliver).toHaveBeenNthCalledWith(2, 'n', { kind: 'edit', block: doc('corrected')[0] })
+    session.close()
+  })
+
+  it('waits out the remaining debounce when a request rejects after a newer edit', async () => {
+    const pending = deferred()
+    const deliver = vi.fn().mockImplementationOnce(() => pending.promise).mockResolvedValue(undefined)
+    const session = createDocumentTransfer({
+      noteId: 'n', confirmed: doc('base'), drafts: createLocalDraftStore(memoryStorage()), deliver, onIssue: vi.fn(),
+    })
+    session.update(doc('bad'))
+    await tick(1000)
+    session.update(doc('corrected'))
+    await tick(400)
+    pending.reject(new DeliveryRejected('not applied'))
+    await Promise.resolve()
+    expect(deliver).toHaveBeenCalledTimes(1)
+    await tick(599)
+    expect(deliver).toHaveBeenCalledTimes(1)
+    await tick(1)
+    expect(deliver).toHaveBeenNthCalledWith(2, 'n', { kind: 'edit', block: doc('corrected')[0] })
+    session.close()
+  })
+
+  it('does not send a pending correction after a late rejection closes the session', async () => {
+    const pending = deferred()
+    const drafts = createLocalDraftStore(memoryStorage())
+    const deliver = vi.fn(() => pending.promise)
+    const onIssue = vi.fn()
+    const session = createDocumentTransfer({ noteId: 'n', confirmed: doc('base'), drafts, deliver, onIssue })
+    session.update(doc('bad'))
+    await tick(1000)
+    session.update(doc('corrected'))
+    session.close()
+    pending.reject(new DeliveryRejected('not applied'))
+    await Promise.resolve()
+    await tick(1000)
+    expect(deliver).toHaveBeenCalledTimes(1)
+    expect(drafts.read('n')[0].document).toEqual(doc('corrected'))
+    expect(onIssue).not.toHaveBeenCalled()
   })
 
   it('suspends on uncertain outcome and recomputes from fresh server blocks', async () => {

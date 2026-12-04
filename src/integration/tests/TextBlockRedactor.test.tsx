@@ -505,6 +505,36 @@ describe('TextBlockRedactor', () => {
     expect(deliver).toHaveBeenCalledTimes(1)
   })
 
+  it('sends a corrected edit after a rejected delivery and the ordinary debounce', async () => {
+    const failure = new DeliveryRejected('invalid character')
+    const deliver = vi.fn()
+      .mockRejectedValueOnce(failure)
+      .mockResolvedValue(undefined)
+    const onIssue = vi.fn()
+    prepareSelection()
+    await act(async () => root.render(
+      <TextBlockRedactor noteId="corrected" blocks={[paragraph(firstId, 'Привет')]} deliver={deliver} onIssue={onIssue} />,
+    ))
+    vi.useFakeTimers()
+
+    await pasteIntoParagraph(0, 'Привет Мир§')
+    await flushDebounce()
+    expect(deliver).toHaveBeenCalledExactlyOnceWith('corrected', {
+      kind: 'edit', block: paragraph(firstId, 'Привет Мир§'),
+    })
+    expect(onIssue).toHaveBeenCalledExactlyOnceWith({ kind: 'rejected', error: failure })
+
+    await pasteIntoParagraph(0, 'Привет Мир')
+    expect(renderedParagraphs()).toEqual([{ id: firstId, text: 'Привет Мир' }])
+    await act(async () => { await vi.advanceTimersByTimeAsync(999) })
+    expect(deliver).toHaveBeenCalledTimes(1)
+    await act(async () => { await vi.advanceTimersByTimeAsync(1) })
+    expect(deliver).toHaveBeenNthCalledWith(2, 'corrected', {
+      kind: 'edit', block: paragraph(firstId, 'Привет Мир'),
+    })
+    expect(onIssue).toHaveBeenCalledTimes(1)
+  })
+
   it.each([
     ['rejected', new DeliveryRejected('not applied')],
     ['reconcile', new Error('unknown outcome')],
