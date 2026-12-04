@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { createParagraph, type NoteDocument } from '../../editor/model/noteDocument'
+import { createParagraph, type ImageBlock, type NoteDocument } from '../../editor/model/noteDocument'
 import { diffBlocks } from '../index'
 
 const id = (n: number) => `019a0000-0000-7000-8000-${String(n).padStart(12, '0')}`
 const block = (n: number, text = `text ${n}`) => createParagraph(id(n), text)
+const image = (n: number, url = ''): ImageBlock => ({
+  id: id(n), type: 'image', props: { url, width: 640, alt: 'Диаграмма' }, children: [],
+})
 
 function apply(base: NoteDocument, change: NonNullable<ReturnType<typeof diffBlocks>>): NoteDocument {
   if (change.kind === 'edit') {
@@ -20,6 +23,34 @@ function apply(base: NoteDocument, change: NonNullable<ReturnType<typeof diffBlo
 }
 
 describe('diffBlocks (1.1)', () => {
+  it('skips equal mixed snapshots and treats JSON-identical image props as equal', () => {
+    const base: NoteDocument = [block(1), image(2, 'file-123'), block(3)]
+    expect(diffBlocks(base, structuredClone(base))).toBeNull()
+  })
+
+  it('uses an edit when only an existing image file ID changes', () => {
+    const base: NoteDocument = [block(1), image(2), block(3)]
+    const latest: NoteDocument = [base[0], image(2, 'file-123'), base[2]]
+    const change = diffBlocks(base, latest)
+    expect(change).toEqual({ kind: 'edit', block: latest[1] })
+    expect(apply(base, change!)).toEqual(latest)
+  })
+
+  it('replaces a range when a block changes type under the same ID', () => {
+    const base: NoteDocument = [block(1), block(2), block(3)]
+    const latest: NoteDocument = [base[0], image(2, 'file-123'), base[2]]
+    const change = diffBlocks(base, latest)
+    expect(change).toEqual({ kind: 'range', deletedIds: [id(2)], blocks: [latest[1]], after: id(1), before: id(3) })
+    expect(apply(base, change!)).toEqual(latest)
+  })
+
+  it('keeps an unchanged image outside a mixed replacement range', () => {
+    const base: NoteDocument = [block(1), image(2, 'file-123'), block(3), block(4)]
+    const latest: NoteDocument = [block(1, 'changed'), base[1], block(3, 'changed'), base[3]]
+    const change = diffBlocks(base, latest)
+    expect(change).toEqual({ kind: 'range', deletedIds: [id(1), id(2), id(3)], blocks: latest.slice(0, 3), after: null, before: id(4) })
+    expect(apply(base, change!)).toEqual(latest)
+  })
   it('skips equal snapshots and ignores object identity', () => {
     const base = [block(1), block(2)]
     expect(diffBlocks(base, structuredClone(base))).toBeNull()

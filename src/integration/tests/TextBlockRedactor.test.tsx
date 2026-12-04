@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 
 import { act, StrictMode } from 'react'
+import type { Editor } from '@tiptap/core'
 import { createRoot } from 'react-dom/client'
 import type { Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { ParagraphBlock } from '../../editor'
+import type { ImageBlock, NoteDocument, ParagraphBlock } from '../../editor'
 import { createLocalDraftStore, createRestDelivery, DeliveryRejected, type DraftStore } from '../../transfer'
 import { memoryStorage } from '../../demo/memoryStorage'
 import { TextBlockRedactor } from '../TextBlockRedactor'
@@ -12,6 +13,10 @@ import { TextBlockRedactor } from '../TextBlockRedactor'
 const firstId = '019a0000-0000-7000-8000-000000000001'
 const secondId = '019a0000-0000-7000-8000-000000000002'
 const thirdId = '019a0000-0000-7000-8000-000000000003'
+
+const image = (id: string, url = ''): ImageBlock => ({
+  id, type: 'image', props: { url, width: 640, alt: 'Диаграмма' }, children: [],
+})
 
 function paragraph(id: string, text: string): ParagraphBlock {
   return {
@@ -81,6 +86,82 @@ async function flushDebounce() {
 }
 
 describe('TextBlockRedactor', () => {
+  it('resolves saved image file IDs for display without changing or saving the mixed document', async () => {
+    const source = [paragraph(firstId, 'До'), image(secondId, 'file-123'), paragraph(thirdId, 'После')]
+    const resolveImageSrc = vi.fn((fileId: string) => fileId === 'file-123' ? '/files/file-123' : undefined)
+    const onChange = vi.fn()
+    const deliver = vi.fn(async () => undefined)
+    const onInitialDocument = vi.fn()
+    vi.useFakeTimers()
+    await act(async () => root.render(<TextBlockRedactor noteId="image-display" blocks={source} resolveImageSrc={resolveImageSrc} onChange={onChange} onInitialDocument={onInitialDocument} deliver={deliver} />))
+
+    expect(renderedParagraphs()).toEqual([{ id: firstId, text: 'До' }, { id: thirdId, text: 'После' }])
+    expect(host.querySelector('img')?.getAttribute('src')).toBe('/files/file-123')
+    expect(resolveImageSrc).toHaveBeenCalledWith('file-123')
+    expect(onInitialDocument).toHaveBeenCalledExactlyOnceWith(source)
+    expect(onChange).not.toHaveBeenCalled()
+    expect(deliver).not.toHaveBeenCalled()
+
+    await act(async () => { host.querySelector('img')!.dispatchEvent(new Event('error')) })
+    expect(host.querySelector('img')).toBeNull()
+    expect(host.querySelector('[role="img"][aria-label="Картинка недоступна"]')).not.toBeNull()
+    await flushDebounce()
+    expect(onChange).not.toHaveBeenCalled()
+    expect(deliver).not.toHaveBeenCalled()
+  })
+
+  it('shows a placeholder for an empty or unresolved image without creating an edit', async () => {
+    const source = [image(firstId), image(secondId, 'missing')]
+    const resolveImageSrc = vi.fn(() => undefined)
+    const onChange = vi.fn()
+    await act(async () => root.render(<TextBlockRedactor noteId="image-placeholder" blocks={source} resolveImageSrc={resolveImageSrc} onChange={onChange} />))
+
+    expect(host.querySelectorAll('img')).toHaveLength(0)
+    expect(resolveImageSrc).not.toHaveBeenCalledWith('')
+    expect(resolveImageSrc).toHaveBeenCalledWith('missing')
+    expect(onChange).not.toHaveBeenCalled()
+    expect(renderedParagraphs()).toHaveLength(0)
+  })
+
+  it('writes an image command to draft immediately, restores after reopening, then PUTs and clears it', async () => {
+    const source = [paragraph(firstId, 'До'), image(secondId), paragraph(thirdId, 'После')]
+    const restored = [paragraph(firstId, 'До'), image(secondId, 'file-123'), paragraph(thirdId, 'После')]
+    const drafts = createLocalDraftStore(memoryStorage())
+    const updateBlock = vi.fn(async () => {})
+    const updateBlocksOperations = vi.fn(async () => {})
+    const deliver = createRestDelivery({ updateBlock, updateBlocksOperations })
+    const onInitialDocument = vi.fn()
+    const onChange = vi.fn()
+    vi.useFakeTimers()
+
+    await act(async () => root.render(<TextBlockRedactor noteId="image-restore" blocks={source} drafts={drafts} deliver={deliver} onInitialDocument={onInitialDocument} onChange={onChange} resolveImageSrc={fileId => `/files/${fileId}`} />))
+    expect(onInitialDocument).toHaveBeenCalledExactlyOnceWith(source)
+    expect(onChange).not.toHaveBeenCalled()
+    expect(drafts.read('image-restore')).toEqual([])
+
+    const mounted = host.querySelector<HTMLElement>('.tiptap') as (HTMLElement & { editor?: Editor }) | null
+    expect(mounted?.editor).toBeDefined()
+    await act(async () => { expect(mounted!.editor!.commands.updateImageFileId(secondId, 'file-123')).toBe(true) })
+    expect(onChange).toHaveBeenCalledExactlyOnceWith(restored)
+    expect(host.querySelector('img')?.getAttribute('src')).toBe('/files/file-123')
+    const writeId = drafts.read('image-restore')[0].writeId
+    expect(drafts.read('image-restore')[0]).toMatchObject({ writeId, document: restored })
+
+    await act(async () => root.render(<TextBlockRedactor noteId="other-note" blocks={[paragraph(firstId, 'Другая')]} drafts={drafts} deliver={deliver} />))
+    await flushDebounce()
+    expect(updateBlock).not.toHaveBeenCalled()
+    expect(drafts.read('image-restore')[0]).toMatchObject({ writeId, document: restored })
+
+    await act(async () => root.render(<TextBlockRedactor noteId="image-restore" blocks={source} drafts={drafts} deliver={deliver} onInitialDocument={onInitialDocument} onChange={onChange} resolveImageSrc={fileId => `/files/${fileId}`} />))
+    expect(host.querySelector('img')?.getAttribute('src')).toBe('/files/file-123')
+    expect(onInitialDocument).toHaveBeenNthCalledWith(2, restored)
+    expect(onChange).toHaveBeenCalledTimes(1)
+    await flushDebounce()
+    expect(updateBlock).toHaveBeenCalledExactlyOnceWith(secondId, { ...restored[1], noteId: 'image-restore' })
+    expect(updateBlocksOperations).not.toHaveBeenCalled()
+    expect(drafts.read('image-restore')).toEqual([])
+  })
+
   it('mounts the real text editor with multiple paragraphs and an empty paragraph', async () => {
     const source = [paragraph(firstId, 'Привет'), paragraph(secondId, ''), paragraph(thirdId, 'Мир')]
     await act(async () => root.render(<TextBlockRedactor noteId="first" blocks={source} />))
@@ -111,7 +192,8 @@ describe('TextBlockRedactor', () => {
 
   it('publishes a separate initial snapshot before edits and protects editor and transfer from observer mutation', async () => {
     const blocks = [paragraph(firstId, 'Исходный')]
-    const onInitialDocument = vi.fn((document: ParagraphBlock[]) => {
+    const onInitialDocument = vi.fn((document: NoteDocument) => {
+      if (!('content' in document[0])) throw new Error('Expected a paragraph')
       document[0].id = secondId
       document[0].content[0].text = 'Изменено наблюдателем'
     })
@@ -200,9 +282,10 @@ describe('TextBlockRedactor', () => {
     const updateBlock = vi.fn(async () => {})
     const updateBlocksOperations = vi.fn(async () => {})
     const deliver = createRestDelivery({ updateBlock, updateBlocksOperations })
-    let published: ParagraphBlock[] | undefined
-    const onInitialDocument = vi.fn((document: ParagraphBlock[]) => {
+    let published: NoteDocument | undefined
+    const onInitialDocument = vi.fn((document: NoteDocument) => {
       published = structuredClone(document)
+      if (!('content' in document[0])) throw new Error('Expected a paragraph')
       document[0].content[0].text = 'Изменено наблюдателем'
     })
     const onChange = vi.fn()

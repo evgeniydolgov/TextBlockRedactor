@@ -1,8 +1,8 @@
-import { useRef } from 'react'
+import { useState } from 'react'
 import { EditorContent, useEditor } from '@tiptap/react'
 import { editorExtensions } from './extensions'
 import { noteDocumentToTiptap, tiptapToNoteDocument } from './model/noteDocumentConverter'
-import type { NoteDocument } from './model/noteDocument'
+import { normalizeNoteDocument, type NoteDocument } from './model/noteDocument'
 import { pastePlainText } from './plainTextPaste'
 import './editor.css'
 
@@ -12,14 +12,11 @@ export type TextEditorProps = {
 }
 
 export function TextEditor({ initialContent, onChange }: TextEditorProps) {
-  const initialDocument = useRef<ReturnType<typeof noteDocumentToTiptap> | null>(null)
-  if (!initialDocument.current) {
-    initialDocument.current = noteDocumentToTiptap(initialContent)
-  }
+  const [initialDocument] = useState(() => noteDocumentToTiptap(normalizeNoteDocument(initialContent)))
 
   const editor = useEditor({
     extensions: editorExtensions,
-    content: initialDocument.current,
+    content: initialDocument,
     editorProps: {
       attributes: { role: 'textbox', 'aria-label': 'Текст заметки', 'aria-multiline': 'true' },
       handlePaste: pastePlainText,

@@ -1,27 +1,52 @@
-export type ParagraphBlock = {
-  id: string
-  type: 'paragraph'
-  props: {
-    textColor: 'default'
-    backgroundColor: 'default'
-    textAlignment: 'left'
-  }
-  content: { type: 'text'; text: string; styles: Record<string, never> }[]
-  children: []
+import { isBlockId } from '../identity/blockIdentity'
+import { imageBlock } from '../image'
+import { paragraphBlock } from '../paragraph'
+import { isRecord, type BlockDefinition } from './blockModel'
+
+export { createParagraph, type ParagraphBlock } from '../paragraph'
+export type { ImageBlock } from '../image'
+
+const definitions = {
+  paragraph: paragraphBlock,
+  image: imageBlock,
 }
 
-export type NoteDocument = ParagraphBlock[]
+export type BlockType = keyof typeof definitions
+export type NoteBlock<Type extends BlockType = BlockType> =
+  ReturnType<(typeof definitions)[Type]['normalize']> & { type: Type }
+export type NoteDocument = NoteBlock[]
 
-export function createParagraph(id: string, text = ''): ParagraphBlock {
-  return {
-    id,
-    type: 'paragraph',
-    props: {
-      textColor: 'default',
-      backgroundColor: 'default',
-      textAlignment: 'left',
-    },
-    content: [{ type: 'text', text, styles: {} }],
-    children: [],
-  }
+export const blockTypes: { [Type in BlockType]: BlockDefinition<NoteBlock<Type>> } = definitions
+
+export function isBlockType(type: unknown): type is BlockType {
+  return typeof type === 'string' && Object.hasOwn(blockTypes, type)
+}
+
+export function normalizeNoteDocument(input: unknown): NoteDocument {
+  if (!Array.isArray(input)) throw new Error('Ожидался массив блоков.')
+
+  const ids = new Set<string>()
+  return Array.from(input, (block: unknown, index) => {
+    const invalid = (reason: string): never => {
+      throw new Error(`Блок ${index + 1}: ${reason}.`)
+    }
+
+    if (!isRecord(block)) return invalid('неверная структура блока')
+    const { id, type, children } = block
+    if (!isBlockId(id)) {
+      return invalid('id должен быть UUID v7')
+    }
+    const idKey = id.toLowerCase()
+    if (ids.has(idKey)) return invalid('повторяющийся id')
+    ids.add(idKey)
+    if (!isBlockType(type)) return invalid('поддерживаются только paragraph и image')
+    if (!Array.isArray(children) || children.length !== 0) {
+      return invalid('вложенные блоки не поддерживаются')
+    }
+    return blockTypes[type].normalize(block, id, invalid)
+  })
+}
+
+export function sameBlock<Type extends BlockType>(left: NoteBlock<Type>, right: NoteBlock<Type>): boolean {
+  return left.id === right.id && left.type === right.type && blockTypes[left.type].sameData(left, right)
 }

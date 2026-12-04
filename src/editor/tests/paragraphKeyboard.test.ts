@@ -4,11 +4,14 @@ import { Editor } from '@tiptap/core'
 import { describe, expect, it } from 'vitest'
 import { validate, version } from 'uuid'
 import { editorExtensions } from '../extensions'
-import { createParagraph } from '../model/noteDocument'
+import { createParagraph, type ImageBlock } from '../model/noteDocument'
 import { noteDocumentToTiptap, tiptapToNoteDocument } from '../model/noteDocumentConverter'
 
 const firstId = '019a0000-0000-7000-8000-000000000001'
 const secondId = '019a0000-0000-7000-8000-000000000002'
+const thirdId = '019a0000-0000-7000-8000-000000000003'
+
+const image = (id: string): ImageBlock => ({ id, type: 'image', props: { url: 'file-123' }, children: [] })
 
 function makeEditor(...paragraphs: Array<[string, string]>) {
   return new Editor({
@@ -18,13 +21,47 @@ function makeEditor(...paragraphs: Array<[string, string]>) {
 }
 
 function blocks(editor: Editor) {
-  return tiptapToNoteDocument(editor.getJSON()).map(block => ({
-    id: block.id,
-    text: block.content.map(part => part.text).join(''),
-  }))
+  return tiptapToNoteDocument(editor.getJSON()).map(block => {
+    if (!('content' in block)) throw new Error('Expected a paragraph')
+    return { id: block.id, text: block.content.map(part => part.text).join('') }
+  })
 }
 
 describe('paragraph keyboard shortcuts', () => {
+  it('keeps an image untouched when Backspace runs at the following paragraph boundary', () => {
+    const source = [image(firstId), createParagraph(secondId, 'after')]
+    const editor = new Editor({ extensions: editorExtensions, content: noteDocumentToTiptap(source) })
+    try {
+      editor.commands.setTextSelection(editor.state.doc.firstChild!.nodeSize + 1)
+      editor.commands.keyboardShortcut('Backspace')
+      expect(tiptapToNoteDocument(editor.getJSON())).toEqual(source)
+    } finally {
+      editor.destroy()
+    }
+  })
+
+  it('keeps an image-only document without synthesizing a paragraph', () => {
+    const source = [image(firstId)]
+    const editor = new Editor({ extensions: editorExtensions, content: noteDocumentToTiptap(source) })
+    try {
+      expect(tiptapToNoteDocument(editor.getJSON())).toEqual(source)
+    } finally {
+      editor.destroy()
+    }
+  })
+
+  it('still joins adjacent paragraphs after an image', () => {
+    const source = [image(firstId), createParagraph(secondId, 'ab'), createParagraph(thirdId, 'cd')]
+    const editor = new Editor({ extensions: editorExtensions, content: noteDocumentToTiptap(source) })
+    try {
+      const position = editor.state.doc.firstChild!.nodeSize + editor.state.doc.child(1).nodeSize + 1
+      editor.commands.setTextSelection(position)
+      expect(editor.commands.keyboardShortcut('Backspace')).toBe(true)
+      expect(tiptapToNoteDocument(editor.getJSON())).toEqual([image(firstId), createParagraph(secondId, 'abcd')])
+    } finally {
+      editor.destroy()
+    }
+  })
   it('keeps the original ID on the first paragraph after Enter in the middle', () => {
     const editor = makeEditor([firstId, 'abcd'])
     try {

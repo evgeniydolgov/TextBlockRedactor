@@ -1,19 +1,19 @@
 import { Extension } from '@tiptap/core'
 import { Plugin, PluginKey } from '@tiptap/pm/state'
-import { normalizeParagraphIds } from './paragraphIdentity'
+import { normalizeBlockIds } from './blockIdentity'
 
 export const BlockIdentityExtension = Extension.create({
-  name: 'paragraphIdentity',
+  name: 'blockIdentity',
 
   addProseMirrorPlugins() {
     return [new Plugin({
-      key: new PluginKey('paragraphIdentity'),
+      key: new PluginKey('blockIdentity'),
       appendTransaction(transactions, _oldState, newState) {
         if (!transactions.some(transaction => transaction.docChanged)) return null
 
         const ids: (string | null)[] = []
         newState.doc.forEach(node => ids.push(node.attrs.id))
-        const normalized = normalizeParagraphIds(ids)
+        const normalized = normalizeBlockIds(ids)
         const transaction = newState.tr
 
         newState.doc.forEach((node, position, index) => {

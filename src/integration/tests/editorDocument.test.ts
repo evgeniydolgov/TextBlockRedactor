@@ -4,6 +4,11 @@ import { blocksToNoteDocument } from '../blocksToNoteDocument'
 
 const firstId = '019a0000-0000-7000-8000-000000000001'
 const secondId = '019a0000-0000-7000-8000-000000000002'
+const thirdId = '019a0000-0000-7000-8000-000000000003'
+
+function image(id: string, url = '') {
+  return { id, type: 'image', props: { url, width: 640, alt: 'Диаграмма' }, children: [] }
+}
 
 function paragraph(id: string, text = '') {
   return {
@@ -31,6 +36,7 @@ describe('blocks to note document boundary', () => {
     expect(snapshot).toEqual([createParagraph(secondId, 'Привет, мир'), createParagraph(firstId)])
     expect(blocks).toEqual(original)
     expect(snapshot[0]).not.toBe(blocks[0])
+    if (!('content' in snapshot[0]) || !('content' in blocks[0])) throw new Error('Expected a paragraph')
     expect(snapshot[0].content).not.toBe(blocks[0].content)
     snapshot[0].content[0].text = 'локальная правка'
     expect(blocks).toEqual(original)
@@ -40,6 +46,34 @@ describe('blocks to note document boundary', () => {
     const blocks: unknown[] = []
     expect(blocksToNoteDocument(blocks)).toEqual([])
     expect(blocks).toEqual([])
+  })
+
+  it('normalizes mixed server blocks, strips server fields, and preserves image metadata', () => {
+    const blocks = [paragraph(firstId, 'До'), {
+      ...image(secondId, 'file-123'), position: 2, noteId: 'n', content: [],
+    }, paragraph(thirdId, 'После')]
+    const original = structuredClone(blocks)
+
+    const snapshot = blocksToNoteDocument(blocks)
+
+    expect(snapshot).toEqual([createParagraph(firstId, 'До'), image(secondId, 'file-123'), createParagraph(thirdId, 'После')])
+    expect(blocks).toEqual(original)
+    expect(snapshot[1]).not.toBe(blocks[1])
+  })
+
+  it('accepts a legacy image without content and an image-only document', () => {
+    expect(blocksToNoteDocument([image(firstId)])).toEqual([image(firstId)])
+  })
+
+  it.each([
+    ['duplicate ID across types', [paragraph(firstId), image(firstId)], /повторяющийся id/i],
+    ['invalid image ID', [image('invalid')], /UUID v7/i],
+    ['image text content', [{ ...image(firstId), content: [{ type: 'text', text: 'lost', styles: {} }] }], /content/i],
+    ['image children', [{ ...image(firstId), children: [paragraph(secondId)] }], /children|вложенные/i],
+    ['missing file ID', [{ ...image(firstId), props: { url: 42 } }], /props|url/i],
+  ])('rejects %s at the block position', (_name, blocks, message) => {
+    expect(() => blocksToNoteDocument([paragraph(thirdId), ...blocks])).toThrow(message as RegExp)
+    expect(() => blocksToNoteDocument([paragraph(thirdId), ...blocks])).toThrow(/блок|block|позици|index|\[1\]/i)
   })
 
   it.each([

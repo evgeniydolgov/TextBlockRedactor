@@ -1,0 +1,16 @@
+.text-editor .image-block {
+  margin-block: 0.5rem;
+}
+
+.text-editor .image-block img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+
+.text-editor .image-block span {
+  display: inline-block;
+  padding: 0.5rem 0.75rem;
+  background: #f0f3f5;
+  color: #435360;
+}

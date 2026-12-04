@@ -57,7 +57,10 @@ describe('HTML paste paragraph IDs', () => {
   it('assigns new UUIDv7 IDs to HTML paragraphs, ignoring a foreign data-block-id', () => {
     const blocks = pasteHtml(false)
     const ids = blocks.map(block => block.id)
-    const texts = blocks.map(block => block.content.map(part => part.text).join(''))
+    const texts = blocks.map(block => {
+      if (!('content' in block)) throw new Error('HTML paste produced an image')
+      return block.content.map(part => part.text).join('')
+    })
 
     expect(texts).toEqual(['НаА', 'Б', 'Вчало'])
     expect(ids[0]).toBe(originalId)

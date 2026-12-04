@@ -1,9 +1,12 @@
 import { describe, expect, it, vi } from 'vitest'
-import { createParagraph, type NoteDocument } from '../../editor/model/noteDocument'
+import { createParagraph, type ImageBlock, type NoteDocument } from '../../editor/model/noteDocument'
 import { createRestDelivery, diffBlocks } from '../index'
 
 const id = (n: number) => `019a0000-0000-7000-8000-${String(n).padStart(12, '0')}`
 const block = (n: number, text = `text ${n}`) => createParagraph(id(n), text)
+const image = (n: number, url = ''): ImageBlock => ({
+  id: id(n), type: 'image', props: { url, width: 640, alt: 'Диаграмма' }, children: [],
+})
 
 function client() {
   return { updateBlock: vi.fn(async () => undefined), updateBlocksOperations: vi.fn(async () => undefined) }
@@ -17,6 +20,24 @@ async function deliver(base: NoteDocument, latest: NoteDocument, api = client())
 }
 
 describe('REST delivery (1.2)', () => {
+  it('CREATEs a complete empty image block in a mixed document', async () => {
+    const api = await deliver([block(1), block(3)], [block(1), image(2), block(3)])
+    expect(api.updateBlock).not.toHaveBeenCalled()
+    expect(api.updateBlocksOperations).toHaveBeenCalledExactlyOnceWith({
+      noteId: 'note-1', operations: [
+        { operation: 'CREATE', blocks: [image(2)], position: { after: id(1), before: id(3) } },
+      ],
+    })
+  })
+
+  it('PUTs the complete image with updated file ID and metadata', async () => {
+    const base: NoteDocument = [block(1), image(2), block(3)]
+    const latest: NoteDocument = [base[0], image(2, 'file-123'), base[2]]
+    const api = await deliver(base, latest)
+    expect(api.updateBlock).toHaveBeenCalledExactlyOnceWith(id(2), { ...latest[1], noteId: 'note-1' })
+    expect(api.updateBlocksOperations).not.toHaveBeenCalled()
+  })
+
   it('PUTs the complete changed block with noteId', async () => {
     const base = [block(1), block(2), block(3)]
     const latest = [base[0], block(2, 'final text'), base[2]]

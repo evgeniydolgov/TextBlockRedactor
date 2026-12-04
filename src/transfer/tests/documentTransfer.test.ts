@@ -1,10 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createParagraph, type NoteDocument } from '../../editor/model/noteDocument'
+import { createParagraph, type ImageBlock, type NoteDocument } from '../../editor/model/noteDocument'
 import { createDocumentTransfer, createLocalDraftStore, DeliveryRejected, type DraftStore } from '../index'
 import { memoryStorage } from '../../demo/memoryStorage'
 
 const id = '019a0000-0000-7000-8000-000000000001'
 const doc = (text: string): NoteDocument => [createParagraph(id, text)]
+const imageId = '019a0000-0000-7000-8000-000000000002'
+const image = (url = ''): ImageBlock => ({
+  id: imageId, type: 'image', props: { url, width: 640, alt: 'Диаграмма' }, children: [],
+})
+const mixed = (url = ''): NoteDocument => [createParagraph(id, 'До'), image(url)]
 
 function deferred() {
   let resolve!: () => void
@@ -19,6 +24,33 @@ beforeEach(() => vi.useFakeTimers())
 afterEach(() => { vi.useRealTimers() })
 
 describe('document transfer debounce and drafts (2.2)', () => {
+  it('writes a mixed image edit immediately, restores the same UUID, and clears only its delivered writeId', async () => {
+    const storage = memoryStorage()
+    const drafts = createLocalDraftStore(storage)
+    const initial = createDocumentTransfer({
+      noteId: 'mixed', confirmed: mixed(), drafts, deliver: vi.fn(async () => undefined), onIssue: vi.fn(),
+    })
+    initial.update(mixed('file-123'))
+    const written = drafts.read('mixed')[0]
+    expect(written.document).toEqual(mixed('file-123'))
+    expect(written.document[1].id).toBe(imageId)
+    initial.close()
+
+    const reopenedDrafts = createLocalDraftStore(storage)
+    const restored = reopenedDrafts.read('mixed')[0]
+    expect(restored).toEqual(written)
+    const deliver = vi.fn(async () => undefined)
+    const reopened = createDocumentTransfer({
+      noteId: 'mixed', confirmed: mixed(), restored, drafts: reopenedDrafts, deliver, onIssue: vi.fn(),
+    })
+    await tick(999)
+    expect(deliver).not.toHaveBeenCalled()
+    await tick(1)
+    expect(deliver).toHaveBeenCalledExactlyOnceWith('mixed', { kind: 'edit', block: image('file-123') })
+    expect(reopenedDrafts.read('mixed')).toEqual([])
+    reopened.close()
+  })
+
   it('does not send an older draft on open and replaces it on the next edit', async () => {
     const drafts = createLocalDraftStore(memoryStorage())
     drafts.open('n').write(doc('older draft'))

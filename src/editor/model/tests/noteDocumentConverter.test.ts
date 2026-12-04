@@ -1,10 +1,15 @@
 import { describe, expect, it } from 'vitest'
 import { version } from 'uuid'
-import { createParagraph } from '../noteDocument'
+import { createParagraph, type ImageBlock } from '../noteDocument'
 import { noteDocumentToTiptap, tiptapToNoteDocument } from '../noteDocumentConverter'
 
 const firstId = '019a0000-0000-7000-8000-000000000001'
 const secondId = '019a0000-0000-7000-8000-000000000002'
+const thirdId = '019a0000-0000-7000-8000-000000000003'
+
+const image = (id: string, url = ''): ImageBlock => ({
+  id, type: 'image', props: { url, width: 640, alt: 'Диаграмма' }, children: [],
+})
 
 describe('NoteDocument ↔ Tiptap JSON', () => {
   it('loads and exports prepared paragraphs with their text, IDs and order', () => {
@@ -65,5 +70,18 @@ describe('NoteDocument ↔ Tiptap JSON', () => {
     expect(version(blocks[0].id)).toBe(7)
     expect(blocks[0]).toEqual(createParagraph(blocks[0].id, ''))
     expect(tiptapToNoteDocument(document)[0].id).toBe(blocks[0].id)
+  })
+
+  it('roundtrips mixed blocks and preserves image metadata, IDs, and order', () => {
+    const blocks = [createParagraph(firstId, 'До'), image(secondId, 'file-123'), createParagraph(thirdId, 'После')]
+    const tiptap = noteDocumentToTiptap(blocks)
+
+    expect(tiptap.content?.map(node => node.type)).toEqual(['paragraph', 'image', 'paragraph'])
+    expect(tiptapToNoteDocument(tiptap)).toEqual(blocks)
+  })
+
+  it('roundtrips an empty image as the only block without inserting a paragraph', () => {
+    const blocks = [image(firstId)]
+    expect(tiptapToNoteDocument(noteDocumentToTiptap(blocks))).toEqual(blocks)
   })
 })

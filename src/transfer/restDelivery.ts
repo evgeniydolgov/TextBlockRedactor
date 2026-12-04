@@ -1,4 +1,4 @@
-import type { NoteDocument, ParagraphBlock } from '../editor'
+import type { NoteBlock, NoteDocument } from '../editor'
 import type { DeliverBlocks } from './diffBlocks'
 
 export type BlockOperation =
@@ -6,7 +6,7 @@ export type BlockOperation =
   | { operation: 'CREATE'; blocks: NoteDocument; position: { after: string | null; before: string | null } }
 
 export type BlocksClient = {
-  updateBlock(id: string, block: ParagraphBlock & { noteId: string }): Promise<unknown>
+  updateBlock(id: string, block: NoteBlock & { noteId: string }): Promise<unknown>
   updateBlocksOperations(request: { noteId: string; operations: BlockOperation[] }): Promise<unknown>
 }
 
