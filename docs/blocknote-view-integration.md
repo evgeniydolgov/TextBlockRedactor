@@ -38,16 +38,9 @@ import { TextBlockRedactor } from './integration'
 `props.url` хранит ID файла в файловом сервисе либо пустую строку.
 Для картинки допустимо входное `content: []`. В снимке оно опускается,
 а дополнительные JSON-совместимые свойства `props` сохраняются.
-Для получения адреса картинки передайте в `TextBlockRedactor` необязательную
+Для показа сохранённых картинок используйте [подключение файлового сервиса](#подключение-файлового-сервиса).
+Если приложение уже знает прямой адрес по ID, его можно передать через
 синхронную функцию `resolveImageSrc(fileId)`.
-
-```tsx
-<TextBlockRedactor
-  noteId={note.id}
-  blocks={note.blocks}
-  resolveImageSrc={fileId => '/files/' + encodeURIComponent(fileId)}
-/>
-```
 
 Пустой блок и недоступная картинка показываются как заглушка.
 При работе с экземпляром Tiptap модуль предоставляет команду
@@ -65,29 +58,47 @@ ID должны быть уникальными UUID v7. `content` допуск�
 вызывают ошибку с пояснением. При наличии родительского React ErrorBoundary
 он покажет свой fallback. Документ не урезается молча.
 
-## Подключение файлового сервиса для вставки из HTML
+## Подключение файлового сервиса
 
-Передайте сохранение блоков и адаптер файлового сервиса в `TextBlockRedactor`.
+В «Заметках» передайте результат `useFileService()` и существующий адаптер
+сохранения блоков. Вызовите хук внутри компонента, подключённого к SDK приложения.
 
 ```tsx
-<TextBlockRedactor
-  noteId={note.id}
-  blocks={note.blocks}
-  deliver={deliverBlocks}
-  uploadImage={uploadImageFromUrl}
-  resolveImageSrc={resolveSavedImageUrl}
-/>
+import { useFileService } from '@scom/sdk-web/react'
+import { TextBlockRedactor } from './integration'
+import type { DeliverBlocks } from './transfer'
+
+export function NoteEditor({ noteId, blocks, deliver }: {
+  noteId: string
+  blocks: readonly unknown[]
+  deliver: DeliverBlocks
+}) {
+  const fileService = useFileService()
+
+  return (
+    <TextBlockRedactor
+      noteId={noteId}
+      blocks={blocks}
+      deliver={deliver}
+      fileService={fileService}
+    />
+  )
+}
 ```
 
-- `deliver` сохраняет блоки заметки. Модуль загрузки начинает работу после того, как трансфер подтвердил пустой блок.
-- `uploadImage(sourceUrl, { signal })` оборачивает файловый SDK приложения. Функция скачивает картинку по исходному URL, загружает её в файловый сервис и возвращает `Promise<string>` с непустым `fileId`. Передайте `signal` операциям, которые поддерживают отмену. При ошибке отклоните промис.
-- `resolveImageSrc(fileId)` синхронно возвращает адрес для отображения сохранённого файла или `undefined`, если адрес недоступен.
+Поддерживаемая форма `fileService` экспортируется как `EditorFileService`.
+`upload(file).result` возвращает объект с ID, а `download(fileId).result`
+возвращает `Blob`. Для отображения сохранённых картинок достаточно
+`fileService`. Обёртка скачивает их по запросу блока и управляет временными
+адресами. Вызывать `onInitialDocument` или `onChange` для показа не требуется.
 
-Интеграция связывает адаптер с открытой заметкой. Модуль загрузки хранит
-исходные адреса и управляет попытками. Редактор применяет полученный
-`fileId` как обычную правку блока и передаёт её через `onChange`.
-Смешанная HTML-вставка включается при наличии `deliver` и `uploadImage`.
-Демонстрация без файлового адаптера использует обычную текстовую вставку.
+Смешанная HTML-вставка включается при наличии `deliver` и хотя бы одного
+способа загрузки. Трансфер сначала сохраняет пустые блоки. После подтверждения
+модуль загрузки обрабатывает исходные адреса, а полученный `fileId` применяется
+обычной правкой и сохраняется в `props.url`.
+
+- `uploadImage(sourceUrl, { signal })` переопределяет только загрузку. Функция возвращает `Promise<string>` с непустым `fileId`.
+- `resolveImageSrc(fileId)` переопределяет только показ. Функция синхронно возвращает адрес или `undefined`. Если явно заданный обработчик вернул пустой результат или ошибку, его операция не переключается на `fileService`.
 
 ## Перенос в приложение
 

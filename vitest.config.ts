@@ -12,6 +12,7 @@ export default defineConfig({
       'src/integration/tests/editorDocument.test.ts',
       'src/integration/tests/TextBlockRedactor.test.tsx',
       'src/integration/tests/pastedImageUpload.test.tsx',
+      'src/integration/tests/editorFileService.test.tsx',
       'src/transfer/tests/*.test.ts',
       'src/demo/tests/*.test.tsx',
     ],

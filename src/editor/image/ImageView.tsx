@@ -2,17 +2,8 @@ import type { NodeViewProps } from '@tiptap/core'
 import { NodeViewWrapper } from '@tiptap/react'
 import { useContext, useState, useSyncExternalStore } from 'react'
 import { ImagePasteContext } from './imagePasteFeature'
-import { ImageSourceContext, type ResolveImageSrc } from './imageSource'
+import { useImageSrc } from './imageSource'
 import './image.css'
-
-function resolveSource(fileId: string, resolve?: ResolveImageSrc): string | undefined {
-  if (!fileId) return undefined
-  try {
-    return resolve?.(fileId)
-  } catch {
-    return undefined
-  }
-}
 
 function ImagePreview({ src }: { src?: string }) {
   const [failed, setFailed] = useState(false)
@@ -25,11 +16,10 @@ function ImagePreview({ src }: { src?: string }) {
 const noSubscription = () => () => {}
 
 export function ImageView({ node }: NodeViewProps) {
-  const resolve = useContext(ImageSourceContext)
   const feature = useContext(ImagePasteContext)
   const { id, props } = node.attrs
   const upload = useSyncExternalStore(feature?.subscribe ?? noSubscription, () => feature?.getView(id))
-  const src = resolveSource(props.url, resolve)
+  const src = useImageSrc(props.url)
   return (
     <NodeViewWrapper className="image-block" data-block-id={id} contentEditable={false}>
       {props.url || !upload?.status ? <ImagePreview key={src} src={src} /> : (

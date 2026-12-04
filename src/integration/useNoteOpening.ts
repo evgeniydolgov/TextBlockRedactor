@@ -1,32 +1,36 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import type { NoteDocument } from '../editor'
 import { createNoteOpening } from './checkNoteVersion'
-import { createPastedImageUpload } from './pastedImages'
+import { createPastedImageUpload, type UploadImage } from './pastedImages'
 import type { TextBlockRedactorProps } from './TextBlockRedactor'
 
 export function useNoteOpening({
   noteId, blocks, deliver, drafts, onInitialDocument, onChange, onIssue, uploadImage,
-}: TextBlockRedactorProps) {
+}: TextBlockRedactorProps, fileServiceUpload?: UploadImage) {
   const hasDelivery = deliver !== undefined
-  const enableImagePaste = hasDelivery && uploadImage !== undefined
+  const serviceUpload = uploadImage === undefined ? fileServiceUpload : undefined
+  const upload = uploadImage ?? serviceUpload
+  const enableImagePaste = hasDelivery && upload !== undefined
   const [{ initialContent, connect, update }] = useState(() => {
     const opening = createNoteOpening(hasDelivery, drafts)
     const initialContent = opening.checkNoteVersion(noteId, blocks)
     return { initialContent, connect: opening.connect, update: opening.update }
   })
   const [images] = useState(() => createPastedImageUpload(noteId, initialContent))
-  const handlers = useRef({ deliver, onIssue, uploadImage })
+  const handlers = useRef({ deliver, onIssue, upload })
   const initialDocumentHandler = useRef(onInitialDocument)
 
   useLayoutEffect(() => {
-    handlers.current = { deliver, onIssue, uploadImage }
-  }, [deliver, onIssue, uploadImage])
+    handlers.current = { deliver, onIssue, upload }
+  }, [deliver, onIssue, upload])
 
   useLayoutEffect(() => {
-    const send = handlers.current.uploadImage
-    if (!enableImagePaste || !send) return
-    return images.connect((url, options) => (handlers.current.uploadImage ?? send)(url, options))
-  }, [enableImagePaste, images])
+    if (!enableImagePaste) return
+    if (serviceUpload) return images.connect(serviceUpload)
+    const send = handlers.current.upload
+    if (!send) return
+    return images.connect((url, options) => (handlers.current.upload ?? send)(url, options))
+  }, [enableImagePaste, images, serviceUpload])
 
   useLayoutEffect(() => {
     const publish = initialDocumentHandler.current
