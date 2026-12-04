@@ -16,10 +16,11 @@ export type TransferOptions = {
   deliver: DeliverBlocks
   drafts?: DraftStore
   onIssue(issue: TransferIssue): void
+  onConfirmed?(document: NoteDocument): void
 }
 
 export function createDocumentTransfer({
-  noteId, confirmed: initial, restored, deliver, drafts = createLocalDraftStore(), onIssue,
+  noteId, confirmed: initial, restored, deliver, drafts = createLocalDraftStore(), onIssue, onConfirmed,
 }: TransferOptions) {
   const draft = drafts.open(noteId)
   let confirmed = structuredClone(initial)
@@ -28,6 +29,10 @@ export function createDocumentTransfer({
   let rejectedDocument: NoteDocument | undefined
   let closed = false
   let timer: ReturnType<typeof setTimeout> | undefined
+
+  function reportConfirmed() {
+    if (!closed && onConfirmed) onConfirmed(structuredClone(confirmed))
+  }
 
   function accessDraft<T>(action: () => T): T | undefined {
     try {
@@ -59,6 +64,7 @@ export function createDocumentTransfer({
     const change = diffBlocks(confirmed, sent.document)
     if (!change) {
       clearDraft(sent)
+      reportConfirmed()
       return
     }
 
@@ -84,12 +90,13 @@ export function createDocumentTransfer({
     phase = 'idle'
     if (latest === sent) {
       clearDraft(sent)
-    } else {
-      void sendWhenReady()
     }
+    reportConfirmed()
+    if (latest !== sent) void sendWhenReady()
   }
 
   if (restored) scheduleSend()
+  reportConfirmed()
 
   return {
     update(document: NoteDocument) {
@@ -108,6 +115,7 @@ export function createDocumentTransfer({
       if (phase !== 'reconcile' || closed) return
       confirmed = structuredClone(freshConfirmed)
       phase = 'idle'
+      reportConfirmed()
       void sendWhenReady()
     },
     close() {

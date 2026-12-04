@@ -34,7 +34,11 @@ export function createNoteOpening(restoreDraft: boolean, drafts = createLocalDra
     }
   }
 
-  function connect(deliver: DeliverBlocks, onIssue: (issue: TransferIssue) => void) {
+  function connect(
+    deliver: DeliverBlocks,
+    onIssue: (issue: TransferIssue) => void,
+    onConfirmed?: TransferOptions['onConfirmed'],
+  ) {
     const prepared = input
     if (!prepared) return
 
@@ -46,6 +50,7 @@ export function createNoteOpening(restoreDraft: boolean, drafts = createLocalDra
       ...prepared,
       drafts,
       onIssue,
+      onConfirmed,
       deliver: (noteId, change) => {
         prepared.restored = undefined
         return deliver(noteId, change)

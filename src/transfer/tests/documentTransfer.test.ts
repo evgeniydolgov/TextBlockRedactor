@@ -117,6 +117,67 @@ describe('document transfer debounce and drafts (2.2)', () => {
   })
 })
 
+describe('confirmed document notifications', () => {
+  it('publishes the initial base and exactly the sent snapshot, isolated from observer mutation', async () => {
+    const first = deferred()
+    const deliver = vi.fn(() => first.promise)
+    const observed: NoteDocument[] = []
+    const onConfirmed = vi.fn((document: NoteDocument) => {
+      observed.push(structuredClone(document))
+      if (observed.length === 1) document[0].id = imageId
+    })
+    const session = createDocumentTransfer({
+      noteId: 'n', confirmed: doc('base'), deliver, onIssue: vi.fn(), onConfirmed,
+      drafts: createLocalDraftStore(memoryStorage()),
+    })
+    expect(observed).toEqual([doc('base')])
+    session.update(doc('S1'))
+    expect(onConfirmed).toHaveBeenCalledTimes(1)
+    await tick(1000)
+    expect(deliver).toHaveBeenCalledTimes(1)
+    session.update(doc('S2'))
+    first.resolve()
+    await Promise.resolve()
+    expect(onConfirmed).toHaveBeenCalledTimes(2)
+    expect(observed[1]).toEqual(doc('S1'))
+    await tick(1000)
+    expect(observed.at(-1)).toEqual(doc('S2'))
+    session.close()
+  })
+
+  it('publishes the accepted reconcile base, never the unknown sent result', async () => {
+    const failure = new Error('unknown outcome')
+    const onConfirmed = vi.fn()
+    const session = createDocumentTransfer({
+      noteId: 'n', confirmed: doc('base'),
+      deliver: vi.fn(async () => { throw failure }), onIssue: vi.fn(), onConfirmed,
+      drafts: createLocalDraftStore(memoryStorage()),
+    })
+    session.update(doc('local'))
+    await tick(1000)
+    expect(onConfirmed).toHaveBeenCalledTimes(1)
+    session.reconcile(doc('server'))
+    expect(onConfirmed).toHaveBeenCalledTimes(2)
+    expect(onConfirmed.mock.calls[1][0]).toEqual(doc('server'))
+    session.close()
+  })
+
+  it('does not publish a late delivery after close', async () => {
+    const pending = deferred()
+    const onConfirmed = vi.fn()
+    const session = createDocumentTransfer({
+      noteId: 'n', confirmed: doc('base'), deliver: vi.fn(() => pending.promise),
+      onIssue: vi.fn(), onConfirmed, drafts: createLocalDraftStore(memoryStorage()),
+    })
+    session.update(doc('edit'))
+    await tick(1000)
+    session.close()
+    pending.resolve()
+    await Promise.resolve()
+    expect(onConfirmed).toHaveBeenCalledTimes(1)
+  })
+})
+
 describe('restored draft delivery', () => {
   it('sends a restored edit after the pause without rewriting its storage record', async () => {
     const drafts = createLocalDraftStore(memoryStorage())
