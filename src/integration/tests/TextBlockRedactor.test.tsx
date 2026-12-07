@@ -170,6 +170,81 @@ describe('TextBlockRedactor', () => {
     ])
   })
 
+  it('renders the first and last blocks of a long note inside the scroll wrapper with a natural-height parent', async () => {
+    const source = Array.from({ length: 30 }, (_, index) =>
+      paragraph(`019a0000-0000-7000-8000-${String(index + 1).padStart(12, '0')}`, `Абзац ${index + 1}`))
+    await act(async () => root.render(<div><TextBlockRedactor noteId="long-natural" blocks={source} /></div>))
+
+    const scroll = host.querySelector<HTMLElement>('.text-block-redactor-scroll')
+    expect(scroll).not.toBeNull()
+    expect(scroll!.contains(host.querySelector('[role="textbox"]'))).toBe(true)
+    expect(renderedParagraphs()).toHaveLength(source.length)
+    expect(renderedParagraphs()[0]).toEqual({ id: source[0].id, text: 'Абзац 1' })
+    expect(renderedParagraphs().at(-1)).toEqual({ id: source.at(-1)!.id, text: 'Абзац 30' })
+  })
+
+  it.each([false, true])('keeps an edited note mounted through parent height and scroll changes (delivery: %s)', async withDelivery => {
+    const noteId = withDelivery ? 'scroll-delivery' : 'scroll-local'
+    const source = Array.from({ length: 12 }, (_, index) =>
+      paragraph(`019a0000-0000-7000-8000-${String(index + 1).padStart(12, '0')}`, `Абзац ${index + 1}`))
+    const storage = memoryStorage()
+    const write = vi.spyOn(storage, 'setItem')
+    const drafts = createLocalDraftStore(storage)
+    const deliver = vi.fn(async () => {})
+    const onChange = vi.fn()
+    const onInitialDocument = vi.fn()
+    const renderAtHeight = (height: number) => root.render(
+      <div style={{ height }}>
+        <TextBlockRedactor noteId={noteId} blocks={source} drafts={drafts}
+          deliver={withDelivery ? deliver : undefined} onChange={onChange} onInitialDocument={onInitialDocument} />
+      </div>,
+    )
+    prepareSelection()
+    vi.useFakeTimers()
+    await act(async () => renderAtHeight(500))
+
+    const parent = host.firstElementChild as HTMLElement
+    const scroll = host.querySelector<HTMLElement>('.text-block-redactor-scroll')!
+    const textbox = host.querySelector<HTMLElement>('[role="textbox"]')!
+    const editor = (host.querySelector<HTMLElement>('.tiptap') as HTMLElement & { editor?: Editor }).editor
+    expect(editor).toBeDefined()
+    expect(parent.style.height).toBe('500px')
+    expect(renderedParagraphs()).toHaveLength(source.length)
+    expect(onInitialDocument).toHaveBeenCalledExactlyOnceWith(source)
+
+    await pasteIntoParagraph(source.length - 1, 'Исправлено')
+    const edited = [...source.slice(0, -1), paragraph(source.at(-1)!.id, 'Исправлено')]
+    expect(onChange).toHaveBeenCalledExactlyOnceWith(edited)
+    expect(write).toHaveBeenCalledTimes(withDelivery ? 1 : 0)
+    expect(deliver).not.toHaveBeenCalled()
+    const pendingDraft = drafts.read(noteId)
+
+    await act(async () => renderAtHeight(280))
+    await act(async () => { scroll.scrollTop = 100; scroll.dispatchEvent(new Event('scroll')) })
+    expect(host.firstElementChild).toBe(parent)
+    expect(parent.style.height).toBe('280px')
+    expect(host.querySelector('.text-block-redactor-scroll')).toBe(scroll)
+    expect(host.querySelector('[role="textbox"]')).toBe(textbox)
+    expect((host.querySelector<HTMLElement>('.tiptap') as HTMLElement & { editor?: Editor }).editor).toBe(editor)
+    expect(renderedParagraphs()).toEqual(edited.map(block => ({ id: block.id, text: block.content[0]?.text ?? '' })))
+    expect(onInitialDocument).toHaveBeenCalledTimes(1)
+    expect(onChange).toHaveBeenCalledTimes(1)
+    expect(write).toHaveBeenCalledTimes(withDelivery ? 1 : 0)
+    expect(drafts.read(noteId)).toEqual(pendingDraft)
+    expect(deliver).not.toHaveBeenCalled()
+
+    await flushDebounce()
+    expect(deliver).toHaveBeenCalledTimes(withDelivery ? 1 : 0)
+    if (withDelivery) {
+      expect(deliver).toHaveBeenCalledExactlyOnceWith(noteId, { kind: 'edit', block: edited.at(-1) })
+    }
+    expect(onChange).toHaveBeenCalledTimes(1)
+    expect(write).toHaveBeenCalledTimes(withDelivery ? 1 : 0)
+    await flushDebounce()
+    expect(deliver).toHaveBeenCalledTimes(withDelivery ? 1 : 0)
+    expect(write).toHaveBeenCalledTimes(withDelivery ? 1 : 0)
+  })
+
   it('shows one editable paragraph for an empty source without writing into it', async () => {
     const source: ParagraphBlock[] = []
     await act(async () => root.render(<TextBlockRedactor noteId="empty" blocks={source} />))

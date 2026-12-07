@@ -5,6 +5,7 @@ import type { DeliverBlocks, DraftStore, TransferIssue } from '../transfer'
 import { useImageFiles, type EditorFileService } from './imageFiles'
 import { useNoteOpening } from './useNoteOpening'
 import type { UploadImage } from './pastedImages'
+import './noteScroll.css'
 
 export type TextBlockRedactorProps = {
   noteId: string
@@ -30,7 +31,9 @@ function NoteEditor(props: TextBlockRedactorProps) {
     <ImageSourceContext.Provider value={props.resolveImageSrc}>
       <ImageFileSourceContext.Provider value={files?.display.source}>
         <ImagePasteContext.Provider value={imagePaste}>
-          <TextEditor initialContent={initialContent} onChange={onChange} />
+          <div className="text-block-redactor-scroll" >
+            <TextEditor initialContent={initialContent} onChange={onChange} />
+          </div>
         </ImagePasteContext.Provider>
       </ImageFileSourceContext.Provider>
     </ImageSourceContext.Provider>
