@@ -4,7 +4,7 @@ import type { NoteDocument } from './editor'
 import { exampleNotes } from './exampleNotes'
 import { TextBlockRedactor } from './integration'
 import { createLocalDraftStore, createRestDelivery, type TransferIssue } from './transfer'
-import './App.css'
+import styles from './App.module.css'
 
 type RequestPreview = { method: 'PUT' | 'POST'; path: string; body: unknown }
 
@@ -34,12 +34,12 @@ function App() {
   }
 
   return (
-    <main className="document-page">
+    <main className={styles.page}>
       <header>
         <h1>Текстовый редактор</h1>
         <p>Обычный текст. Enter — новый абзац, Backspace — объединение в начале абзаца.</p>
       </header>
-      <div className="example-selector" role="group" aria-label="Пример заметки">
+      <div className={styles.selector} role="group" aria-label="Пример заметки">
         {exampleNotes.map(example => (
           <button
             key={example.id}
@@ -60,11 +60,11 @@ function App() {
         onChange={setDocument}
         onIssue={reportTransferIssue}
       />
-      <section className="document-preview" aria-labelledby="document-preview-title">
+      <section className={styles.preview} aria-labelledby="document-preview-title">
         <h2 id="document-preview-title">Документ</h2>
         <pre>{JSON.stringify(document, null, 2)}</pre>
       </section>
-      <section className="document-preview" aria-labelledby="request-preview-title">
+      <section className={styles.preview} aria-labelledby="request-preview-title">
         <h2 id="request-preview-title">Последний запрос после паузы</h2>
         {request ? <>
           <p><code>{request.method} {request.path}</code></p>

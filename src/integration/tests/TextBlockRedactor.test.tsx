@@ -9,6 +9,7 @@ import type { ImageBlock, NoteDocument, ParagraphBlock } from '../../editor'
 import { createLocalDraftStore, createRestDelivery, DeliveryRejected, type DraftStore } from '../../transfer'
 import { memoryStorage } from '../../demo/memoryStorage'
 import { TextBlockRedactor } from '../TextBlockRedactor'
+import styles from '../noteScroll.module.css'
 
 const firstId = '019a0000-0000-7000-8000-000000000001'
 const secondId = '019a0000-0000-7000-8000-000000000002'
@@ -51,6 +52,10 @@ function renderedParagraphs() {
   return [...host.querySelectorAll<HTMLElement>('[role="textbox"] > p')].map(element => ({
     id: element.getAttribute('data-block-id'), text: element.textContent,
   }))
+}
+
+function scrollRegion() {
+  return host.getElementsByClassName(styles.scroll).item(0) as HTMLElement | null
 }
 
 const rect = { top: 0, bottom: 0, left: 0, right: 0, width: 0, height: 0, x: 0, y: 0, toJSON: () => ({}) }
@@ -175,7 +180,7 @@ describe('TextBlockRedactor', () => {
       paragraph(`019a0000-0000-7000-8000-${String(index + 1).padStart(12, '0')}`, `Абзац ${index + 1}`))
     await act(async () => root.render(<div><TextBlockRedactor noteId="long-natural" blocks={source} /></div>))
 
-    const scroll = host.querySelector<HTMLElement>('.text-block-redactor-scroll')
+    const scroll = scrollRegion()
     expect(scroll).not.toBeNull()
     expect(scroll!.contains(host.querySelector('[role="textbox"]'))).toBe(true)
     expect(renderedParagraphs()).toHaveLength(source.length)
@@ -204,7 +209,7 @@ describe('TextBlockRedactor', () => {
     await act(async () => renderAtHeight(500))
 
     const parent = host.firstElementChild as HTMLElement
-    const scroll = host.querySelector<HTMLElement>('.text-block-redactor-scroll')!
+    const scroll = scrollRegion()!
     const textbox = host.querySelector<HTMLElement>('[role="textbox"]')!
     const editor = (host.querySelector<HTMLElement>('.tiptap') as HTMLElement & { editor?: Editor }).editor
     expect(editor).toBeDefined()
@@ -223,7 +228,7 @@ describe('TextBlockRedactor', () => {
     await act(async () => { scroll.scrollTop = 100; scroll.dispatchEvent(new Event('scroll')) })
     expect(host.firstElementChild).toBe(parent)
     expect(parent.style.height).toBe('280px')
-    expect(host.querySelector('.text-block-redactor-scroll')).toBe(scroll)
+    expect(scrollRegion()).toBe(scroll)
     expect(host.querySelector('[role="textbox"]')).toBe(textbox)
     expect((host.querySelector<HTMLElement>('.tiptap') as HTMLElement & { editor?: Editor }).editor).toBe(editor)
     expect(renderedParagraphs()).toEqual(edited.map(block => ({ id: block.id, text: block.content[0]?.text ?? '' })))

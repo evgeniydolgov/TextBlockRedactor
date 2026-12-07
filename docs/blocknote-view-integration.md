@@ -146,8 +146,11 @@ import { TextBlockRedactor } from 'src/vendor/text-block-redactor/integration'
 `@tiptap/extension-text` — все версии `3.35.1`; `uuid` — `14.0.2`.
 Используйте React/ReactDOM 19 самого приложения. Список версий есть также в
 [package.json](../package.json). Не копируйте `node_modules`, `main.tsx`, App,
-общие стили демонстрации или конфигурацию Vite. CSS области редактора
-импортируется самим модулем из `editor/editor.css`.
+общие стили демонстрации или конфигурацию Vite. Скопируйте вместе с компонентами
+их CSS Modules. `TextEditor` импортирует `editor/TextEditor.module.css`,
+`ImageView` импортирует `editor/image/ImageView.module.css`, а
+`TextBlockRedactor` импортирует `integration/noteScroll.module.css`.
+Сборка принимающего приложения должна поддерживать импорты `*.module.css`.
 
 В «Заметках» `NoteContent` уже получает `activeNote.id` и `activeNote.blocks`.
 Передайте эти значения в ветку `TextBlockRedactor` после загрузки заметки.

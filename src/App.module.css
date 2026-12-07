@@ -1,28 +1,28 @@
-.document-page {
+.page {
   max-width: 880px;
   margin: 0 auto;
   padding: 40px 24px;
 }
 
-.document-page h1 {
+.page h1 {
   margin: 0 0 8px;
   font-size: 28px;
 }
 
-.document-page header p {
+.page header p {
   margin: 0 0 24px;
   color: #52606d;
 }
 
-.document-preview {
+.preview {
   margin-top: 32px;
 }
 
-.document-preview h2 {
+.preview h2 {
   font-size: 18px;
 }
 
-.document-preview pre {
+.preview pre {
   padding: 20px;
   border: 1px solid #dce1e6;
   border-radius: 8px;
@@ -31,14 +31,14 @@
   font-size: 13px;
 }
 
-.example-selector {
+.selector {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
   margin: 16px 0;
 }
 
-.example-selector button {
+.selector button {
   padding: 8px 12px;
   border: 1px solid #ccd2d8;
   border-radius: 6px;
@@ -47,7 +47,7 @@
   cursor: pointer;
 }
 
-.example-selector button[aria-pressed='true'] {
+.selector button[aria-pressed='true'] {
   border-color: #315fba;
   background: #e8efff;
 }

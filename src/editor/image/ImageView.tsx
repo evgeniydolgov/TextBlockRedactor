@@ -3,7 +3,7 @@ import { NodeViewWrapper } from '@tiptap/react'
 import { useContext, useState, useSyncExternalStore } from 'react'
 import { ImagePasteContext } from './imagePasteFeature'
 import { useImageSrc } from './imageSource'
-import './image.css'
+import styles from './ImageView.module.css'
 
 function ImagePreview({ src }: { src?: string }) {
   const [failed, setFailed] = useState(false)
@@ -21,9 +21,9 @@ export function ImageView({ node }: NodeViewProps) {
   const upload = useSyncExternalStore(feature?.subscribe ?? noSubscription, () => feature?.getView(id))
   const src = useImageSrc(props.url)
   return (
-    <NodeViewWrapper className="image-block" data-block-id={id} contentEditable={false}>
+    <NodeViewWrapper className={styles.block} data-block-id={id} contentEditable={false}>
       {props.url || !upload?.status ? <ImagePreview key={src} src={src} /> : (
-        <div className="image-upload-status" role="status">
+        <div role="status">
           {upload.status === 'waiting' && <span>Ожидает сохранения</span>}
           {upload.status === 'uploading' && <span>Загрузка картинки</span>}
           {upload.status === 'error' && (

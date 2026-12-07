@@ -1,4 +1,4 @@
-.text-block-redactor-scroll {
+.scroll {
   block-size: 100%;
   min-block-size: 0;
   overflow-y: auto;

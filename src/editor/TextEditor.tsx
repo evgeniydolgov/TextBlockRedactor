@@ -6,7 +6,7 @@ import { ImagePasteContext } from './image/imagePasteFeature'
 import { noteDocumentToTiptap, tiptapToNoteDocument } from './model/noteDocumentConverter'
 import { normalizeNoteDocument, type NoteDocument } from './model/noteDocument'
 import { pastePlainText } from './plainTextPaste'
-import './editor.css'
+import styles from './TextEditor.module.css'
 
 export type TextEditorProps = {
   initialContent: NoteDocument
@@ -21,7 +21,12 @@ export function TextEditor({ initialContent, onChange }: TextEditorProps) {
     extensions: editorExtensions,
     content: initialDocument,
     editorProps: {
-      attributes: { role: 'textbox', 'aria-label': 'Текст заметки', 'aria-multiline': 'true' },
+      attributes: {
+        class: styles.editable,
+        role: 'textbox',
+        'aria-label': 'Текст заметки',
+        'aria-multiline': 'true',
+      },
       handleDOMEvents: {
         paste(view, event) {
           if (!imagePaste || view.composing || !pasteHtmlImages(view, event, imagePaste.stageSources)) return false
@@ -41,5 +46,5 @@ export function TextEditor({ initialContent, onChange }: TextEditorProps) {
     return imagePaste.attachEditor((blockId, fileId) => editor.commands.updateImageFileId(blockId, fileId))
   }, [editor, imagePaste])
 
-  return <EditorContent editor={editor} className="text-editor" />
+  return <EditorContent editor={editor} />
 }
