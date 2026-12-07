@@ -5,7 +5,7 @@ import type { Editor } from '@tiptap/core'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ImageBlock, NoteDocument, ParagraphBlock } from '../../editor'
-import { createLocalDraftStore } from '../../transfer'
+import { createLocalDraftStore, type DeliverBlocks } from '../../transfer'
 import { TextBlockRedactor, type EditorFileService } from '../index'
 
 const firstId = '019a0000-0000-7000-8000-000000000001'
@@ -94,6 +94,10 @@ async function advance() {
   await act(async () => { await vi.advanceTimersByTimeAsync(1000) })
 }
 
+function loadingStatus() {
+  return [...host.querySelectorAll('[role="status"]')].find(element => element.textContent?.includes('Загрузка картинки'))
+}
+
 function editor(): Editor {
   return (host.querySelector('.tiptap') as HTMLElement & { editor?: Editor }).editor!
 }
@@ -108,6 +112,113 @@ async function removeImage(blockId: string) {
 }
 
 describe('EditorFileService through TextBlockRedactor', () => {
+  it('keeps an inserted image loading through download and browser load without extra changes or delivery', async () => {
+    const pendingUpload = deferred<{ id: string }>()
+    const pendingDownload = deferred<Blob>()
+    const { fileService, upload, download } = service(vi.fn(() => pendingUpload.promise), vi.fn(() => pendingDownload.promise))
+    const onChange = vi.fn()
+    const deliver = vi.fn<DeliverBlocks>(async () => undefined)
+    await act(async () => root.render(<TextBlockRedactor noteId="insert-loading" blocks={[paragraph()]} fileService={fileService} onChange={onChange} deliver={deliver} />))
+    vi.useFakeTimers()
+    await pasteImage()
+    await advance()
+
+    expect(upload).toHaveBeenCalledOnce()
+    expect(download).not.toHaveBeenCalled()
+    expect(loadingStatus()).toBeDefined()
+    expect(deliver).toHaveBeenCalledOnce()
+
+    await act(async () => { pendingUpload.resolve({ id: 'uploaded' }); await Promise.resolve() })
+    expect(download).toHaveBeenCalledExactlyOnceWith('uploaded')
+    expect(loadingStatus()).toBeDefined()
+    expect(host.querySelector('[role="img"][aria-label="Картинка недоступна"]')).toBeNull()
+    const changes = onChange.mock.calls.length
+    expect(deliver).toHaveBeenCalledOnce()
+
+    await act(async () => { pendingDownload.resolve(new Blob(['image'], { type: 'image/png' })); await Promise.resolve() })
+    const preview = host.querySelector('img')
+    expect(preview?.getAttribute('src')).toBe('blob:test-1')
+    expect(preview?.hidden).toBe(true)
+    expect(loadingStatus()).toBeDefined()
+    expect(host.querySelector('[role="img"][aria-label="Картинка недоступна"]')).toBeNull()
+    expect(onChange).toHaveBeenCalledTimes(changes)
+    expect(deliver).toHaveBeenCalledOnce()
+
+    await act(async () => { preview!.dispatchEvent(new Event('load')) })
+    expect(loadingStatus()).toBeUndefined()
+    expect(preview?.hidden).toBe(false)
+    expect(host.querySelector('img')?.getAttribute('src')).toBe('blob:test-1')
+    expect(onChange).toHaveBeenCalledTimes(changes)
+    expect(deliver).toHaveBeenCalledOnce()
+
+    await advance()
+    expect(deliver).toHaveBeenCalledTimes(2)
+    expect(deliver.mock.calls[1][1]).toEqual(expect.objectContaining({ kind: 'edit', block: expect.objectContaining({ type: 'image', props: expect.objectContaining({ url: 'uploaded' }) }) }))
+    await advance()
+    expect(deliver).toHaveBeenCalledTimes(2)
+    expect(onChange).toHaveBeenCalledTimes(changes)
+  })
+
+  it('keeps a saved image loading until the browser loads it without publishing a change', async () => {
+    const pendingDownload = deferred<Blob>()
+    const { fileService, download } = service(undefined, vi.fn(() => pendingDownload.promise))
+    const onChange = vi.fn()
+    const deliver = vi.fn(async () => undefined)
+    await act(async () => root.render(<TextBlockRedactor noteId="saved-loading" blocks={[image(firstId, 'saved')]} fileService={fileService} onChange={onChange} deliver={deliver} />))
+
+    expect(download).toHaveBeenCalledExactlyOnceWith('saved')
+    expect(loadingStatus()).toBeDefined()
+    expect(host.querySelector('[role="img"][aria-label="Картинка недоступна"]')).toBeNull()
+    expect(onChange).not.toHaveBeenCalled()
+    expect(deliver).not.toHaveBeenCalled()
+
+    await act(async () => { pendingDownload.resolve(new Blob(['image'], { type: 'image/png' })); await Promise.resolve() })
+    const preview = host.querySelector('img')
+    expect(preview?.getAttribute('src')).toBe('blob:test-1')
+    expect(preview?.hidden).toBe(true)
+    expect(loadingStatus()).toBeDefined()
+    expect(onChange).not.toHaveBeenCalled()
+    expect(deliver).not.toHaveBeenCalled()
+
+    await act(async () => { preview!.dispatchEvent(new Event('load')) })
+    expect(loadingStatus()).toBeUndefined()
+    expect(preview?.hidden).toBe(false)
+    expect(host.querySelector('img')?.getAttribute('src')).toBe('blob:test-1')
+    expect(onChange).not.toHaveBeenCalled()
+    expect(deliver).not.toHaveBeenCalled()
+  })
+
+  it('shows the unavailable placeholder when a pending download fails', async () => {
+    const pendingDownload = deferred<Blob>()
+    const { fileService } = service(undefined, vi.fn(() => pendingDownload.promise))
+    const onChange = vi.fn()
+    const deliver = vi.fn(async () => undefined)
+    await act(async () => root.render(<TextBlockRedactor noteId="download-error" blocks={[image(firstId, 'missing')]} fileService={fileService} onChange={onChange} deliver={deliver} />))
+    expect(loadingStatus()).toBeDefined()
+
+    await act(async () => { pendingDownload.reject(new Error('download failed')); await Promise.resolve() })
+    expect(loadingStatus()).toBeUndefined()
+    expect(host.querySelector('[role="img"][aria-label="Картинка недоступна"]')).not.toBeNull()
+    expect(onChange).not.toHaveBeenCalled()
+    expect(deliver).not.toHaveBeenCalled()
+  })
+
+  it('shows the unavailable placeholder when the browser rejects a downloaded image', async () => {
+    const { fileService } = service()
+    const onChange = vi.fn()
+    const deliver = vi.fn(async () => undefined)
+    await act(async () => root.render(<TextBlockRedactor noteId="browser-error" blocks={[image(firstId, 'invalid')]} fileService={fileService} onChange={onChange} deliver={deliver} />))
+    const preview = host.querySelector('img')
+    expect(preview?.getAttribute('src')).toBe('blob:test-1')
+    expect(loadingStatus()).toBeDefined()
+
+    await act(async () => { preview!.dispatchEvent(new Event('error')) })
+    expect(loadingStatus()).toBeUndefined()
+    expect(host.querySelector('[role="img"][aria-label="Картинка недоступна"]')).not.toBeNull()
+    expect(onChange).not.toHaveBeenCalled()
+    expect(deliver).not.toHaveBeenCalled()
+  })
+
   it('uploads only after confirmation, displays the returned file, and saves through the ordinary draft', async () => {
     const confirmation = deferred<void>()
     const pendingUpload = deferred<{ id: string }>()

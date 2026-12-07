@@ -1,7 +1,9 @@
-import type { ImageFileSource } from '../../editor/image/imageSource'
+import type { ImageFileSnapshot, ImageFileSource } from '../../editor/image/imageSource'
 import type { EditorFileService } from './types'
 
-type Entry = { listeners: Set<() => void>; url?: string }
+type Entry = { listeners: Set<() => void>; snapshot: ImageFileSnapshot }
+
+const loading: ImageFileSnapshot = { status: 'loading' }
 
 export function createImageFileSource(service: EditorFileService) {
   const entries = new Map<string, Entry>()
@@ -9,20 +11,18 @@ export function createImageFileSource(service: EditorFileService) {
 
   function release(fileId: string, entry: Entry) {
     entries.delete(fileId)
-    if (entry.url) URL.revokeObjectURL(entry.url)
+    if (entry.snapshot.status === 'ready') URL.revokeObjectURL(entry.snapshot.src)
   }
 
   async function load(fileId: string, entry: Entry) {
+    const isCurrent = () => connected && entries.get(fileId) === entry && entry.listeners.size > 0
     try {
       const blob = await service.download(fileId).result
-      if (!connected || entries.get(fileId) !== entry) return
-      if (!entry.listeners.size) {
-        release(fileId, entry)
-        return
-      }
-      entry.url = URL.createObjectURL(blob)
+      if (!isCurrent()) return
+      entry.snapshot = { status: 'ready', src: URL.createObjectURL(blob) }
     } catch {
-      return // The unresolved source keeps the image placeholder visible.
+      if (!isCurrent()) return
+      entry.snapshot = { status: 'error' }
     }
     for (const listener of entry.listeners) listener()
   }
@@ -31,7 +31,7 @@ export function createImageFileSource(service: EditorFileService) {
     subscribe(fileId, listener) {
       let entry = entries.get(fileId)
       if (!entry) {
-        entry = { listeners: new Set([listener]) }
+        entry = { listeners: new Set([listener]), snapshot: loading }
         entries.set(fileId, entry)
         void load(fileId, entry)
       } else {
@@ -46,8 +46,8 @@ export function createImageFileSource(service: EditorFileService) {
         })
       }
     },
-    getSrc(fileId) {
-      return connected ? entries.get(fileId)?.url : undefined
+    getSnapshot(fileId) {
+      return (connected ? entries.get(fileId)?.snapshot : undefined) ?? loading
     },
   }
 

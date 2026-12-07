@@ -3,17 +3,24 @@ import { createContext, useCallback, useContext, useSyncExternalStore } from 're
 export type ResolveImageSrc = (fileId: string) => string | undefined
 export const ImageSourceContext = createContext<ResolveImageSrc | undefined>(undefined)
 
+export type ImageFileSnapshot =
+  | { status: 'loading' }
+  | { status: 'ready'; src: string }
+  | { status: 'error' }
+
 export type ImageFileSource = {
   subscribe(fileId: string, listener: () => void): () => void
-  getSrc(fileId: string): string | undefined
+  getSnapshot(fileId: string): ImageFileSnapshot
 }
 
 export const ImageFileSourceContext = createContext<ImageFileSource | undefined>(undefined)
 
-const unsubscribe = () => {}
-const emptySrc = () => undefined
+type ImageDisplaySource = ImageFileSnapshot | { status: 'resolved'; src: string } | undefined
 
-export function useImageSrc(fileId: string): string | undefined {
+const unsubscribe = () => {}
+const emptySnapshot = () => undefined
+
+export function useImageSource(fileId: string): ImageDisplaySource {
   const resolve = useContext(ImageSourceContext)
   const files = useContext(ImageFileSourceContext)
   const source = fileId && !resolve ? files : undefined
@@ -21,12 +28,13 @@ export function useImageSrc(fileId: string): string | undefined {
     (listener: () => void) => source?.subscribe(fileId, listener) ?? unsubscribe,
     [source, fileId],
   )
-  const getSrc = useCallback(() => source?.getSrc(fileId), [source, fileId])
-  const fileSrc = useSyncExternalStore(subscribe, getSrc, emptySrc)
+  const getSnapshot = useCallback(() => source?.getSnapshot(fileId), [source, fileId])
+  const file = useSyncExternalStore(subscribe, getSnapshot, emptySnapshot)
 
-  if (!fileId || !resolve) return fileSrc
+  if (!fileId || !resolve) return file
   try {
-    return resolve(fileId)
+    const src = resolve(fileId)
+    return src ? { status: 'resolved', src } : undefined
   } catch {
     return undefined
   }
