@@ -1,13 +1,13 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { NoteDocument } from '../../editor'
 import { createImageFileSource } from './display'
-import { createImageQueue } from './queue'
+import { createUploadQueue } from './queue'
 import type { EditorFileService, ImageSourceStorage, UploadImage } from './types'
-import { createImageUploads } from './upload'
+import { createFileUploads } from './upload'
 
 export type { EditorFileService, ImageSourceStorage, UploadImage } from './types'
 
-export function useNoteImages({
+export function useNoteUploads({
   noteId, initialContent, hasDelivery, service, uploadImage, storage,
 }: {
   noteId: string
@@ -17,9 +17,9 @@ export function useNoteImages({
   uploadImage?: UploadImage
   storage?: ImageSourceStorage
 }) {
-  const [queue] = useState(() => createImageQueue(noteId, initialContent, storage))
+  const [queue] = useState(() => createUploadQueue(noteId, initialContent, storage))
   const files = useMemo(() => service && {
-    upload: createImageUploads(service),
+    upload: createFileUploads(service),
     display: createImageFileSource(service),
   }, [service])
   useLayoutEffect(() => files?.display.connect(), [files])
@@ -40,9 +40,9 @@ export function useNoteImages({
     return queue.connect({ url, file: files?.upload.file })
   }, [queue, canPaste, hasUrlOverride, files])
 
-  const paste = useMemo(() => {
+  const uploads = useMemo(() => {
     if (!canPaste) return undefined
     return canPasteFiles ? queue.feature : { ...queue.feature, prepareFiles: undefined }
   }, [queue, canPaste, canPasteFiles])
-  return { paste, display: files?.display.source, update: queue.update, confirm: queue.confirm }
+  return { uploads, display: files?.display.source, update: queue.update, confirm: queue.confirm }
 }

@@ -1,5 +1,5 @@
 import { readImageSourceUrl } from '../../editor/image/sourceUrl'
-import type { EditorFileService, UploadImage, UploadImageFile } from './types'
+import type { EditorFileService, UploadImage, UploadLocalFile } from './types'
 
 async function fetchImageFile(sourceUrl: string, signal: AbortSignal) {
   signal.throwIfAborted()
@@ -17,8 +17,8 @@ async function fetchImageFile(sourceUrl: string, signal: AbortSignal) {
   return new File([blob], name, { type: blob.type })
 }
 
-export function createImageUploads(service: EditorFileService) {
-  const file: UploadImageFile = async (file, { signal }) => {
+export function createFileUploads(service: EditorFileService) {
+  const file: UploadLocalFile = async (file, { signal }) => {
     signal.throwIfAborted()
     // Keep an active slot until a request without transport-level cancellation settles.
     const { id } = await service.upload(file).result

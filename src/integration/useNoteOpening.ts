@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import type { NoteDocument } from '../editor'
 import { createNoteOpening } from './checkNoteVersion'
-import { useNoteImages } from './images'
+import { useNoteUploads } from './images'
 import type { TextBlockRedactorProps } from './TextBlockRedactor'
 
 export function useNoteOpening({
@@ -13,7 +13,7 @@ export function useNoteOpening({
     const initialContent = opening.checkNoteVersion(noteId, blocks)
     return { initialContent, connect: opening.connect, update: opening.update }
   })
-  const { paste, display, update: updateImages, confirm: confirmImages } = useNoteImages({
+  const { uploads, display, update: updateUploads, confirm: confirmUploads } = useNoteUploads({
     noteId, initialContent, hasDelivery, service: fileService, uploadImage, storage: imageSourceStorage,
   })
   const handlers = useRef({ deliver, onIssue })
@@ -35,15 +35,15 @@ export function useNoteOpening({
     return connect(
       (id, change) => (handlers.current.deliver ?? send)(id, change),
       issue => handlers.current.onIssue?.(issue),
-      confirmImages,
+      confirmUploads,
     )
-  }, [initialContent, hasDelivery, connect, confirmImages])
+  }, [initialContent, hasDelivery, connect, confirmUploads])
 
   function handleChange(document: NoteDocument) {
     update(document)
-    updateImages(document)
+    updateUploads(document)
     onChange?.(document)
   }
 
-  return { initialContent, onChange: handleChange, imagePaste: paste, imageDisplay: display }
+  return { initialContent, onChange: handleChange, uploads, imageDisplay: display }
 }

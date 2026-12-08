@@ -1,41 +1,46 @@
-import type { ImagePasteFeature, ImageUploadStatus, ImageUploadView, PastedImageSource } from '../../editor/image/imagePasteFeature'
+import type { AttachmentType, PastedImageSource, UploadFeature, UploadStatus, UploadView } from '../../editor/attachments/uploadFeature'
 import type { NoteDocument } from '../../editor/model/noteDocument'
-import { encodeImageFile } from './fileRecord'
-import { createImageSourceStore } from './sourceStore'
-import type { ImageSourceStorage, UploadImage, UploadImageFile } from './types'
+import { encodeLocalFile } from './fileRecord'
+import { createSourceStore } from './sourceStore'
+import type { ImageSourceStorage, UploadImage, UploadLocalFile } from './types'
 
-type Source = { kind: 'url'; url: string } | { kind: 'file'; file: File }
+type Source = { kind: 'url'; type: 'image'; url: string } | { kind: 'file'; type: AttachmentType; file: File }
+type UploadBlock = { type: AttachmentType; url: string }
 type Attempt = { controller: AbortController; finished: boolean }
 type Connection = {
   url?: UploadImage
-  file?: UploadImageFile
+  file?: UploadLocalFile
   attempts: Map<string, Attempt>
 }
 
 const maxActiveUploads = 3
 
-function imageUrls(document: NoteDocument) {
-  const urls = new Map<string, string>()
+function uploadBlocks(document: NoteDocument) {
+  const blocks = new Map<string, UploadBlock>()
   for (const block of document) {
-    if (block.type === 'image') urls.set(block.id, block.props.url)
+    if (block.type === 'image' || block.type === 'file') blocks.set(block.id, { type: block.type, url: block.props.url })
   }
-  return urls
+  return blocks
 }
 
-export function createImageQueue(noteId: string, initialContent: NoteDocument, storage?: ImageSourceStorage) {
-  const store = createImageSourceStore(noteId, storage)
+function isPending(block: UploadBlock | undefined, source: Source | undefined) {
+  return block?.url === '' && block.type === source?.type
+}
+
+export function createUploadQueue(noteId: string, initialContent: NoteDocument, storage?: ImageSourceStorage) {
+  const store = createSourceStore(noteId, storage)
   const sources = new Map<string, Source>()
   const storedFiles = new Set<string>()
   const ready = new Set<string>()
-  const views = new Map<string, ImageUploadView>()
+  const views = new Map<string, UploadView>()
   const listeners = new Set<() => void>()
-  let latest = imageUrls(initialContent)
-  let confirmed: Map<string, string> | undefined
+  let latest = uploadBlocks(initialContent)
+  let confirmed: Map<string, UploadBlock> | undefined
   let connection: Connection | undefined
-  let applyFileId: Parameters<ImagePasteFeature['attachEditor']>[0] | undefined
+  let applyFileId: Parameters<UploadFeature['attachEditor']>[0] | undefined
   let scheduled = false
 
-  function setView(blockId: string, status?: ImageUploadStatus, storageError = views.get(blockId)?.storageError) {
+  function setView(blockId: string, status?: UploadStatus, storageError = views.get(blockId)?.storageError) {
     const previous = views.get(blockId)
     if (previous?.status === status && Boolean(previous?.storageError) === Boolean(storageError)) return
     if (status || storageError) views.set(blockId, { status, storageError })
@@ -75,13 +80,13 @@ export function createImageQueue(noteId: string, initialContent: NoteDocument, s
     }
   }
 
-  function isEligible(blockId: string) {
-    return latest.get(blockId) === '' && confirmed?.get(blockId) === ''
+  function isEligible(blockId: string, source: Source) {
+    return isPending(latest.get(blockId), source) && isPending(confirmed?.get(blockId), source)
   }
 
   function canStart(blockId: string, active: Connection) {
     const source = sources.get(blockId)
-    return source && Boolean(active[source.kind]) && isEligible(blockId)
+    return source && Boolean(active[source.kind]) && isEligible(blockId, source)
       && !active.attempts.has(blockId) && views.get(blockId)?.status !== 'error'
   }
 
@@ -90,14 +95,14 @@ export function createImageQueue(noteId: string, initialContent: NoteDocument, s
     active.attempts.set(blockId, attempt)
     setView(blockId, 'uploading')
     const { signal } = attempt.controller
-    const stillCurrent = () => connection === active && !signal.aborted && sources.get(blockId) === source && isEligible(blockId)
+    const stillCurrent = () => connection === active && !signal.aborted && sources.get(blockId) === source && isEligible(blockId, source)
     try {
       const fileId = source.kind === 'file'
         ? await active.file?.(source.file, { signal })
         : await active.url?.(source.url, { signal })
       attempt.finished = true
       if (!stillCurrent()) return
-      if (typeof fileId !== 'string' || !fileId.trim() || !applyFileId?.(blockId, fileId)) {
+      if (typeof fileId !== 'string' || !fileId.trim() || !applyFileId?.(source.type, blockId, fileId)) {
         setView(blockId, 'error')
       }
     } catch {
@@ -106,7 +111,7 @@ export function createImageQueue(noteId: string, initialContent: NoteDocument, s
       active.attempts.delete(blockId)
       if (connection === active) {
         if (views.get(blockId)?.status === 'uploading') {
-          setView(blockId, latest.get(blockId) === '' && sources.has(blockId) ? 'waiting' : undefined)
+          setView(blockId, isPending(latest.get(blockId), sources.get(blockId)) ? 'waiting' : undefined)
         }
         schedule()
       }
@@ -140,9 +145,13 @@ export function createImageQueue(noteId: string, initialContent: NoteDocument, s
     })
   }
 
-  const feature: ImagePasteFeature = {
+  function registerUrls(entries: PastedImageSource[]) {
+    for (const { blockId, sourceUrl } of entries) register(blockId, { kind: 'url', type: 'image', url: sourceUrl })
+  }
+
+  const feature: UploadFeature = {
     stageSources(entries) {
-      for (const { blockId, sourceUrl } of entries) register(blockId, { kind: 'url', url: sourceUrl })
+      registerUrls(entries)
       try {
         store.putUrls(entries)
       } catch {
@@ -152,18 +161,28 @@ export function createImageQueue(noteId: string, initialContent: NoteDocument, s
     },
     async prepareFiles(files, signal) {
       const active = connection
-      if (!active?.file) throw new Error('Сессия загрузки картинок закрыта.')
-      const prepared = await Promise.all(files.map(file => encodeImageFile(file, signal)))
-      return blockIds => {
+      if (!active?.file) throw new Error('Сессия загрузки файлов закрыта.')
+      const prepared = await Promise.all(files.map(({ file }) => encodeLocalFile(file, signal)))
+      return (blockIds, urls) => {
         signal.throwIfAborted()
-        if (connection !== active) throw new Error('Сессия загрузки картинок закрыта.')
+        if (connection !== active) throw new Error('Сессия загрузки файлов закрыта.')
         const entries = blockIds.map((blockId, index) => ({ blockId, record: prepared[index] }))
         store.putFiles(entries)
         blockIds.forEach((blockId, index) => {
           storedFiles.add(blockId)
-          register(blockId, { kind: 'file', file: files[index] })
+          register(blockId, { kind: 'file', ...files[index] })
         })
-        return () => forget(blockIds)
+        const rollback = () => forget([...blockIds, ...urls.map(({ blockId }) => blockId)])
+        if (urls.length) {
+          registerUrls(urls)
+          try {
+            store.putUrls(urls)
+          } catch (error) {
+            rollback()
+            throw error
+          }
+        }
+        return rollback
       }
     },
     attachEditor(updateFileId) {
@@ -189,31 +208,31 @@ export function createImageQueue(noteId: string, initialContent: NoteDocument, s
     if (!confirmed) return
     const completed: string[] = []
     for (const blockId of new Set([...sources.keys(), ...storedFiles])) {
-      if (confirmed.get(blockId) || (!confirmed.has(blockId) && !latest.has(blockId))) completed.push(blockId)
+      if (confirmed.get(blockId)?.url || (!confirmed.has(blockId) && !latest.has(blockId))) completed.push(blockId)
     }
     forget(completed)
   }
 
   function restoreSources() {
-    function reportReadFailure() {
-      for (const [blockId, url] of latest) {
-        if (url === '') setView(blockId, views.get(blockId)?.status, true)
+    function reportReadFailure(type?: AttachmentType) {
+      for (const [blockId, block] of latest) {
+        if (block.url === '' && (!type || block.type === type)) setView(blockId, views.get(blockId)?.status, true)
       }
     }
 
     try {
       for (const [blockId, url] of store.readUrls()) {
-        if (!sources.has(blockId)) sources.set(blockId, { kind: 'url', url })
+        if (!sources.has(blockId)) sources.set(blockId, { kind: 'url', type: 'image', url })
       }
     } catch {
-      reportReadFailure()
+      reportReadFailure('image')
     }
     try {
       for (const blockId of store.fileIds()) storedFiles.add(blockId)
     } catch {
       reportReadFailure()
     }
-    for (const [blockId, url] of latest) {
+    for (const [blockId, { type, url }] of latest) {
       try {
         if (url !== '') {
           if (!storedFiles.has(blockId) && store.hasFile(blockId)) storedFiles.add(blockId)
@@ -223,10 +242,13 @@ export function createImageQueue(noteId: string, initialContent: NoteDocument, s
           const file = store.readFile(blockId)
           if (file) {
             storedFiles.add(blockId)
-            sources.set(blockId, { kind: 'file', file })
+            if ((type === 'image') !== file.type.startsWith('image/')) {
+              throw new Error('Сохранённый файл не соответствует типу блока.')
+            }
+            sources.set(blockId, { kind: 'file', type, file })
           }
         }
-        if (sources.has(blockId) && !views.get(blockId)?.status) setView(blockId, 'waiting')
+        if (isPending(latest.get(blockId), sources.get(blockId)) && !views.get(blockId)?.status) setView(blockId, 'waiting')
       } catch {
         setView(blockId, views.get(blockId)?.status, true)
       }
@@ -247,23 +269,23 @@ export function createImageQueue(noteId: string, initialContent: NoteDocument, s
         ready.clear()
         for (const [blockId, attempt] of active.attempts) {
           if (!attempt.finished) attempt.controller.abort()
-          if (latest.get(blockId) === '') setView(blockId, 'waiting')
+          if (isPending(latest.get(blockId), sources.get(blockId))) setView(blockId, 'waiting')
         }
       }
     },
     update(document: NoteDocument) {
-      latest = imageUrls(document)
+      latest = uploadBlocks(document)
       for (const [blockId, attempt] of connection?.attempts ?? []) {
-        if (latest.get(blockId) !== '' && !attempt.finished) attempt.controller.abort()
+        if (!isPending(latest.get(blockId), sources.get(blockId)) && !attempt.finished) attempt.controller.abort()
       }
-      for (const blockId of sources.keys()) {
-        if (latest.get(blockId) !== '') setView(blockId)
+      for (const [blockId, source] of sources) {
+        if (!isPending(latest.get(blockId), source)) setView(blockId)
         else if (!views.get(blockId)?.status) setView(blockId, 'waiting')
       }
       schedule()
     },
     confirm(document: NoteDocument) {
-      confirmed = imageUrls(document)
+      confirmed = uploadBlocks(document)
       discardCompleted()
       schedule()
     },

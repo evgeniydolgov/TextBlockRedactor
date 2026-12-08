@@ -2,10 +2,10 @@ import type { Slice } from '@tiptap/pm/model'
 import type { SelectionBookmark, Transaction } from '@tiptap/pm/state'
 import type { EditorView } from '@tiptap/pm/view'
 import { useLayoutEffect, useState } from 'react'
-import type { ImagePasteFeature } from './imagePasteFeature'
-import { getImageDropPosition, isExternalFileDrag } from './imageFileDrop'
-import { insertImages, type ImageInsertionTarget } from './insertImages'
-import { parseHtmlPaste } from './parseHtmlPaste'
+import { parseHtmlPaste } from '../image/parseHtmlPaste'
+import { getAttachmentDropPosition, isExternalFileDrag } from './attachmentDrop'
+import { insertAttachments, type InsertionPart, type InsertionTarget } from './insertAttachments'
+import type { LocalFile, PastedImageSource, UploadFeature } from './uploadFeature'
 
 type PendingTarget =
   | { event: 'paste'; bookmark: SelectionBookmark; selected: Slice }
@@ -17,14 +17,19 @@ type PendingInsertion = {
   controller: AbortController
 }
 
-type PrepareFiles = NonNullable<ImagePasteFeature['prepareFiles']>
+type PrepareFiles = NonNullable<UploadFeature['prepareFiles']>
 
-function isImageType(type: string) {
-  return type.startsWith('image/')
-}
-
-function imageFiles(transfer: DataTransfer) {
-  return Array.from(transfer.files ?? []).filter(file => file.size > 0 && isImageType(file.type))
+function localFiles(transfer: DataTransfer): LocalFile[] {
+  const items = Array.from(transfer.items ?? []).filter(item => item.kind === 'file')
+  const entries = items.map(item => ({ item, directory: item.webkitGetAsEntry?.()?.isDirectory }))
+  const fileList = Array.from(transfer.files ?? [])
+  const files = fileList.length && !entries.some(entry => entry.directory) ? fileList : entries.flatMap(({ item, directory }) => {
+    const file = directory ? null : item.getAsFile()
+    return file ? [file] : []
+  })
+  return files.filter(file => file.size > 0).map(file => ({
+    type: file.type.startsWith('image/') ? 'image' : 'file', file,
+  }))
 }
 
 function createInsertionHandler(reportError: (message?: string) => void) {
@@ -52,45 +57,59 @@ function createInsertionHandler(reportError: (message?: string) => void) {
     }
   }
 
-  async function insertFiles(view: EditorView, files: File[], prepare: PrepareFiles, target: PendingTarget) {
+  async function insertFiles(view: EditorView, parts: readonly InsertionPart[], prepare: PrepareFiles, target: PendingTarget) {
+    const sources = parts.filter(part => part.type !== 'text')
+    const files = sources.filter(part => 'file' in part)
     const insertion = { target, invalidated: false, controller: new AbortController() }
     const { signal } = insertion.controller
     pending.add(insertion)
     try {
       const stage = await prepare(files, signal)
-      if (signal.aborted || view.isDestroyed) return
+      if (signal.aborted || view.isDestroyed || !view.editable) return
       if (insertion.invalidated) {
         reportError(target.event === 'drop'
-          ? 'Не удалось вставить картинки в точке сброса.'
-          : 'Не удалось вставить картинки в исходное выделение.')
+          ? 'Не удалось вставить файлы в точке сброса.'
+          : 'Не удалось вставить файлы в исходное выделение.')
         return
       }
       pending.delete(insertion)
-      const resolved: ImageInsertionTarget = target.event === 'drop'
+      const resolved: InsertionTarget = target.event === 'drop'
         ? target
         : { event: 'paste', selection: target.bookmark.resolve(view.state.doc) }
-      insertImages(view, files.map(() => ({ type: 'image' })), resolved, stage)
+      insertAttachments(view, parts, resolved, ids => {
+        const fileIds: string[] = []
+        const urls: PastedImageSource[] = []
+        sources.forEach((source, index) => {
+          if ('file' in source) fileIds.push(ids[index])
+          else urls.push({ blockId: ids[index], sourceUrl: source.sourceUrl })
+        })
+        return stage(fileIds, urls)
+      })
     } catch {
-      if (!signal.aborted && !view.isDestroyed) reportError('Не удалось сохранить файлы картинок для вставки.')
+      if (!signal.aborted && !view.isDestroyed) {
+        reportError(files.some(part => part.type === 'file')
+          ? 'Не удалось сохранить файлы для вставки.'
+          : 'Не удалось сохранить файлы картинок для вставки.')
+      }
     } finally {
       pending.delete(insertion)
     }
   }
 
-  function paste(view: EditorView, event: ClipboardEvent, feature?: ImagePasteFeature) {
-    if (!feature || view.composing || !event.clipboardData) return false
+  function paste(view: EditorView, event: ClipboardEvent, feature?: UploadFeature) {
+    if (!feature || !view.editable || view.composing || !event.clipboardData) return false
     const clipboard = event.clipboardData
     const html = clipboard.getData('text/html')
     const parts = html ? parseHtmlPaste(html, view.dom.ownerDocument) : []
     const urls = parts.flatMap(part => part.type === 'image' ? [part.sourceUrl] : [])
     const mixedHtml = urls.length > 0 && parts.some(part => part.type === 'text' && part.text.trim())
-    const files = feature.prepareFiles && !mixedHtml ? imageFiles(clipboard) : []
+    const files = feature.prepareFiles ? localFiles(clipboard).filter(part => !mixedHtml || part.type === 'file') : []
 
     if (files.length && feature.prepareFiles) {
       event.preventDefault()
       reportError()
       const { selection } = view.state
-      void insertFiles(view, files, feature.prepareFiles, {
+      void insertFiles(view, mixedHtml ? [...parts, ...files] : files, feature.prepareFiles, {
         event: 'paste', bookmark: selection.getBookmark(), selected: selection.content(),
       })
       return true
@@ -98,30 +117,28 @@ function createInsertionHandler(reportError: (message?: string) => void) {
     if (!urls.length) return false
     event.preventDefault()
     reportError()
-    insertImages(view, parts, { event: 'paste', selection: view.state.selection }, ids => feature.stageSources(
+    insertAttachments(view, parts, { event: 'paste', selection: view.state.selection }, ids => feature.stageSources(
       ids.map((blockId, index) => ({ blockId, sourceUrl: urls[index] })),
     ))
     return true
   }
 
-  function dragover(view: EditorView, event: DragEvent, feature?: ImagePasteFeature) {
+  function dragover(view: EditorView, event: DragEvent, feature?: UploadFeature) {
     const transfer = event.dataTransfer
     if (!transfer || !isExternalFileDrag(view, transfer)) return false
     event.preventDefault()
-    const items = Array.from(transfer.items ?? []).filter(item => item.kind === 'file')
-    const mayContainImages = !items.length || items.some(item => !item.type || isImageType(item.type))
-    transfer.dropEffect = view.editable && feature?.prepareFiles && mayContainImages ? 'copy' : 'none'
+    transfer.dropEffect = view.editable && feature?.prepareFiles ? 'copy' : 'none'
     return true
   }
 
-  function drop(view: EditorView, event: DragEvent, feature?: ImagePasteFeature) {
+  function drop(view: EditorView, event: DragEvent, feature?: UploadFeature) {
     const transfer = event.dataTransfer
     if (!transfer || !isExternalFileDrag(view, transfer, true)) return false
     event.preventDefault()
     if (!view.editable || !feature?.prepareFiles) return true
-    const files = imageFiles(transfer)
+    const files = localFiles(transfer)
     if (!files.length) return true
-    const position = getImageDropPosition(view, event)
+    const position = getAttachmentDropPosition(view, event)
     if (position === undefined) return true
     reportError()
     void insertFiles(view, files, feature.prepareFiles, { event: 'drop', position })
@@ -131,7 +148,7 @@ function createInsertionHandler(reportError: (message?: string) => void) {
   return { paste, dragover, drop, map, cancel }
 }
 
-export function useImageInsertion(feature?: ImagePasteFeature) {
+export function useAttachmentInsertion(feature?: UploadFeature) {
   const [error, setError] = useState<string>()
   const [handler] = useState(() => createInsertionHandler(setError))
   useLayoutEffect(() => handler.cancel, [handler, feature])

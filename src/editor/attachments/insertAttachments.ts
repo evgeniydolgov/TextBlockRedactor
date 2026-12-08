@@ -2,18 +2,20 @@ import type { Node } from '@tiptap/pm/model'
 import { Selection } from '@tiptap/pm/state'
 import type { EditorView } from '@tiptap/pm/view'
 import { normalizeBlockIds } from '../identity/blockIdentity'
+import type { HtmlPastePart } from '../image/parseHtmlPaste'
+import type { LocalFile } from './uploadFeature'
 
-type InsertionPart = { type: 'text'; text: string } | { type: 'image' }
-export type ImageInsertionTarget = { event: 'paste'; selection: Selection } | { event: 'drop'; position: number }
+export type InsertionPart = HtmlPastePart | LocalFile
+export type InsertionTarget = { event: 'paste'; selection: Selection } | { event: 'drop'; position: number }
 
-export function insertImages(
+export function insertAttachments(
   view: EditorView,
   parts: readonly InsertionPart[],
-  target: ImageInsertionTarget,
+  target: InsertionTarget,
   stageSources: (blockIds: readonly string[]) => () => void,
 ) {
   const { state } = view
-  const { paragraph, image } = state.schema.nodes
+  const { paragraph } = state.schema.nodes
   const $from = target.event === 'paste' ? target.selection.$from : state.doc.resolve(target.position)
   const $to = target.event === 'paste' ? target.selection.$to : $from
   const left = $from.parent.type === paragraph ? $from.parent : undefined
@@ -25,14 +27,15 @@ export function insertImages(
 
   const currentIds: string[] = []
   state.doc.forEach(node => currentIds.push(node.attrs.id))
-  const imageCount = parts.filter(part => part.type === 'image').length
-  const ids = normalizeBlockIds([...currentIds, ...Array<null>(imageCount).fill(null)]).slice(currentIds.length)
-  let nextImage = 0
+  const attachmentCount = parts.filter(part => part.type !== 'text').length
+  const ids = normalizeBlockIds([...currentIds, ...Array<null>(attachmentCount).fill(null)]).slice(currentIds.length)
+  let nextAttachment = 0
   const inserted = parts.map<Node>(part => {
     if (part.type === 'text') {
       return paragraph.create(null, part.text ? state.schema.text(part.text) : undefined)
     }
-    return image.create({ id: ids[nextImage++], props: { url: '' } })
+    const props = part.type === 'file' ? { url: '', name: part.file.name } : { url: '' }
+    return state.schema.nodes[part.type].create({ id: ids[nextAttachment++], props })
   })
 
   let keptLeftId = false

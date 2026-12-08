@@ -1,9 +1,9 @@
-import type { PastedImageSource } from '../../editor/image/imagePasteFeature'
+import type { PastedImageSource } from '../../editor/attachments/uploadFeature'
 import { readImageSourceUrl } from '../../editor/image/sourceUrl'
-import { decodeImageFile, type ImageFileRecord } from './fileRecord'
+import { decodeLocalFile, type LocalFileRecord } from './fileRecord'
 import type { ImageSourceStorage } from './types'
 
-export function createImageSourceStore(noteId: string, storage?: ImageSourceStorage) {
+export function createSourceStore(noteId: string, storage?: ImageSourceStorage) {
   const note = encodeURIComponent(noteId)
   const urlKey = `text-block-redactor:image-sources:${note}`
   const indexKey = `text-block-redactor:image-file-index:${note}`
@@ -33,7 +33,7 @@ export function createImageSourceStore(noteId: string, storage?: ImageSourceStor
     if (value === null) return []
     const ids: unknown = JSON.parse(value)
     if (!Array.isArray(ids) || !ids.every(id => typeof id === 'string')) {
-      throw new Error('Неверный список файлов картинок.')
+      throw new Error('Неверный список сохранённых файлов.')
     }
     return ids
   }
@@ -81,14 +81,15 @@ export function createImageSourceStore(noteId: string, storage?: ImageSourceStor
     },
     readFile(blockId: string) {
       const value = getStorage().getItem(fileKey(blockId))
-      return value === null ? undefined : decodeImageFile(value)
+      return value === null ? undefined : decodeLocalFile(value)
     },
-    putFiles(entries: ReadonlyArray<{ blockId: string; record: ImageFileRecord }>) {
+    putFiles(entries: ReadonlyArray<{ blockId: string; record: LocalFileRecord }>) {
       const backend = getStorage()
       const ids = entries.map(({ blockId }) => blockId)
-      // Remember the batch before writing files so any partial write can be found on reopen.
-      backend.setItem(indexKey, JSON.stringify([...new Set([...fileIds(), ...ids])]))
+      const indexed = fileIds()
       try {
+        // Записываем индекс первым, чтобы найти остатки партии после повторного открытия.
+        backend.setItem(indexKey, JSON.stringify([...new Set([...indexed, ...ids])]))
         for (const { blockId, record } of entries) backend.setItem(fileKey(blockId), JSON.stringify(record))
       } catch (error) {
         try {

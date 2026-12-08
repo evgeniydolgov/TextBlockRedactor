@@ -13,3 +13,12 @@
   font-size: 0.875em;
   white-space: pre-wrap;
 }
+
+.status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.5rem;
+  margin-block-start: 0.25rem;
+  font-size: 0.875em;
+}

@@ -1,8 +1,9 @@
 import { useContext, useLayoutEffect, useState } from 'react'
 import { EditorContent, useEditor } from '@tiptap/react'
 import { editorExtensions } from './extensions'
-import { ImagePasteContext } from './image/imagePasteFeature'
-import { useImageInsertion } from './image/useImageInsertion'
+import { UploadContext } from './attachments/uploadFeature'
+import { updateFileId } from './attachments/updateFileId'
+import { useAttachmentInsertion } from './attachments/useAttachmentInsertion'
 import { noteDocumentToTiptap, tiptapToNoteDocument } from './model/noteDocumentConverter'
 import { normalizeNoteDocument, type NoteDocument } from './model/noteDocument'
 import { pastePlainText } from './plainTextPaste'
@@ -15,8 +16,8 @@ export type TextEditorProps = {
 
 export function TextEditor({ initialContent, onChange }: TextEditorProps) {
   const [initialDocument] = useState(() => noteDocumentToTiptap(normalizeNoteDocument(initialContent)))
-  const imagePaste = useContext(ImagePasteContext)
-  const imageInsertion = useImageInsertion(imagePaste)
+  const uploads = useContext(UploadContext)
+  const insertion = useAttachmentInsertion(uploads)
 
   const editor = useEditor({
     extensions: editorExtensions,
@@ -28,12 +29,12 @@ export function TextEditor({ initialContent, onChange }: TextEditorProps) {
         'aria-label': 'Текст заметки',
         'aria-multiline': 'true',
       },
-      handleDOMEvents: imageInsertion.events,
+      handleDOMEvents: insertion.events,
       handlePaste: pastePlainText,
     },
     onTransaction: ({ transaction, appendedTransactions }) => {
-      imageInsertion.map(transaction)
-      for (const appended of appendedTransactions) imageInsertion.map(appended)
+      insertion.map(transaction)
+      for (const appended of appendedTransactions) insertion.map(appended)
     },
     onUpdate: ({ editor: currentEditor }) => {
       onChange(tiptapToNoteDocument(currentEditor.getJSON()))
@@ -41,14 +42,14 @@ export function TextEditor({ initialContent, onChange }: TextEditorProps) {
   })
 
   useLayoutEffect(() => {
-    if (!editor || !imagePaste) return
-    return imagePaste.attachEditor((blockId, fileId) => editor.commands.updateImageFileId(blockId, fileId))
-  }, [editor, imagePaste])
+    if (!editor || !uploads) return
+    return uploads.attachEditor((type, blockId, fileId) => editor.commands.command(updateFileId(type, blockId, fileId, '')))
+  }, [editor, uploads])
 
   return (
     <>
       <EditorContent editor={editor} />
-      {imageInsertion.error && <p role="alert">{imageInsertion.error}</p>}
+      {insertion.error && <p role="alert">{insertion.error}</p>}
     </>
   )
 }

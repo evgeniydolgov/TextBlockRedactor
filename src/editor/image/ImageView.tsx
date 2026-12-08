@@ -1,7 +1,7 @@
 import type { NodeViewProps } from '@tiptap/core'
 import { NodeViewWrapper } from '@tiptap/react'
-import { useCallback, useContext, useState, useSyncExternalStore } from 'react'
-import { ImagePasteContext } from './imagePasteFeature'
+import { useCallback, useState } from 'react'
+import { useBlockUpload } from '../attachments/uploadFeature'
 import { useImageSource } from './imageSource'
 import styles from './ImageView.module.css'
 
@@ -36,12 +36,9 @@ function ImagePreview({ src, waitForLoad }: { src: string; waitForLoad: boolean 
   )
 }
 
-const noSubscription = () => () => {}
-
 export function ImageView({ node }: NodeViewProps) {
-  const feature = useContext(ImagePasteContext)
   const { id, props } = node.attrs
-  const upload = useSyncExternalStore(feature?.subscribe ?? noSubscription, () => feature?.getView(id))
+  const { upload, retry } = useBlockUpload(id)
   const source = useImageSource(props.url)
   let preview = <ImageUnavailable />
   if (source?.status === 'loading') {
@@ -59,7 +56,7 @@ export function ImageView({ node }: NodeViewProps) {
           {upload.status === 'error' && (
             <div role="status">
               <span>Не удалось загрузить картинку</span>
-              <button type="button" onClick={() => feature?.retry(id)}>Повторить</button>
+              <button type="button" onClick={() => retry?.(id)}>Повторить</button>
             </div>
           )}
         </>

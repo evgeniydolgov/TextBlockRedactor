@@ -4,12 +4,12 @@ export function isExternalFileDrag(view: EditorView, transfer: DataTransfer, dro
   return !view.dragging && (transfer.types.includes('Files') || (dropped && Boolean(transfer.files?.length)))
 }
 
-export function getImageDropPosition(view: EditorView, event: DragEvent) {
+export function getAttachmentDropPosition(view: EditorView, event: DragEvent) {
   const hit = view.posAtCoords({ left: event.clientX, top: event.clientY })
   if (!hit) return undefined
 
   const node = hit.inside >= 0 ? view.state.doc.nodeAt(hit.inside) : null
-  if (!node || node.type !== view.state.schema.nodes.image) return hit.pos
+  if (!node || (node.type !== view.state.schema.nodes.image && node.type !== view.state.schema.nodes.file)) return hit.pos
 
   const dom = view.nodeDOM(hit.inside)
   if (dom?.nodeType !== 1) return hit.pos

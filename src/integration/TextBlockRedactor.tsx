@@ -1,5 +1,5 @@
 import { ImageSourceContext, TextEditor, type NoteDocument, type ResolveImageSrc } from '../editor'
-import { ImagePasteContext } from '../editor/image/imagePasteFeature'
+import { UploadContext } from '../editor/attachments/uploadFeature'
 import { ImageFileSourceContext } from '../editor/image/imageSource'
 import type { DeliverBlocks, DraftStore, TransferIssue } from '../transfer'
 import type { EditorFileService, ImageSourceStorage, UploadImage } from './images'
@@ -25,15 +25,15 @@ export function TextBlockRedactor(props: TextBlockRedactorProps) {
 }
 
 function NoteEditor(props: TextBlockRedactorProps) {
-  const { initialContent, onChange, imagePaste, imageDisplay } = useNoteOpening(props)
+  const { initialContent, onChange, uploads, imageDisplay } = useNoteOpening(props)
   return (
     <ImageSourceContext.Provider value={props.resolveImageSrc}>
       <ImageFileSourceContext.Provider value={imageDisplay}>
-        <ImagePasteContext.Provider value={imagePaste}>
+        <UploadContext.Provider value={uploads}>
           <div className={styles.scroll}>
             <TextEditor initialContent={initialContent} onChange={onChange} />
           </div>
-        </ImagePasteContext.Provider>
+        </UploadContext.Provider>
       </ImageFileSourceContext.Provider>
     </ImageSourceContext.Provider>
   )
