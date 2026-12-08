@@ -2,23 +2,18 @@ import type { Node } from '@tiptap/pm/model'
 import { Selection } from '@tiptap/pm/state'
 import type { EditorView } from '@tiptap/pm/view'
 import { normalizeBlockIds } from '../identity/blockIdentity'
-import type { ImagePasteFeature, PastedImageSource } from '../image/imagePasteFeature'
-import { parseHtmlPaste } from './parseHtmlPaste'
 
-export function pasteHtmlImages(
+type PastePart = { type: 'text'; text: string } | { type: 'image' }
+
+export function insertImagePaste(
   view: EditorView,
-  event: ClipboardEvent,
-  stageSources: ImagePasteFeature['stageSources'],
-): boolean {
-  const html = event.clipboardData?.getData('text/html')
-  if (!html) return false
-  const parts = parseHtmlPaste(html, view.dom.ownerDocument)
-  const imageCount = parts.filter(part => part.type === 'image').length
-  if (imageCount === 0) return false
-
+  parts: readonly PastePart[],
+  selection: Selection,
+  stageSources: (blockIds: readonly string[]) => () => void,
+) {
   const { state } = view
   const { paragraph, image } = state.schema.nodes
-  const { $from, $to } = state.selection
+  const { $from, $to } = selection
   const left = $from.parent.type === paragraph ? $from.parent : undefined
   const right = $to.parent.type === paragraph ? $to.parent : undefined
   const start = left ? $from.before() : $from.pos
@@ -28,15 +23,14 @@ export function pasteHtmlImages(
 
   const currentIds: string[] = []
   state.doc.forEach(node => currentIds.push(node.attrs.id))
+  const imageCount = parts.filter(part => part.type === 'image').length
   const ids = normalizeBlockIds([...currentIds, ...Array<null>(imageCount).fill(null)]).slice(currentIds.length)
-  const sources: PastedImageSource[] = []
+  let nextImage = 0
   const inserted = parts.map<Node>(part => {
     if (part.type === 'text') {
       return paragraph.create(null, part.text ? state.schema.text(part.text) : undefined)
     }
-    const blockId = ids[sources.length]
-    sources.push({ blockId, sourceUrl: part.sourceUrl })
-    return image.create({ id: blockId, props: { url: '' } })
+    return image.create({ id: ids[nextImage++], props: { url: '' } })
   })
 
   let keptLeftId = false
@@ -62,12 +56,11 @@ export function pasteHtmlImages(
   }
 
   const transaction = state.tr.replaceWith(start, end, inserted)
-  transaction.setSelection(Selection.near(transaction.doc.resolve(cursor)))
-  const rollback = stageSources(sources)
+  if (state.selection.eq(selection)) transaction.setSelection(Selection.near(transaction.doc.resolve(cursor))).scrollIntoView()
+  const rollback = stageSources(ids)
   try {
-    view.dispatch(transaction.setMeta('paste', true).setMeta('uiEvent', 'paste').scrollIntoView())
+    view.dispatch(transaction.setMeta('paste', true).setMeta('uiEvent', 'paste'))
   } finally {
-    if (!view.state.doc.children.some(node => node.attrs.id === sources[0].blockId)) rollback()
+    if (!view.state.doc.children.some(node => node.attrs.id === ids[0])) rollback()
   }
-  return true
 }

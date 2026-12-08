@@ -1,4 +1,4 @@
-import { readImageSourceUrl } from '../image/sourceUrl'
+import { readImageSourceUrl } from './sourceUrl'
 
 export type HtmlPastePart =
   | { type: 'text'; text: string }

@@ -1,8 +1,8 @@
 import { useContext, useLayoutEffect, useState } from 'react'
 import { EditorContent, useEditor } from '@tiptap/react'
 import { editorExtensions } from './extensions'
-import { pasteHtmlImages } from './htmlPaste/pasteHtmlImages'
 import { ImagePasteContext } from './image/imagePasteFeature'
+import { useImagePaste } from './image/useImagePaste'
 import { noteDocumentToTiptap, tiptapToNoteDocument } from './model/noteDocumentConverter'
 import { normalizeNoteDocument, type NoteDocument } from './model/noteDocument'
 import { pastePlainText } from './plainTextPaste'
@@ -16,6 +16,7 @@ export type TextEditorProps = {
 export function TextEditor({ initialContent, onChange }: TextEditorProps) {
   const [initialDocument] = useState(() => noteDocumentToTiptap(normalizeNoteDocument(initialContent)))
   const imagePaste = useContext(ImagePasteContext)
+  const paste = useImagePaste(imagePaste)
 
   const editor = useEditor({
     extensions: editorExtensions,
@@ -28,13 +29,13 @@ export function TextEditor({ initialContent, onChange }: TextEditorProps) {
         'aria-multiline': 'true',
       },
       handleDOMEvents: {
-        paste(view, event) {
-          if (!imagePaste || view.composing || !pasteHtmlImages(view, event, imagePaste.stageSources)) return false
-          event.preventDefault()
-          return true
-        },
+        paste: paste.handle,
       },
       handlePaste: pastePlainText,
+    },
+    onTransaction: ({ transaction, appendedTransactions }) => {
+      paste.map(transaction)
+      for (const appended of appendedTransactions) paste.map(appended)
     },
     onUpdate: ({ editor: currentEditor }) => {
       onChange(tiptapToNoteDocument(currentEditor.getJSON()))
@@ -46,5 +47,10 @@ export function TextEditor({ initialContent, onChange }: TextEditorProps) {
     return imagePaste.attachEditor((blockId, fileId) => editor.commands.updateImageFileId(blockId, fileId))
   }, [editor, imagePaste])
 
-  return <EditorContent editor={editor} />
+  return (
+    <>
+      <EditorContent editor={editor} />
+      {paste.error && <p role="alert">{paste.error}</p>}
+    </>
+  )
 }
