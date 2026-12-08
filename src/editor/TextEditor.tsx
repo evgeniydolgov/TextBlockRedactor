@@ -2,7 +2,7 @@ import { useContext, useLayoutEffect, useState } from 'react'
 import { EditorContent, useEditor } from '@tiptap/react'
 import { editorExtensions } from './extensions'
 import { ImagePasteContext } from './image/imagePasteFeature'
-import { useImagePaste } from './image/useImagePaste'
+import { useImageInsertion } from './image/useImageInsertion'
 import { noteDocumentToTiptap, tiptapToNoteDocument } from './model/noteDocumentConverter'
 import { normalizeNoteDocument, type NoteDocument } from './model/noteDocument'
 import { pastePlainText } from './plainTextPaste'
@@ -16,7 +16,7 @@ export type TextEditorProps = {
 export function TextEditor({ initialContent, onChange }: TextEditorProps) {
   const [initialDocument] = useState(() => noteDocumentToTiptap(normalizeNoteDocument(initialContent)))
   const imagePaste = useContext(ImagePasteContext)
-  const paste = useImagePaste(imagePaste)
+  const imageInsertion = useImageInsertion(imagePaste)
 
   const editor = useEditor({
     extensions: editorExtensions,
@@ -28,14 +28,12 @@ export function TextEditor({ initialContent, onChange }: TextEditorProps) {
         'aria-label': 'Текст заметки',
         'aria-multiline': 'true',
       },
-      handleDOMEvents: {
-        paste: paste.handle,
-      },
+      handleDOMEvents: imageInsertion.events,
       handlePaste: pastePlainText,
     },
     onTransaction: ({ transaction, appendedTransactions }) => {
-      paste.map(transaction)
-      for (const appended of appendedTransactions) paste.map(appended)
+      imageInsertion.map(transaction)
+      for (const appended of appendedTransactions) imageInsertion.map(appended)
     },
     onUpdate: ({ editor: currentEditor }) => {
       onChange(tiptapToNoteDocument(currentEditor.getJSON()))
@@ -50,7 +48,7 @@ export function TextEditor({ initialContent, onChange }: TextEditorProps) {
   return (
     <>
       <EditorContent editor={editor} />
-      {paste.error && <p role="alert">{paste.error}</p>}
+      {imageInsertion.error && <p role="alert">{imageInsertion.error}</p>}
     </>
   )
 }

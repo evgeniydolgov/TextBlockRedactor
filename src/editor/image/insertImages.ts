@@ -3,17 +3,19 @@ import { Selection } from '@tiptap/pm/state'
 import type { EditorView } from '@tiptap/pm/view'
 import { normalizeBlockIds } from '../identity/blockIdentity'
 
-type PastePart = { type: 'text'; text: string } | { type: 'image' }
+type InsertionPart = { type: 'text'; text: string } | { type: 'image' }
+export type ImageInsertionTarget = { event: 'paste'; selection: Selection } | { event: 'drop'; position: number }
 
-export function insertImagePaste(
+export function insertImages(
   view: EditorView,
-  parts: readonly PastePart[],
-  selection: Selection,
+  parts: readonly InsertionPart[],
+  target: ImageInsertionTarget,
   stageSources: (blockIds: readonly string[]) => () => void,
 ) {
   const { state } = view
   const { paragraph, image } = state.schema.nodes
-  const { $from, $to } = selection
+  const $from = target.event === 'paste' ? target.selection.$from : state.doc.resolve(target.position)
+  const $to = target.event === 'paste' ? target.selection.$to : $from
   const left = $from.parent.type === paragraph ? $from.parent : undefined
   const right = $to.parent.type === paragraph ? $to.parent : undefined
   const start = left ? $from.before() : $from.pos
@@ -56,10 +58,15 @@ export function insertImagePaste(
   }
 
   const transaction = state.tr.replaceWith(start, end, inserted)
-  if (state.selection.eq(selection)) transaction.setSelection(Selection.near(transaction.doc.resolve(cursor))).scrollIntoView()
+  if (target.event === 'paste') {
+    transaction.setMeta('paste', true)
+    if (state.selection.eq(target.selection)) {
+      transaction.setSelection(Selection.near(transaction.doc.resolve(cursor))).scrollIntoView()
+    }
+  }
   const rollback = stageSources(ids)
   try {
-    view.dispatch(transaction.setMeta('paste', true).setMeta('uiEvent', 'paste'))
+    view.dispatch(transaction.setMeta('uiEvent', target.event))
   } finally {
     if (!view.state.doc.children.some(node => node.attrs.id === ids[0])) rollback()
   }

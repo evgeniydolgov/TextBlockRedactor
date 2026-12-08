@@ -111,6 +111,22 @@ async function pasteFiles(files: File[], options: { html?: string; plain?: strin
   return event
 }
 
+async function dropFiles(files: File[], options: { pos?: number | null; inside?: number; y?: number; types?: string[]; eventType?: 'drop' | 'dragover'; target?: HTMLElement } = {}) {
+  const textbox = host.querySelector<HTMLElement>('[role="textbox"]')!
+  const position = options.pos === undefined ? 1 : options.pos
+  const posAtCoords = vi.spyOn(editor().view, 'posAtCoords').mockReturnValue(position === null ? null : { pos: position, inside: options.inside ?? -1, affinity: 0 })
+  const dataTransfer = { types: options.types ?? ['Files'], files, dropEffect: 'none', getData: (type: string) => type === 'text/plain' ? 'dropped text' : '' }
+  const event = new Event(options.eventType ?? 'drop', { bubbles: true, cancelable: true })
+  Object.defineProperties(event, {
+    dataTransfer: { value: dataTransfer },
+    clientX: { value: 10 },
+    clientY: { value: options.y ?? 10 },
+  })
+  await act(async () => { (options.target ?? textbox).dispatchEvent(event) })
+  posAtCoords.mockRestore()
+  return { event, dataTransfer }
+}
+
 function imagesIn(document: NoteDocument) {
   return document.filter((block): block is ImageBlock => block.type === 'image')
 }
@@ -141,6 +157,166 @@ async function removeImage(blockId: string) {
 }
 
 describe('EditorFileService through TextBlockRedactor', () => {
+  it('drops at the pointer in a paragraph without replacing a selection elsewhere', async () => {
+    const onChange = vi.fn()
+    await act(async () => root.render(<TextBlockRedactor noteId="drop-text" blocks={[paragraph('before after')]} fileService={service().fileService} deliver={vi.fn<DeliverBlocks>(async () => undefined)} onChange={onChange} />))
+    await act(async () => { editor().commands.setTextSelection({ from: 1, to: 4 }) })
+    const { event } = await dropFiles([clipboardFile('point.png')], { pos: 8 })
+    expect(event.defaultPrevented).toBe(true)
+    await vi.waitFor(() => expect(imagesIn(onChange.mock.lastCall?.[0] ?? [])).toHaveLength(1))
+    expect(onChange).toHaveBeenCalledOnce()
+    const result = onChange.mock.lastCall![0] as NoteDocument
+    expect(result.map(block => block.type)).toEqual(['paragraph', 'image', 'paragraph'])
+    expect(result[0]).toMatchObject({ id: firstId, content: [{ text: 'before ' }] })
+    expect(result[2]).toMatchObject({ content: [{ text: 'after' }] })
+    expect(imagesIn(result)[0].props.url).toBe('')
+    expect(imagesIn(result)[0].id).not.toBe(firstId)
+  })
+
+  it('drops supported files in order between blocks as one change and uploads after confirmation', async () => {
+    const second = { ...paragraph('after'), id: secondId }
+    const pending = deferred<{ id: string }>()
+    const { fileService, upload } = service(vi.fn(() => pending.promise))
+    const onChange = vi.fn()
+    const deliver = vi.fn<DeliverBlocks>(async () => undefined)
+    await act(async () => root.render(<TextBlockRedactor noteId="drop-boundary" blocks={[paragraph('before'), second]} fileService={fileService} deliver={deliver} onChange={onChange} />))
+    const boundary = editor().state.doc.child(0).nodeSize
+    await dropFiles([clipboardFile('first.png'), new File(['x'], 'skip.txt', { type: 'text/plain' }), clipboardFile('second.png')], { pos: boundary })
+    await vi.waitFor(() => expect(imagesIn(onChange.mock.lastCall?.[0] ?? [])).toHaveLength(2))
+    expect(onChange).toHaveBeenCalledOnce()
+    const result = onChange.mock.lastCall![0] as NoteDocument
+    expect(result.map(block => block.type)).toEqual(['paragraph', 'image', 'image', 'paragraph'])
+    expect([result[0].id, result[3].id]).toEqual([firstId, secondId])
+    expect(new Set(result.map(block => block.id)).size).toBe(4)
+    expect(upload).not.toHaveBeenCalled()
+    expect(Array.from({ length: window.localStorage.length }, (_, index) => window.localStorage.key(index)).filter(key => key?.includes('image-files:drop-boundary:'))).toHaveLength(2)
+    await waitForDelivery()
+    expect(deliver).toHaveBeenCalled()
+    expect(upload.mock.calls.map(([file]) => file.name)).toEqual(['first.png', 'second.png'])
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('does not edit on dragover or cancelled drag, and suppresses unsupported file drops', async () => {
+    const { fileService, upload } = service()
+    const onChange = vi.fn()
+    await act(async () => root.render(<TextBlockRedactor noteId="drop-rejected" blocks={[paragraph('safe')]} fileService={fileService} deliver={vi.fn<DeliverBlocks>(async () => undefined)} onChange={onChange} />))
+    const hovering = await dropFiles([], { eventType: 'dragover' })
+    expect(hovering.event.defaultPrevented).toBe(true)
+    expect(hovering.dataTransfer.dropEffect).toBe('copy')
+    const rejected = await dropFiles([new File(['x'], 'skip.txt', { type: 'text/plain' })])
+    expect(rejected.event.defaultPrevented).toBe(true)
+    const noPosition = await dropFiles([clipboardFile('unplaced.png')], { pos: null })
+    expect(noPosition.event.defaultPrevented).toBe(true)
+    expect(onChange).not.toHaveBeenCalled()
+    expect(upload).not.toHaveBeenCalled()
+    expect(host.textContent).toContain('safe')
+  })
+
+  it('suppresses external file navigation without an upload service while leaving text drops to the editor', async () => {
+    const onChange = vi.fn()
+    await act(async () => root.render(<TextBlockRedactor noteId="drop-no-service" blocks={[paragraph('safe')]} deliver={vi.fn<DeliverBlocks>(async () => undefined)} onChange={onChange} />))
+    const fileDrop = await dropFiles([clipboardFile('unavailable.png')])
+    expect(fileDrop.event.defaultPrevented).toBe(true)
+    expect(onChange).not.toHaveBeenCalled()
+    const textDrop = await dropFiles([], { types: ['text/plain'] })
+    expect(textDrop.event.defaultPrevented).toBe(true)
+    expect(host.textContent).toContain('dropped text')
+    expect(imagesIn(onChange.mock.lastCall?.[0] ?? [])).toHaveLength(0)
+  })
+
+  it('places a dropped file on the nearest side of an existing image without replacing it', async () => {
+    for (const [side, y] of [['before', 120], ['after', 180]] as const) {
+      const onChange = vi.fn()
+      const third = { ...paragraph('after'), id: '019a0000-0000-7000-8000-000000000003' }
+      await act(async () => root.render(<TextBlockRedactor noteId={`drop-image-${side}`} blocks={[paragraph('before'), image(secondId, 'saved'), third]} fileService={service().fileService} deliver={vi.fn<DeliverBlocks>(async () => undefined)} onChange={onChange} />))
+      const inside = editor().state.doc.child(0).nodeSize
+      const node = editor().view.nodeDOM(inside) as HTMLElement
+      expect(node).not.toBeNull()
+      vi.spyOn(node, 'getBoundingClientRect').mockReturnValue({ ...rect, top: 100, bottom: 200, height: 100 })
+      await dropFiles([clipboardFile(`${side}.png`)], { pos: inside, inside, y, target: node })
+      await vi.waitFor(() => expect(imagesIn(onChange.mock.lastCall?.[0] ?? [])).toHaveLength(2))
+      const result = onChange.mock.lastCall![0] as NoteDocument
+      expect(imagesIn(result).map(block => block.props.url)).toEqual(side === 'before' ? ['', 'saved'] : ['saved', ''])
+      expect(result.find(block => block.id === secondId)).toMatchObject({ type: 'image', props: { url: 'saved' } })
+      expect([result[0].id, result.at(-1)?.id]).toEqual([firstId, third.id])
+    }
+  })
+
+  it('maps a delayed drop anchor through an earlier edit and ignores later caret movement', async () => {
+    const original = FileReader.prototype.readAsDataURL
+    const pending: Array<() => void> = []
+    vi.spyOn(FileReader.prototype, 'readAsDataURL').mockImplementation(function (this: FileReader, blob: Blob) { pending.push(() => original.call(this, blob)) })
+    const onChange = vi.fn()
+    await act(async () => root.render(<TextBlockRedactor noteId="mapped-drop" blocks={[paragraph('before after')]} fileService={service().fileService} deliver={vi.fn<DeliverBlocks>(async () => undefined)} onChange={onChange} />))
+    await dropFiles([clipboardFile('delayed.png')], { pos: 8 })
+    expect(pending).toHaveLength(1)
+    await act(async () => {
+      editor().commands.insertContentAt(1, 'X')
+      editor().commands.setTextSelection(editor().state.doc.content.size - 1)
+    })
+    await act(async () => { pending[0](); await new Promise(resolve => setTimeout(resolve, 0)) })
+    await vi.waitFor(() => expect(imagesIn(onChange.mock.lastCall?.[0] ?? [])).toHaveLength(1))
+    const result = onChange.mock.lastCall![0] as NoteDocument
+    expect(result[0]).toMatchObject({ content: [{ text: 'Xbefore ' }] })
+    expect(result.at(-1)).toMatchObject({ content: [{ text: 'after' }] })
+  })
+
+  it('cancels a delayed drop when its target paragraph is deleted', async () => {
+    const original = FileReader.prototype.readAsDataURL
+    const pending: Array<() => void> = []
+    vi.spyOn(FileReader.prototype, 'readAsDataURL').mockImplementation(function (this: FileReader, blob: Blob) { pending.push(() => original.call(this, blob)) })
+    const onChange = vi.fn()
+    await act(async () => root.render(<TextBlockRedactor noteId="deleted-drop" blocks={[paragraph('target'), { ...paragraph('kept'), id: secondId }]} fileService={service().fileService} deliver={vi.fn<DeliverBlocks>(async () => undefined)} onChange={onChange} />))
+    await dropFiles([clipboardFile('cancelled.png')], { pos: 3 })
+    expect(pending).toHaveLength(1)
+    const firstSize = editor().state.doc.child(0).nodeSize
+    await act(async () => { editor().commands.deleteRange({ from: 0, to: firstSize }) })
+    await act(async () => { pending[0](); await new Promise(resolve => setTimeout(resolve, 0)) })
+    expect(imagesIn(onChange.mock.lastCall![0] as NoteDocument)).toHaveLength(0)
+    expect(host.textContent).toContain('kept')
+    expect(Array.from({ length: window.localStorage.length }, (_, index) => window.localStorage.key(index)).some(key => key?.includes('image-files:deleted-drop:'))).toBe(false)
+  })
+
+  it('ignores a delayed drop after switching notes', async () => {
+    const original = FileReader.prototype.readAsDataURL
+    const pending: Array<() => void> = []
+    vi.spyOn(FileReader.prototype, 'readAsDataURL').mockImplementation(function (this: FileReader, blob: Blob) { pending.push(() => original.call(this, blob)) })
+    const onChange = vi.fn()
+    const { fileService, upload } = service()
+    await act(async () => root.render(<TextBlockRedactor noteId="old-drop" blocks={[paragraph('Old')]} fileService={fileService} deliver={vi.fn<DeliverBlocks>(async () => undefined)} onChange={onChange} />))
+    await dropFiles([clipboardFile('late-drop.png')], { pos: 2 })
+    expect(pending).toHaveLength(1)
+    await act(async () => root.render(<TextBlockRedactor noteId="new-drop" blocks={[paragraph('New')]} fileService={fileService} deliver={vi.fn<DeliverBlocks>(async () => undefined)} onChange={onChange} />))
+    await act(async () => { pending[0](); await new Promise(resolve => setTimeout(resolve, 0)) })
+    expect(host.textContent).toContain('New')
+    expect(onChange).not.toHaveBeenCalled()
+    expect(upload).not.toHaveBeenCalled()
+    expect(Array.from({ length: window.localStorage.length }, (_, index) => window.localStorage.key(index)).some(key => key?.includes('image-files:old-drop:'))).toBe(false)
+  })
+
+  it('rolls back a dropped batch when source storage rejects a later file', async () => {
+    const values = new Map<string, string>()
+    const storage = {
+      getItem: vi.fn((key: string) => values.get(key) ?? null),
+      setItem: vi.fn((key: string, value: string) => {
+        if (key.includes('image-files:') && [...values.keys()].some(item => item.includes('image-files:'))) throw new Error('quota')
+        values.set(key, value)
+      }),
+      removeItem: vi.fn((key: string) => { values.delete(key) }),
+    }
+    const onChange = vi.fn()
+    const { fileService, upload } = service()
+    await act(async () => root.render(<TextBlockRedactor noteId="drop-storage-failure" blocks={[paragraph('unchanged')]} fileService={fileService} deliver={vi.fn<DeliverBlocks>(async () => undefined)} imageSourceStorage={storage} onChange={onChange} />))
+    await act(async () => { editor().commands.setTextSelection({ from: 1, to: 5 }) })
+    const dropped = await dropFiles([clipboardFile('one.png'), clipboardFile('two.png')], { pos: 5 })
+    expect(dropped.event.defaultPrevented).toBe(true)
+    await vi.waitFor(() => expect(host.textContent).toContain('Не удалось сохранить файлы картинок для вставки'))
+    expect(onChange).not.toHaveBeenCalled()
+    expect(editor().getText()).toContain('unchanged')
+    expect([...values.keys()].filter(key => key.includes('image-files:'))).toHaveLength(0)
+    expect(storage.removeItem).toHaveBeenCalled()
+    expect(upload).not.toHaveBeenCalled()
+  })
   it('inserts clipboard files in order as one replacement and uploads their original bytes after confirmation', async () => {
     const uploads = Array.from({ length: 10 }, () => deferred<{ id: string }>())
     const { fileService, upload } = service(vi.fn((_file: File) => uploads[upload.mock.calls.length - 1].promise))
