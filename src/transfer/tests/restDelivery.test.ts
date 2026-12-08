@@ -1,11 +1,16 @@
 import { describe, expect, it, vi } from 'vitest'
-import { createParagraph, type ImageBlock, type NoteDocument } from '../../editor/model/noteDocument'
+import { createParagraph, type FileBlock, type ImageBlock, type NoteDocument } from '../../editor/model/noteDocument'
 import { createRestDelivery, diffBlocks } from '../index'
 
 const id = (n: number) => `019a0000-0000-7000-8000-${String(n).padStart(12, '0')}`
 const block = (n: number, text = `text ${n}`) => createParagraph(id(n), text)
 const image = (n: number, url = ''): ImageBlock => ({
   id: id(n), type: 'image', props: { url, width: 640, alt: 'Диаграмма' }, children: [],
+})
+const file = (n: number): FileBlock => ({
+  id: id(n), type: 'file',
+  props: { url: 'file-123', name: 'Документ.pdf', caption: 'Подпись', metadata: { size: 12, tags: ['важно', null] } },
+  children: [],
 })
 
 function client() {
@@ -20,6 +25,39 @@ async function deliver(base: NoteDocument, latest: NoteDocument, api = client())
 }
 
 describe('REST delivery (1.2)', () => {
+  it('skips equal file props even when nested object keys have a different order', () => {
+    const base: NoteDocument = [block(1), file(2), block(3)]
+    const latest: NoteDocument = [block(1), {
+      ...file(2), props: {
+        metadata: { tags: ['важно', null], size: 12 }, caption: 'Подпись', name: 'Документ.pdf', url: 'file-123',
+      },
+    }, block(3)]
+    expect(diffBlocks(base, latest)).toBeNull()
+  })
+
+  it('PUTs only the changed neighboring paragraph and leaves the file out of the request', async () => {
+    const base: NoteDocument = [block(1), file(2), block(3)]
+    const latest: NoteDocument = [base[0], base[1], block(3, 'changed')]
+    const api = await deliver(base, latest)
+    expect(latest[1]).toEqual(file(2))
+    expect(api.updateBlock).toHaveBeenCalledExactlyOnceWith(id(3), { ...latest[2], noteId: 'note-1' })
+    expect(api.updateBlocksOperations).not.toHaveBeenCalled()
+  })
+
+  it('retains the unchanged file exactly inside a mixed replacement range', async () => {
+    const attachment = file(3)
+    const base: NoteDocument = [block(1), block(2), attachment, block(4), block(5)]
+    const latest: NoteDocument = [base[0], block(2, 'before file'), attachment, block(4, 'after file'), base[4]]
+    const api = await deliver(base, latest)
+    expect(api.updateBlock).not.toHaveBeenCalled()
+    expect(api.updateBlocksOperations).toHaveBeenCalledExactlyOnceWith({
+      noteId: 'note-1', operations: [
+        { operation: 'DELETE', ids: [id(2), id(3), id(4)] },
+        { operation: 'CREATE', blocks: [latest[1], attachment, latest[3]], position: { after: id(1), before: id(5) } },
+      ],
+    })
+  })
+
   it('CREATEs a complete empty image block in a mixed document', async () => {
     const api = await deliver([block(1), block(3)], [block(1), image(2), block(3)])
     expect(api.updateBlock).not.toHaveBeenCalled()

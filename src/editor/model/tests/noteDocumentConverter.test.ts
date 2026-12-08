@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { version } from 'uuid'
-import { createParagraph, type ImageBlock } from '../noteDocument'
+import { createParagraph, normalizeNoteDocument, type FileBlock, type ImageBlock } from '../noteDocument'
 import { noteDocumentToTiptap, tiptapToNoteDocument } from '../noteDocumentConverter'
 
 const firstId = '019a0000-0000-7000-8000-000000000001'
@@ -9,6 +9,12 @@ const thirdId = '019a0000-0000-7000-8000-000000000003'
 
 const image = (id: string, url = ''): ImageBlock => ({
   id, type: 'image', props: { url, width: 640, alt: 'Диаграмма' }, children: [],
+})
+
+const file = (id: string, url = 'file-123'): FileBlock => ({
+  id, type: 'file',
+  props: { url, name: 'Документ.pdf', caption: 'Подпись', metadata: { size: 12, tags: ['важно', null] } },
+  children: [],
 })
 
 describe('NoteDocument ↔ Tiptap JSON', () => {
@@ -83,5 +89,52 @@ describe('NoteDocument ↔ Tiptap JSON', () => {
   it('roundtrips an empty image as the only block without inserting a paragraph', () => {
     const blocks = [image(firstId)]
     expect(tiptapToNoteDocument(noteDocumentToTiptap(blocks))).toEqual(blocks)
+  })
+
+  it('roundtrips a file in a mixed document with its ID, order, and extra JSON props', () => {
+    const rawFile = {
+      id: thirdId, type: 'file',
+      props: { url: 'file-123', name: 'Документ.pdf', caption: 'Подпись', metadata: { size: 12, tags: ['важно', null] } },
+      content: [], children: [],
+    }
+    const blocks = normalizeNoteDocument([
+      createParagraph(firstId, 'До'), image(secondId, 'image-123'), rawFile,
+      createParagraph('019a0000-0000-7000-8000-000000000004', 'После'),
+    ])
+    expect(blocks[2]).toEqual(file(thirdId))
+    expect(blocks[2]).not.toHaveProperty('content')
+
+    const tiptap = noteDocumentToTiptap(blocks)
+    expect(tiptap.content?.map(node => node.type)).toEqual(['paragraph', 'image', 'file', 'paragraph'])
+    expect(tiptapToNoteDocument(tiptap)).toEqual(blocks)
+
+    rawFile.props.metadata.tags[0] = 'изменено'
+    expect(blocks[2]).toEqual(file(thirdId))
+  })
+
+  it('keeps absent optional file name and caption absent, including an empty URL', () => {
+    const blocks = normalizeNoteDocument([{ id: firstId, type: 'file', props: { url: '' }, content: [], children: [] }])
+    expect(blocks).toEqual([{ id: firstId, type: 'file', props: { url: '' }, children: [] }])
+    expect(tiptapToNoteDocument(noteDocumentToTiptap(blocks))).toEqual(blocks)
+    expect(blocks[0].props).not.toHaveProperty('name')
+    expect(blocks[0].props).not.toHaveProperty('caption')
+  })
+
+  it.each([
+    ['missing URL', { id: firstId, type: 'file', props: {}, children: [] }],
+    ['non-string URL', { id: firstId, type: 'file', props: { url: 123 }, children: [] }],
+    ['non-string name', { id: firstId, type: 'file', props: { url: '', name: null }, children: [] }],
+    ['non-string caption', { id: firstId, type: 'file', props: { url: '', caption: 12 }, children: [] }],
+    ['non-JSON extra prop', { id: firstId, type: 'file', props: { url: '', extra: undefined }, children: [] }],
+    ['non-finite extra prop', { id: firstId, type: 'file', props: { url: '', extra: Number.NaN }, children: [] }],
+    ['nonempty content', { id: firstId, type: 'file', props: { url: '' }, content: [{ type: 'text', text: 'нет' }], children: [] }],
+    ['nested child', { id: firstId, type: 'file', props: { url: '' }, children: [createParagraph(secondId)] }],
+    ['invalid ID', { id: 'invalid', type: 'file', props: { url: '' }, children: [] }],
+  ])('rejects a file with %s', (_case, input) => {
+    expect(() => normalizeNoteDocument([input])).toThrow()
+  })
+
+  it('rejects a file ID duplicated by another block type', () => {
+    expect(() => normalizeNoteDocument([createParagraph(firstId), file(firstId)])).toThrow()
   })
 })

@@ -1,14 +1,17 @@
+import { fileBlock } from '../file'
 import { isBlockId } from '../identity/blockIdentity'
 import { imageBlock } from '../image'
 import { paragraphBlock } from '../paragraph'
 import { isRecord, type BlockDefinition } from './blockModel'
 
 export { createParagraph, type ParagraphBlock } from '../paragraph'
+export type { FileBlock } from '../file'
 export type { ImageBlock } from '../image'
 
 const definitions = {
   paragraph: paragraphBlock,
   image: imageBlock,
+  file: fileBlock,
 }
 
 export type BlockType = keyof typeof definitions
@@ -39,7 +42,7 @@ export function normalizeNoteDocument(input: unknown): NoteDocument {
     const idKey = id.toLowerCase()
     if (ids.has(idKey)) return invalid('повторяющийся id')
     ids.add(idKey)
-    if (!isBlockType(type)) return invalid('поддерживаются только paragraph и image')
+    if (!isBlockType(type)) return invalid(`поддерживаемые типы: ${Object.keys(blockTypes).join(', ')}`)
     if (!Array.isArray(children) || children.length !== 0) {
       return invalid('вложенные блоки не поддерживаются')
     }

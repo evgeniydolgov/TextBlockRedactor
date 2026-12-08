@@ -5,7 +5,7 @@ import type { Editor } from '@tiptap/core'
 import { createRoot } from 'react-dom/client'
 import type { Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { ImageBlock, NoteDocument, ParagraphBlock } from '../../editor'
+import type { FileBlock, ImageBlock, NoteDocument, ParagraphBlock } from '../../editor'
 import { createLocalDraftStore, createRestDelivery, DeliveryRejected, type DraftStore } from '../../transfer'
 import { memoryStorage } from '../../demo/memoryStorage'
 import { TextBlockRedactor } from '../TextBlockRedactor'
@@ -17,6 +17,10 @@ const thirdId = '019a0000-0000-7000-8000-000000000003'
 
 const image = (id: string, url = ''): ImageBlock => ({
   id, type: 'image', props: { url, width: 640, alt: 'Диаграмма' }, children: [],
+})
+
+const file = (id: string, url: string, name?: string, caption?: string): FileBlock => ({
+  id, type: 'file', props: { url, ...(name === undefined ? {} : { name }), ...(caption === undefined ? {} : { caption }), metadata: { reviewed: true, pages: [1, 2] } }, children: [],
 })
 
 function paragraph(id: string, text: string): ParagraphBlock {
@@ -91,6 +95,84 @@ async function flushDebounce() {
 }
 
 describe('TextBlockRedactor', () => {
+  it('opens a file-only document without a paragraph or file requests', async () => {
+    const source = [file(firstId, 'file-123', 'Report.pdf', 'Quarterly report')]
+    const upload = vi.fn(async () => ({ id: 'unused' }))
+    const download = vi.fn(async () => new Blob(['unused']))
+    const fileService = { upload: () => ({ result: upload() }), download: () => ({ result: download() }) }
+    const onInitialDocument = vi.fn()
+    const onChange = vi.fn()
+    const deliver = vi.fn(async () => undefined)
+    vi.useFakeTimers()
+    await act(async () => root.render(<TextBlockRedactor noteId="file-only" blocks={source} fileService={fileService} deliver={deliver} onInitialDocument={onInitialDocument} onChange={onChange} />))
+    expect(renderedParagraphs()).toHaveLength(0)
+    expect(host.querySelector('[data-block-id]')?.getAttribute('data-block-id')).toBe(firstId)
+    expect(host.textContent).toContain('Report.pdf')
+    expect(host.textContent).toContain('Quarterly report')
+    expect(onInitialDocument).toHaveBeenCalledExactlyOnceWith(source)
+    await flushDebounce()
+    expect(upload).not.toHaveBeenCalled()
+    expect(download).not.toHaveBeenCalled()
+    expect(onChange).not.toHaveBeenCalled()
+    expect(deliver).not.toHaveBeenCalled()
+  })
+
+  it('shows both file placeholders without writing display text into the document', async () => {
+    const source = [file(firstId, 'file-123'), file(secondId, '', 'Unused name', 'An empty attachment')]
+    const onInitialDocument = vi.fn()
+    const onChange = vi.fn()
+    await act(async () => root.render(<TextBlockRedactor noteId="file-placeholders" blocks={source} onInitialDocument={onInitialDocument} onChange={onChange} />))
+    expect(host.querySelector(`[data-block-id="${firstId}"]`)?.textContent).toBe('Файл')
+    expect(host.querySelector(`[data-block-id="${secondId}"]`)?.textContent).toBe('Файл не прикреплёнAn empty attachment')
+    expect(onInitialDocument).toHaveBeenCalledExactlyOnceWith(source)
+    expect(onChange).not.toHaveBeenCalled()
+    expect(source[0].props.name).toBeUndefined()
+  })
+
+  it('normalizes a server file and preserves its position and props while editing a neighboring paragraph', async () => {
+    const attachment = file(secondId, 'file-456', 'notes.txt', 'Reference')
+    const source = [paragraph(firstId, 'Before'), { ...attachment, noteId: 'mixed-file', content: [], createdAt: 'server-only' }, paragraph(thirdId, 'After')]
+    const normalized = [paragraph(firstId, 'Before'), attachment, paragraph(thirdId, 'After')]
+    const drafts = createLocalDraftStore(memoryStorage())
+    const onInitialDocument = vi.fn()
+    const onChange = vi.fn()
+    const deliver = vi.fn(async () => undefined)
+    prepareSelection()
+    await act(async () => root.render(<TextBlockRedactor noteId="mixed-file" blocks={source} drafts={drafts} deliver={deliver} onInitialDocument={onInitialDocument} onChange={onChange} />))
+    expect(onInitialDocument).toHaveBeenCalledExactlyOnceWith(normalized)
+    expect(host.textContent).toContain('notes.txt')
+    expect(renderedParagraphs()).toEqual([{ id: firstId, text: 'Before' }, { id: thirdId, text: 'After' }])
+    expect(onChange).not.toHaveBeenCalled()
+    vi.useFakeTimers()
+    await pasteIntoParagraph(0, 'Changed')
+    const edited = [paragraph(firstId, 'Changed'), attachment, paragraph(thirdId, 'After')]
+    expect(onChange).toHaveBeenCalledExactlyOnceWith(edited)
+    expect(drafts.read('mixed-file')[0].document).toEqual(edited)
+    await flushDebounce()
+    expect(deliver).toHaveBeenCalledExactlyOnceWith('mixed-file', { kind: 'edit', block: paragraph(firstId, 'Changed') })
+    expect(source[1]).toHaveProperty('createdAt', 'server-only')
+  })
+
+  it('restores a changed file block from the draft and delivers it without publishing an open edit', async () => {
+    const server = [paragraph(firstId, 'Text'), file(secondId, 'file-789', 'old.pdf', 'Old caption')]
+    const restored = [paragraph(firstId, 'Text'), file(secondId, 'file-789', 'new.pdf', 'New caption')]
+    const drafts = createLocalDraftStore(memoryStorage())
+    const writeId = drafts.open('restored-file').write(restored)
+    const onInitialDocument = vi.fn()
+    const onChange = vi.fn()
+    const deliver = vi.fn(async () => undefined)
+    vi.useFakeTimers()
+    await act(async () => root.render(<TextBlockRedactor noteId="restored-file" blocks={server} drafts={drafts} deliver={deliver} onInitialDocument={onInitialDocument} onChange={onChange} />))
+    expect(host.textContent).toContain('new.pdf')
+    expect(host.textContent).toContain('New caption')
+    expect(host.textContent).not.toContain('old.pdf')
+    expect(onInitialDocument).toHaveBeenCalledExactlyOnceWith(restored)
+    expect(onChange).not.toHaveBeenCalled()
+    expect(drafts.read('restored-file')[0]).toMatchObject({ writeId, document: restored })
+    await flushDebounce()
+    expect(deliver).toHaveBeenCalledExactlyOnceWith('restored-file', { kind: 'edit', block: restored[1] })
+    expect(drafts.read('restored-file')).toEqual([])
+  })
   it('resolves saved image file IDs for display without changing or saving the mixed document', async () => {
     const source = [paragraph(firstId, 'До'), image(secondId, 'file-123'), paragraph(thirdId, 'После')]
     const resolveImageSrc = vi.fn((fileId: string) => fileId === 'file-123' ? '/files/file-123' : undefined)
