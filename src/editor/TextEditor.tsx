@@ -7,7 +7,7 @@ import { useAttachmentInsertion } from './attachments/useAttachmentInsertion'
 import { noteDocumentToTiptap, tiptapToNoteDocument } from './model/noteDocumentConverter'
 import { normalizeNoteDocument, type NoteDocument } from './model/noteDocument'
 import { pastePlainText } from './plainTextPaste'
-import { pasteTable } from './table/pasteTable'
+import { pasteTable } from './table'
 import styles from './TextEditor.module.css'
 
 export type TextEditorProps = {

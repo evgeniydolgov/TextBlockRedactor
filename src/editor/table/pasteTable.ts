@@ -1,13 +1,15 @@
 import type { EditorView } from '@tiptap/pm/view'
 import { localFiles } from '../attachments/localFiles'
 import { insertBlockFragment } from '../insertBlockFragment'
-import { tableBlock } from './index'
+import { tableBlock } from './block'
+import { pasteCellText } from './cellEditing'
 import { createTableBlock } from './model'
 import { parseTablePaste } from './parseTablePaste'
 
 export function pasteTable(view: EditorView, event: ClipboardEvent, reportTruncation: (message: string) => void) {
   const clipboard = event.clipboardData
   if (!view.editable || view.composing || !clipboard) return false
+  if (pasteCellText(view, event, clipboard)) return true
   const html = clipboard.getData('text/html')
   if (!/<table[\s/>]/i.test(html)) return false
   const parsed = parseTablePaste(html, view.dom.ownerDocument)

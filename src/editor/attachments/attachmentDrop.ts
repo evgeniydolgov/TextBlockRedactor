@@ -8,11 +8,14 @@ export function getAttachmentDropPosition(view: EditorView, event: DragEvent) {
   const hit = view.posAtCoords({ left: event.clientX, top: event.clientY })
   if (!hit) return undefined
 
-  const node = hit.inside >= 0 ? view.state.doc.nodeAt(hit.inside) : null
-  if (!node || (node.type !== view.state.schema.nodes.image && node.type !== view.state.schema.nodes.file)) return hit.pos
+  const { doc } = view.state
+  const inside = doc.resolve(hit.inside >= 0 ? hit.inside : hit.pos)
+  const blockPosition = inside.depth ? inside.before(1) : hit.inside
+  const block = blockPosition >= 0 ? doc.nodeAt(blockPosition) : null
+  if (!block || block.isTextblock) return hit.pos
 
-  const dom = view.nodeDOM(hit.inside)
-  if (dom?.nodeType !== 1) return hit.pos
+  const dom = view.nodeDOM(blockPosition)
+  if (dom?.nodeType !== 1) return blockPosition
   const { top, bottom } = (dom as Element).getBoundingClientRect()
-  return event.clientY < (top + bottom) / 2 ? hit.inside : hit.inside + node.nodeSize
+  return event.clientY < (top + bottom) / 2 ? blockPosition : blockPosition + block.nodeSize
 }

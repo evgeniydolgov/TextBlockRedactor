@@ -12,7 +12,7 @@
 | Изображение | [editor/image](src/editor/image/) владеет моделью, узлом и представлением картинки и разбирает изображения во вставленном HTML. |
 | Вложение | [editor/file](src/editor/file/) владеет формой блока `file` и его представлением, включая состояния загрузки. |
 | Вставка файлов | [editor/attachments](src/editor/attachments/) определяет цель вставки из буфера или при сбросе и передаёт подготовленные источники в общую операцию вставки. |
-| Таблица | [editor/table](src/editor/table/) владеет формой `tableContent`, проверкой сетки, импортом HTML, обрезкой и представлением таблицы. [insertBlockFragment.ts](src/editor/insertBlockFragment.ts) применяет вставку для таблиц и вложений с общими правилами разреза абзацев и назначения UUID. |
+| Таблица | [editor/table/index.ts](src/editor/table/index.ts) экспортирует модель блока, расширения и обработчик вставки. Модуль преобразует `tableContent`, проверяет геометрию, разбирает HTML, ограничивает размер и редактирует текст ячеек. [insertBlockFragment.ts](src/editor/insertBlockFragment.ts) вставляет таблицы и вложения по общим правилам верхнеуровневых блоков. |
 | Идентичность | [blockIdentity.ts](src/editor/identity/blockIdentity.ts) определяет правила UUID v7. [BlockIdentityExtension.ts](src/editor/identity/BlockIdentityExtension.ts) нормализует ID после правок. При разделении ID сохраняется у первого абзаца, при объединении — у предыдущего. |
 | Открытие заметки | [integration/index.ts](src/integration/index.ts) экспортирует `TextBlockRedactor` и типы подключения. [useNoteOpening.ts](src/integration/useNoteOpening.ts) связывает открытие, снимки, сохранение и показ картинок. [checkNoteVersion.ts](src/integration/checkNoteVersion.ts) выбирает серверный снимок или черновик и подключает трансфер. |
 | Файловый сервис | [integration/images](src/integration/images/) хранит временные источники картинок и обычных файлов, управляет общей очередью и получает сохранённые картинки для показа. |
@@ -24,7 +24,7 @@
 ## Как проходят данные
 
 1. `TextBlockRedactor` монтирует сессию по `noteId`. [Адаптер входа](src/integration/blocksToNoteDocument.ts) нормализует серверные блоки. С подключённой доставкой интеграция выбирает локальный черновик для первого показа, если он доступен. Трансфер получает отдельный серверный снимок для сравнения.
-2. `TextEditor` преобразует `NoteDocument` в Tiptap JSON. Внутренний документ содержит корневой `doc`, ID верхнеуровневых блоков в `attrs.id`, текстовые узлы внутри абзацев и атомарные узлы для `image`, `file` и `table`.
+2. `TextEditor` преобразует `NoteDocument` в Tiptap JSON. Внутренний документ содержит корневой `doc` и ID верхнеуровневых блоков в `attrs.id`. Абзацы содержат текст, `image` и `file` остаются атомарными узлами, а в `table` находятся узлы строк, ячеек и их текста.
 3. После правки `TextEditor` преобразует документ обратно и сразу вызывает `onChange`. Оболочка передаёт снимок трансферу, очереди загрузки и вызывающему приложению.
 4. Трансфер сразу записывает черновик. После 1000 мс паузы [diffBlocks.ts](src/transfer/diffBlocks.ts) находит одиночную правку или минимальный непрерывный диапазон изменений. [restDelivery.ts](src/transfer/restDelivery.ts) готовит `PUT /blocks/{id}` или `POST /blocks/operations`.
 5. Успешная доставка подтверждает отправленный снимок. [localDraftStore.ts](src/transfer/localDraftStore.ts) очищает запись при совпадении `writeId`, поэтому более свежий черновик сохраняется. При неизвестном результате отправка ждёт сверки с актуальной серверной базой.
@@ -40,9 +40,10 @@
 
 ### Таблицы
 
-- [parseTablePaste.ts](src/editor/table/parseTablePaste.ts) читает самостоятельную HTML-таблицу из буфера, извлекает текст и ограничивает результат верхней левой частью 50 × 50.
+- [parseTablePaste.ts](src/editor/table/parseTablePaste.ts) читает самостоятельную HTML-таблицу из буфера, извлекает текст и проверяет сетку после ограничения до 50 × 50. Если ячеек в сохраняемой части нет, применяется обычный маршрут вставки.
 - [layout.ts](src/editor/table/layout.ts) рассчитывает занимаемые позиции с учётом объединений. Импорт использует их при обрезке, модель — при проверке готового `tableContent`.
-- [TableNode.ts](src/editor/table/TableNode.ts) показывает атомарный блок с обычной HTML-таблицей. [pasteTable.ts](src/editor/table/pasteTable.ts) вставляет блок и сообщает об обрезке после успешной правки.
+- [TableNode.ts](src/editor/table/TableNode.ts) задаёт схему строк и ячеек. [block.ts](src/editor/table/block.ts) преобразует эти узлы в один внешний блок с `tableContent` и обратно.
+- [cellEditing.ts](src/editor/table/cellEditing.ts) обрабатывает переносы и вставку текста в ячейку и защищает геометрию при правках. [pasteTable.ts](src/editor/table/pasteTable.ts) выбирает обработку в ячейке или вставку таблицы целиком. [extensions.ts](src/editor/extensions.ts) подключает общую историю для `Ctrl+Z`.
 
 ## Где искать проверки
 
@@ -50,7 +51,7 @@
 | --- | --- |
 | Преобразование документа, типы блоков, порядок, ID и пустые документы | [Тест модели](src/editor/model/tests/noteDocumentConverter.test.ts) и [тест идентичности](src/editor/identity/tests/paragraphIdentity.test.ts) |
 | Enter/Backspace, вставка HTML и команда изменения ссылки картинки | [Тесты редактора](src/editor/tests/) |
-| Модель таблицы, извлечение текста, геометрия объединений и обрезка | [Тесты таблицы](src/editor/table/tests/) |
+| Модель, геометрия, обрезка, редактирование и сохранение таблиц | [Модель и импорт таблицы](src/editor/table/tests/) и [интеграция таблиц](src/integration/tests/tableIntegration.test.tsx) |
 | Открытие заметки, черновики, вложения, файловый сервис, вставка и загрузка файлов | [Интеграционные тесты](src/integration/tests/) |
 | Сравнение снимков, черновик, таймер и REST-операции | [Тесты трансфера](src/transfer/tests/) |
 | Переключение заметок, JSON и предпросмотр запроса | [Тест демо](src/demo/tests/App.test.tsx) |

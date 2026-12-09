@@ -50,6 +50,27 @@ describe('parseTablePaste', () => {
     })
   })
 
+  it('rejects a table whose only cell is below the retained row limit', () => {
+    const html = `<table>${'<tr></tr>'.repeat(50)}<tr><td>Lost</td></tr></table>`
+    expect(parseTablePaste(html, document)).toBeUndefined()
+  })
+
+  it('retains fifty real empty cells when content appears only in row fifty-one', () => {
+    const html = `<table>${'<tr><td></td></tr>'.repeat(50)}<tr><td>Lost</td></tr></table>`
+    const result = parseTablePaste(html, document)
+    expect(result?.original).toEqual({ rows: 51, columns: 1 })
+    expect(result?.inserted).toEqual({ rows: 50, columns: 1 })
+    expect(result?.content.rows).toHaveLength(50)
+    expect(result?.content.rows.every(row => row.cells.length === 1 && row.cells[0].content.length === 0)).toBe(true)
+  })
+
+  it('reports the retained width when the widest row lies below the row limit', () => {
+    const html = `<table>${'<tr><td></td></tr>'.repeat(50)}<tr><td>A</td><td>B</td><td>C</td></tr></table>`
+    const result = parseTablePaste(html, document)
+    expect(result?.original).toEqual({ rows: 51, columns: 3 })
+    expect(result?.inserted).toEqual({ rows: 50, columns: 1 })
+  })
+
   it('does not claim mixed HTML or multiple tables', () => {
     expect(parseTablePaste('<p>До</p><table><tr><td>A</td></tr></table><p>После</p>', document)).toBeUndefined()
     expect(parseTablePaste('<table><tr><td>A</td></tr></table><table><tr><td>B</td></tr></table>', document)).toBeUndefined()

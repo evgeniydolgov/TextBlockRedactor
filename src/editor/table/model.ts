@@ -7,7 +7,7 @@ const tableProps = { textColor: 'default' } as const
 const cellDefaults = { textColor: 'default', backgroundColor: 'default', textAlignment: 'left' } as const
 const cellProps = { ...cellDefaults, colspan: 1, rowspan: 1 }
 
-type TableCell = {
+export type TableCell = {
   type: 'tableCell'
   props: typeof cellProps
   content: ParagraphBlock['content']

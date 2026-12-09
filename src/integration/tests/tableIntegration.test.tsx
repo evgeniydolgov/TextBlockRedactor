@@ -2,6 +2,7 @@
 
 import { act } from 'react'
 import type { Editor } from '@tiptap/core'
+import { NodeSelection } from '@tiptap/pm/state'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { version } from 'uuid'
@@ -45,7 +46,19 @@ function editor() {
   return mounted.editor
 }
 
-async function paste(html: string, selection?: number | { from: number; to: number }, files: File[] = []) {
+function cellTextPosition(rowIndex: number, cellIndex: number) {
+  const instance = editor()
+  const tableStart = instance.state.doc.child(0).nodeSize
+  const tableNode = instance.state.doc.child(1)
+  let position = tableStart + 1
+  for (let index = 0; index < rowIndex; index++) position += tableNode.child(index).nodeSize
+  const row = tableNode.child(rowIndex)
+  position += 1
+  for (let index = 0; index < cellIndex; index++) position += row.child(index).nodeSize
+  return position + 2
+}
+
+async function paste(html: string, selection?: number | { from: number; to: number }, files: File[] = [], plain = 'plain fallback') {
   const textbox = host.querySelector<HTMLElement>('[role="textbox"]')!
   textbox.focus()
   if (selection !== undefined) {
@@ -53,7 +66,7 @@ async function paste(html: string, selection?: number | { from: number; to: numb
   }
   const event = new Event('paste', { bubbles: true, cancelable: true })
   Object.defineProperty(event, 'clipboardData', { value: {
-    getData: (type: string) => type === 'text/html' ? html : type === 'text/plain' ? 'plain fallback' : '',
+    getData: (type: string) => type === 'text/html' ? html : type === 'text/plain' ? plain : '',
     files, items: [],
   } })
   await act(async () => { textbox.dispatchEvent(event); await Promise.resolve() })
@@ -71,10 +84,190 @@ describe('TextBlockRedactor table integration', () => {
     expect(renderedTable()?.querySelector('td[colspan="3"]')?.textContent).toBe('Заголовок')
     expect(renderedTable()?.querySelector('td[rowspan="2"]')?.textContent).toBe('Слева')
     expect(renderedTable()?.querySelectorAll('tr')[2].cells[0].textContent).toBe('Перенос\nстроки')
-    expect(host.querySelector(`[data-block-id="${tableId}"]`)?.getAttribute('contenteditable')).toBe('false')
+    expect(host.querySelector(`[data-block-id="${tableId}"]`)?.getAttribute('contenteditable')).not.toBe('false')
     expect(onInitialDocument).toHaveBeenCalledExactlyOnceWith([createParagraph(firstId, 'До'), table(), createParagraph(lastId, 'После')])
     expect(onChange).not.toHaveBeenCalled()
     expect(source).toEqual(original)
+  })
+
+  it('edits a merged cell and an empty cell while retaining the external table geometry', async () => {
+    const source = [createParagraph(firstId, 'До'), table(), createParagraph(lastId, 'После')]
+    const onChange = vi.fn<(document: NoteDocument) => void>()
+    await act(async () => root.render(<TextBlockRedactor noteId="edit-table-cells" blocks={source} onChange={onChange} />))
+
+    await act(async () => {
+      editor().commands.setTextSelection(cellTextPosition(1, 0) + 'Слева'.length)
+      editor().commands.insertContent(' и справа')
+    })
+    const mergedEdit = structuredClone(table())
+    mergedEdit.content.rows[1].cells[0].content[0].text = 'Слева и справа'
+    expect(onChange.mock.lastCall?.[0]).toEqual([source[0], mergedEdit, source[2]])
+
+    await act(async () => {
+      editor().commands.setTextSelection(cellTextPosition(1, 2))
+      editor().commands.insertContent('Новое')
+    })
+    const changed = onChange.mock.lastCall?.[0]
+    expect(changed?.[1].type === 'table' && changed[1].content.rows[1].cells[2].content).toEqual([
+      { type: 'text', text: 'Новое', styles: {} },
+    ])
+    expect(changed?.map(block => block.id)).toEqual([firstId, tableId, lastId])
+    expect(changed?.[1].type === 'table' && changed[1].content.rows[1].cells[0].props).toMatchObject({ colspan: 1, rowspan: 2 })
+  })
+
+  it('stores a cell edit, PUTs the full table with its UUID, and reopens the delivered snapshot', async () => {
+    const source = [createParagraph(firstId, 'До'), table(), createParagraph(lastId, 'После')]
+    const drafts = createLocalDraftStore(memoryStorage())
+    const updateBlock = vi.fn(async () => {})
+    const updateBlocksOperations = vi.fn(async () => {})
+    const deliver = createRestDelivery({ updateBlock, updateBlocksOperations })
+    vi.useFakeTimers()
+    await act(async () => root.render(<TextBlockRedactor noteId="edit-delivery" blocks={source} drafts={drafts} deliver={deliver} />))
+    await act(async () => {
+      editor().commands.setTextSelection(cellTextPosition(1, 0) + 'Слева'.length)
+      editor().commands.insertContent('!')
+    })
+    const changed = structuredClone(table())
+    changed.content.rows[1].cells[0].content[0].text = 'Слева!'
+    const snapshot = [source[0], changed, source[2]]
+    expect(drafts.read('edit-delivery')[0].document).toEqual(snapshot)
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000) })
+    expect(updateBlock).toHaveBeenCalledExactlyOnceWith(tableId, { ...changed, noteId: 'edit-delivery' })
+    expect(updateBlocksOperations).not.toHaveBeenCalled()
+
+    await act(async () => root.render(<TextBlockRedactor noteId="reopened-table" blocks={snapshot} />))
+    expect(renderedTable()?.querySelector('td[rowspan="2"]')?.textContent).toBe('Слева!')
+    expect(renderedTable()?.querySelectorAll('tr')[2].cells[0].textContent).toBe('Перенос\nстроки')
+  })
+
+  it('pastes ordinary text and inserts a line break inside one cell without changing the grid', async () => {
+    const source = [createParagraph(firstId, 'До'), table(), createParagraph(lastId, 'После')]
+    const onChange = vi.fn<(document: NoteDocument) => void>()
+    await act(async () => root.render(<TextBlockRedactor noteId="cell-lines" blocks={source} onChange={onChange} />))
+    const from = cellTextPosition(2, 0)
+    await paste('', { from, to: from + 'Перенос\nстроки'.length })
+    const afterPaste = onChange.mock.lastCall?.[0]
+    expect(afterPaste?.[1].type === 'table' && afterPaste[1].content.rows[2].cells[0].content).toEqual([
+      { type: 'text', text: 'plain fallback', styles: {} },
+    ])
+
+    await act(async () => {
+      editor().view.dom.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
+      editor().commands.insertContent('next')
+    })
+    const changed = onChange.mock.lastCall?.[0]
+    expect(changed?.[1].type === 'table' && changed[1].content.rows[2].cells[0].content).toEqual([
+      { type: 'text', text: 'plain fallback\nnext', styles: {} },
+    ])
+    expect(changed?.[1].type === 'table' && changed[1].content.rows.map(row => row.cells.length)).toEqual([1, 3, 2])
+    expect(changed?.[0]).toEqual(source[0])
+    expect(changed?.[2]).toEqual(source[2])
+  })
+
+  it('uses plain text from table HTML inside a cell and ignores a file-only cell paste', async () => {
+    const source = [createParagraph(firstId, 'До'), table(), createParagraph(lastId, 'После')]
+    const upload = vi.fn(async () => ({ id: 'uploaded-file' }))
+    const fileService = { upload: () => ({ result: upload() }), download: () => ({ result: Promise.resolve(new Blob()) }) }
+    const onChange = vi.fn<(document: NoteDocument) => void>()
+    await act(async () => root.render(<TextBlockRedactor noteId="cell-paste-routing" blocks={source} fileService={fileService} onChange={onChange} />))
+    await paste('<table><tr><td>HTML</td></tr></table>', cellTextPosition(1, 2))
+    const afterText = onChange.mock.lastCall?.[0]
+    expect(afterText?.filter(block => block.type === 'table')).toHaveLength(1)
+    expect(afterText?.[1].type === 'table' && afterText[1].content.rows[1].cells[2].content).toEqual([
+      { type: 'text', text: 'plain fallback', styles: {} },
+    ])
+
+    const count = onChange.mock.calls.length
+    await paste('', cellTextPosition(1, 2), [new File(['file'], 'document.txt', { type: 'text/plain' })], '')
+    expect(onChange).toHaveBeenCalledTimes(count)
+    expect(upload).not.toHaveBeenCalled()
+    expect(host.querySelectorAll(`[data-block-id="${tableId}"]`)).toHaveLength(1)
+  })
+
+  it('drops an external file beside the table when the pointer hits a cell', async () => {
+    const source = [createParagraph(firstId, 'До'), table(), createParagraph(lastId, 'После')]
+    const upload = vi.fn(async () => ({ id: 'uploaded-file' }))
+    const fileService = { upload: () => ({ result: upload() }), download: () => ({ result: Promise.resolve(new Blob()) }) }
+    const deliver = vi.fn(async () => undefined)
+    const onChange = vi.fn<(document: NoteDocument) => void>()
+    await act(async () => root.render(<TextBlockRedactor noteId="cell-file-drop" blocks={source} fileService={fileService} deliver={deliver} onChange={onChange} />))
+    const instance = editor()
+    const position = cellTextPosition(1, 0)
+    const posAtCoords = vi.spyOn(instance.view, 'posAtCoords').mockReturnValue({ pos: position, inside: position, affinity: 0 })
+    const drop = new Event('drop', { bubbles: true, cancelable: true })
+    Object.defineProperties(drop, {
+      dataTransfer: { value: {
+        types: ['Files'], files: [new File(['file'], 'document.txt', { type: 'text/plain' })],
+        dropEffect: 'none', getData: () => '',
+      } },
+      clientX: { value: 10 },
+      clientY: { value: 10 },
+    })
+    await act(async () => {
+      instance.view.dom.dispatchEvent(drop)
+      await vi.waitFor(() => expect(onChange.mock.lastCall?.[0].some(block => block.type === 'file')).toBe(true))
+    })
+    posAtCoords.mockRestore()
+    expect(onChange.mock.lastCall?.[0].map(block => block.type)).toEqual(['paragraph', 'table', 'file', 'paragraph'])
+    expect(onChange.mock.lastCall?.[0][1]).toEqual(table())
+  })
+
+  it('keeps an emptied cell and its neighbors after Backspace at the cell boundary', async () => {
+    const source = [createParagraph(firstId, 'До'), table(), createParagraph(lastId, 'После')]
+    const onChange = vi.fn<(document: NoteDocument) => void>()
+    await act(async () => root.render(<TextBlockRedactor noteId="cell-backspace" blocks={source} onChange={onChange} />))
+    const from = cellTextPosition(1, 1)
+    await act(async () => {
+      editor().commands.setTextSelection({ from, to: from + '12/08/2026'.length })
+      editor().commands.deleteSelection()
+      editor().view.dom.dispatchEvent(new KeyboardEvent('keydown', { key: 'Backspace', bubbles: true, cancelable: true }))
+    })
+    const changed = onChange.mock.lastCall?.[0]
+    expect(changed?.[1].type === 'table' && changed[1].content.rows[1].cells[1].content).toEqual([])
+    expect(changed?.[1].type === 'table' && changed[1].content.rows[1].cells.map(cell => cell.props)).toEqual(table().content.rows[1].cells.map(cell => cell.props))
+    expect(changed?.[0]).toEqual(source[0])
+    expect(changed?.[2]).toEqual(source[2])
+  })
+
+  it('rejects a raw text replacement across cells without changing the table or publishing a snapshot', async () => {
+    const source = [createParagraph(firstId, 'До'), table(), createParagraph(lastId, 'После')]
+    const onChange = vi.fn<(document: NoteDocument) => void>()
+    await act(async () => root.render(<TextBlockRedactor noteId="cross-cell-edit" blocks={source} onChange={onChange} />))
+    const instance = editor()
+    const before = instance.state.doc.toJSON()
+    const from = cellTextPosition(1, 0) + 1
+    const to = cellTextPosition(1, 1) + 2
+    await act(async () => {
+      instance.view.dispatch(instance.state.tr.insertText('replacement', from, to))
+    })
+    expect(instance.state.doc.toJSON()).toEqual(before)
+    expect(onChange).not.toHaveBeenCalled()
+    expect(renderedTable()?.querySelectorAll('tr')).toHaveLength(3)
+    expect(renderedTable()?.querySelectorAll('tr')[1].cells).toHaveLength(3)
+    expect(renderedTable()?.querySelector('td[rowspan="2"]')?.textContent).toBe('Слева')
+    expect(renderedTable()?.querySelectorAll('tr')[1].cells[1].textContent).toBe('12/08/2026')
+  })
+
+  it('undoes a cell edit before delivery and restores the original table without a PUT', async () => {
+    const source = [createParagraph(firstId, 'До'), table(), createParagraph(lastId, 'После')]
+    const drafts = createLocalDraftStore(memoryStorage())
+    const updateBlock = vi.fn(async () => {})
+    const updateBlocksOperations = vi.fn(async () => {})
+    const onChange = vi.fn<(document: NoteDocument) => void>()
+    const deliver = createRestDelivery({ updateBlock, updateBlocksOperations })
+    vi.useFakeTimers()
+    await act(async () => root.render(<TextBlockRedactor noteId="undo-table" blocks={source} drafts={drafts} deliver={deliver} onChange={onChange} />))
+    await act(async () => {
+      editor().commands.setTextSelection(cellTextPosition(1, 0) + 'Слева'.length)
+      editor().commands.insertContent('!')
+    })
+    await act(async () => {
+      editor().view.dom.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true, cancelable: true }))
+    })
+    expect(onChange).toHaveBeenLastCalledWith(source)
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000) })
+    expect(updateBlock).not.toHaveBeenCalled()
+    expect(updateBlocksOperations).not.toHaveBeenCalled()
   })
 
   it('restores a table draft and delivers the full table as a CREATE', async () => {
@@ -125,7 +318,14 @@ describe('TextBlockRedactor table integration', () => {
     })
 
     await act(async () => {
-      instance.commands.setNodeSelection(instance.state.doc.child(0).nodeSize)
+      const position = instance.state.doc.child(0).nodeSize
+      const click = new MouseEvent('click', { bubbles: true })
+      Object.defineProperty(click, 'target', { value: host.querySelector(`[data-block-id="${tableId}"]`) })
+      expect(instance.view.someProp('handleClickOn', handler => handler(
+        instance.view, position, instance.state.doc.child(1), position, click, true,
+      ))).toBe(true)
+      expect(instance.state.selection).toBeInstanceOf(NodeSelection)
+      expect((instance.state.selection as NodeSelection).node.type.name).toBe('table')
       instance.view.dom.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true, cancelable: true }))
     })
     expect(onChange).toHaveBeenLastCalledWith([changed[0], changed[2]])
@@ -169,6 +369,19 @@ describe('TextBlockRedactor table integration', () => {
     ])
   })
 
+  it('passes a clipped cell-less table to ordinary paste and still publishes the next edit', async () => {
+    const onChange = vi.fn<(document: NoteDocument) => void>()
+    await act(async () => root.render(<TextBlockRedactor noteId="cell-less-table" blocks={[]} onChange={onChange} />))
+    await paste(`<table>${'<tr></tr>'.repeat(50)}<tr><td>Lost</td></tr></table>`)
+    expect(onChange.mock.lastCall?.[0].some(block => block.type === 'table')).not.toBe(true)
+    expect(host.querySelector('[role="textbox"]')?.textContent).toContain('plain fallback')
+
+    await act(async () => { editor().commands.insertContent(' edited') })
+    const changed = onChange.mock.lastCall?.[0]
+    expect(changed?.some(block => block.type === 'table')).toBe(false)
+    expect(changed?.at(-1)).toMatchObject({ type: 'paragraph', content: [{ text: 'plain fallback edited' }] })
+  })
+
   it('replaces selected text with a table and reports independent clipping', async () => {
     const onChange = vi.fn<(document: NoteDocument) => void>()
     const text = 'До лишнее После'
@@ -181,6 +394,17 @@ describe('TextBlockRedactor table integration', () => {
     expect(changed?.[2]).toMatchObject({ content: [{ text: 'После' }] })
     expect(changed?.[1].type === 'table' && changed[1].content.rows).toHaveLength(50)
     expect(host.querySelector('[role="status"]')?.textContent).toContain('Вставлено 50 × 4 из 70 × 4')
+  })
+
+  it('inserts fifty real empty rows and reports the source width below the retained limit', async () => {
+    const onChange = vi.fn<(document: NoteDocument) => void>()
+    await act(async () => root.render(<TextBlockRedactor noteId="empty-table-rows" blocks={[]} onChange={onChange} />))
+    const html = `<table>${'<tr><td></td></tr>'.repeat(50)}<tr><td>A</td><td>B</td><td>C</td></tr></table>`
+    await paste(html)
+    const pasted = onChange.mock.lastCall?.[0].find(block => block.type === 'table')
+    expect(pasted?.type === 'table' && pasted.content.rows).toHaveLength(50)
+    expect(pasted?.type === 'table' && pasted.content.rows.every(row => row.cells.length === 1 && row.cells[0].content.length === 0)).toBe(true)
+    expect(host.querySelector('[role="status"]')?.textContent).toContain('Вставлено 50 × 1 из 51 × 3')
   })
 
   it('prefers a standalone table over its image preview and keeps ordinary file paste available', async () => {

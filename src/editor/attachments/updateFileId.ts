@@ -10,7 +10,9 @@ export function updateFileId(type: AttachmentType, blockId: string, fileId: stri
       if (node.type.name === type && node.attrs.id === blockId) {
         const props = node.attrs.props
         if (expectedUrl !== undefined && props.url !== expectedUrl) return false
-        if (dispatch && props.url !== fileId) tr.setNodeAttribute(position, 'props', { ...props, url: fileId })
+        if (dispatch && props.url !== fileId) {
+          tr.setNodeAttribute(position, 'props', { ...props, url: fileId }).setMeta('addToHistory', false)
+        }
         return true
       }
       position += node.nodeSize

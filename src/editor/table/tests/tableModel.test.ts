@@ -12,8 +12,30 @@ describe('table block model', () => {
     const blocks = [createParagraph(firstId, 'До'), table(), createParagraph(lastId, 'После')]
     const tiptap = noteDocumentToTiptap(blocks)
     expect(tiptap.content?.map(node => node.type)).toEqual(['paragraph', 'table', 'paragraph'])
+    const tableNode = tiptap.content?.[1]
+    expect(tableNode?.content?.map(node => node.type)).toEqual(['tableRow', 'tableRow', 'tableRow'])
+    expect(tableNode?.content?.[1].content?.map(node => node.type)).toEqual(['tableCell', 'tableCell', 'tableCell'])
+    expect(tableNode?.content?.[2].content?.[0].content).toEqual([
+      { type: 'tableCellText', content: [{ type: 'text', text: 'Перенос\nстроки' }] },
+    ])
+    expect(tableNode?.content?.[1].content?.[2].content).toEqual([{ type: 'tableCellText', content: [] }])
     expect(tiptapToNoteDocument(tiptap)).toEqual(blocks)
     expect(normalizeNoteDocument(structuredClone(blocks))).toEqual(blocks)
+  })
+
+  it('roundtrips leading and trailing line breaks, ragged rows, and a row covered from above', () => {
+    const special = table()
+    special.content.rows = [
+      { cells: [cell('\nНачало\n', 2, 2), cell('Right', 1, 2)] },
+      { cells: [] },
+      { cells: [cell('One'), cell('Two')] },
+    ]
+    const normalized = normalizeNoteDocument([special])
+    const node = noteDocumentToTiptap(normalized)
+    expect(node.content?.[0].content?.[0].content?.[0].content).toEqual([
+      { type: 'tableCellText', content: [{ type: 'text', text: '\nНачало\n' }] },
+    ])
+    expect(tiptapToNoteDocument(node)).toEqual(normalized)
   })
 
   it('compares table text and geometry while ignoring object identity', () => {

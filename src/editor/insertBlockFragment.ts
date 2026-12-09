@@ -19,6 +19,7 @@ export function insertBlockFragment(
   const { paragraph } = state.schema.nodes
   const $from = target.event === 'paste' ? target.selection.$from : state.doc.resolve(target.position)
   const $to = target.event === 'paste' ? target.selection.$to : $from
+  if ([$from, $to].some(position => position.depth > 0 && position.parent.type !== paragraph)) return false
   const left = $from.parent.type === paragraph ? $from.parent : undefined
   const right = $to.parent.type === paragraph ? $to.parent : undefined
   const start = left ? $from.before() : $from.pos

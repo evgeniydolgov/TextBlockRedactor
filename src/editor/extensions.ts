@@ -1,9 +1,23 @@
+import { Extension } from '@tiptap/core'
 import Document from '@tiptap/extension-document'
 import Text from '@tiptap/extension-text'
+import { history, undo } from '@tiptap/pm/history'
 import { FileNode } from './file/FileNode'
 import { BlockIdentityExtension } from './identity/BlockIdentityExtension'
 import { ImageNode } from './image/ImageNode'
 import { PlainParagraph } from './paragraph/PlainParagraph'
-import { TableNode } from './table/TableNode'
+import { tableExtensions } from './table'
 
-export const editorExtensions = [Document, PlainParagraph, ImageNode, FileNode, TableNode, Text, BlockIdentityExtension]
+const editorHistory = Extension.create({
+  name: 'editorHistory',
+  addProseMirrorPlugins: () => [history()],
+  addKeyboardShortcuts() {
+    return {
+      'Mod-z': () => undo(this.editor.state, this.editor.view.dispatch),
+    }
+  },
+})
+
+export const editorExtensions = [
+  Document, PlainParagraph, ImageNode, FileNode, ...tableExtensions, Text, BlockIdentityExtension, editorHistory,
+]

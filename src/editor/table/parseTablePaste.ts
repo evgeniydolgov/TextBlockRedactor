@@ -93,9 +93,8 @@ export function parseTablePaste(html: string, document: Document) {
   )
   if (!original) return undefined
 
-  return {
-    content,
-    original,
-    inserted: { rows: content.rows.length, columns: Math.min(original.columns, maxTableColumns) },
-  }
+  const inserted = layoutTable(content.rows.map(row => row.cells.map(cell => cell.props)))
+  if (!inserted) return undefined
+
+  return { content, original, inserted }
 }
