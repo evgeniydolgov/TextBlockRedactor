@@ -5,11 +5,12 @@ import type { Editor } from '@tiptap/core'
 import { createRoot } from 'react-dom/client'
 import type { Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { FileBlock, ImageBlock, NoteDocument, ParagraphBlock } from '../../editor'
+import type { FileBlock, HeadingBlock, ImageBlock, NoteDocument, ParagraphBlock } from '../../editor'
 import { createLocalDraftStore, createRestDelivery, DeliveryRejected, type DraftStore } from '../../transfer'
 import { memoryStorage } from '../../demo/memoryStorage'
 import { TextBlockRedactor } from '../TextBlockRedactor'
 import styles from '../noteScroll.module.css'
+import { table } from '../../editor/table/tests/tableFixture'
 
 const firstId = '019a0000-0000-7000-8000-000000000001'
 const secondId = '019a0000-0000-7000-8000-000000000002'
@@ -30,6 +31,28 @@ function paragraph(id: string, text: string): ParagraphBlock {
     content: text ? [{ type: 'text', text, styles: {} }] : [],
     children: [],
   }
+}
+
+function heading(id: string, text: string, level: 1 | 2 | 3 | 4 | 5 | 6): HeadingBlock {
+  return {
+    id, type: 'heading',
+    props: { level, textColor: 'default', backgroundColor: 'default', textAlignment: 'left' },
+    content: text ? [{ type: 'text', text, styles: {} }] : [], children: [],
+  }
+}
+
+function blockTypeSelect() {
+  const select = host.querySelector<HTMLSelectElement>('select[aria-label="Тип блока"]')
+  expect(select).not.toBeNull()
+  return select!
+}
+
+async function chooseBlockType(value: string) {
+  const select = blockTypeSelect()
+  await act(async () => {
+    select.value = value
+    select.dispatchEvent(new Event('change', { bubbles: true }))
+  })
 }
 
 let host: HTMLDivElement
@@ -83,6 +106,20 @@ async function selectParagraph(index: number) {
   return textbox
 }
 
+async function selectTextRange(start: Element, startOffset: number, end: Element, endOffset: number) {
+  const textbox = host.querySelector<HTMLElement>('[role="textbox"]')!
+  textbox.focus()
+  const range = document.createRange()
+  range.setStart(start.firstChild!, startOffset)
+  range.setEnd(end.firstChild!, endOffset)
+  const selection = window.getSelection()!
+  selection.removeAllRanges()
+  selection.addRange(range)
+  document.dispatchEvent(new Event('selectionchange'))
+  await act(async () => { textbox.dispatchEvent(new Event('mouseup', { bubbles: true })) })
+  return textbox
+}
+
 async function pasteIntoParagraph(index: number, text: string) {
   const textbox = await selectParagraph(index)
   const paste = new Event('paste', { bubbles: true, cancelable: true })
@@ -95,6 +132,156 @@ async function flushDebounce() {
 }
 
 describe('TextBlockRedactor', () => {
+  it('shows an accessible native type selector with paragraph and six heading levels', async () => {
+    await act(async () => root.render(<TextBlockRedactor noteId="selector" blocks={[paragraph(firstId, 'Текст')]} />))
+    const select = blockTypeSelect()
+    expect(select.options.length).toBe(7)
+    expect([...select.options].map(option => [option.value, option.textContent])).toEqual([
+      ['paragraph', 'Абзац'],
+      ...Array.from({ length: 6 }, (_, index) => [String(index + 1), `Заголовок ${index + 1}`]),
+    ])
+    expect(select.value).toBe('paragraph')
+    expect(select.closest('header')?.nextElementSibling?.contains(host.querySelector('[role="textbox"]'))).toBe(true)
+  })
+
+  it('switches one block between paragraph and heading levels without changing its ID or text', async () => {
+    const onChange = vi.fn()
+    prepareSelection()
+    await act(async () => root.render(<TextBlockRedactor noteId="switch-one" blocks={[paragraph(firstId, 'Текст')]} onChange={onChange} />))
+    await selectParagraph(0)
+    for (const [value, expected] of [
+      ['2', heading(firstId, 'Текст', 2)],
+      ['4', heading(firstId, 'Текст', 4)],
+      ['paragraph', paragraph(firstId, 'Текст')],
+    ] as const) {
+      await chooseBlockType(value)
+      expect(onChange.mock.lastCall?.[0]).toEqual([expected])
+      expect(host.querySelector(`[data-block-id="${firstId}"]`)?.tagName).toBe(value === 'paragraph' ? 'P' : `H${value}`)
+    }
+    expect(onChange).toHaveBeenCalledTimes(3)
+    await chooseBlockType('paragraph')
+    expect(onChange).toHaveBeenCalledTimes(3)
+  })
+
+  it('converts only intersected top-level text blocks through image and table in one undoable change', async () => {
+    const source = [paragraph(firstId, 'Первый'), image(secondId, 'file-123'), table(),
+      heading(thirdId, 'Заголовок', 6), paragraph('019a0000-0000-7000-8000-000000000004', 'Последний')]
+    const onChange = vi.fn()
+    prepareSelection()
+    await act(async () => root.render(<TextBlockRedactor noteId="group-heading" blocks={source} onChange={onChange} />))
+    const first = host.querySelector(`p[data-block-id="${firstId}"]`)!
+    const last = host.querySelector(`h6[data-block-id="${thirdId}"]`)!
+    const textbox = await selectTextRange(first, 1, last, 3)
+    expect(blockTypeSelect().value).toBe('mixed')
+    expect(blockTypeSelect().selectedOptions[0].textContent).toBe('Разные типы')
+
+    await chooseBlockType('1')
+    const changed = [heading(firstId, 'Первый', 1), source[1], source[2], heading(thirdId, 'Заголовок', 1), source[4]]
+    expect(onChange).toHaveBeenCalledExactlyOnceWith(changed)
+    expect(host.querySelector(`h1[data-block-id="${firstId}"]`)).not.toBeNull()
+    expect(host.querySelector(`h1[data-block-id="${thirdId}"]`)).not.toBeNull()
+    expect(host.querySelector(`p[data-block-id="${source[4].id}"]`)).not.toBeNull()
+
+    await act(async () => {
+      textbox.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', code: 'KeyZ', ctrlKey: true, bubbles: true }))
+    })
+    expect(onChange).toHaveBeenCalledTimes(2)
+    expect(onChange.mock.lastCall?.[0]).toEqual(source)
+  })
+
+  it('excludes a text block at the untouched selection boundary and disables the selector in a table cell', async () => {
+    const source = [paragraph(firstId, 'Первый'), heading(secondId, 'Средний', 2),
+      paragraph(thirdId, 'Последний'), table()]
+    const onChange = vi.fn()
+    prepareSelection()
+    await act(async () => root.render(<TextBlockRedactor noteId="heading-boundary" blocks={source} onChange={onChange} />))
+    const first = host.querySelector(`p[data-block-id="${firstId}"]`)!
+    const middle = host.querySelector(`h2[data-block-id="${secondId}"]`)!
+    await selectTextRange(first, 1, middle, 0)
+    expect(blockTypeSelect().value).toBe('paragraph')
+    await chooseBlockType('3')
+    expect(onChange).toHaveBeenCalledExactlyOnceWith([heading(firstId, 'Первый', 3), ...source.slice(1)])
+    const cell = host.querySelector('td p, th p')!
+    await selectTextRange(cell, 1, cell, 1)
+    expect(blockTypeSelect().disabled).toBe(true)
+  })
+
+  it('converts a reverse selection and undoes only the conversion after an earlier text edit', async () => {
+    const source = [paragraph(firstId, 'Первый'), heading(secondId, 'Второй', 2)]
+    const onChange = vi.fn()
+    prepareSelection()
+    await act(async () => root.render(<TextBlockRedactor noteId="reverse-heading" blocks={source} onChange={onChange} />))
+    await pasteIntoParagraph(0, 'Изменённый')
+    const first = host.querySelector(`p[data-block-id="${firstId}"]`)!
+    const second = host.querySelector(`h2[data-block-id="${secondId}"]`)!
+    const textbox = host.querySelector<HTMLElement>('[role="textbox"]')!
+    textbox.focus()
+    const selection = window.getSelection()!
+    selection.removeAllRanges()
+    selection.setBaseAndExtent(second.firstChild!, 3, first.firstChild!, 1)
+    document.dispatchEvent(new Event('selectionchange'))
+    await act(async () => { textbox.dispatchEvent(new Event('mouseup', { bubbles: true })) })
+    expect(blockTypeSelect().value).toBe('mixed')
+    await chooseBlockType('4')
+    expect(onChange.mock.lastCall?.[0]).toEqual([
+      heading(firstId, 'Изменённый', 4), heading(secondId, 'Второй', 4),
+    ])
+    await act(async () => {
+      textbox.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', code: 'KeyZ', ctrlKey: true, bubbles: true }))
+    })
+    expect(onChange.mock.lastCall?.[0]).toEqual([paragraph(firstId, 'Изменённый'), source[1]])
+  })
+
+  it('restores a heading draft over a server paragraph and delivers the new type', async () => {
+    const server = [paragraph(firstId, 'Текст')]
+    const restored = [heading(firstId, 'Текст', 6)]
+    const drafts = createLocalDraftStore(memoryStorage())
+    drafts.open('heading-draft').write(restored)
+    const onInitialDocument = vi.fn()
+    const onChange = vi.fn()
+    const deliver = vi.fn(async () => undefined)
+    vi.useFakeTimers()
+    await act(async () => root.render(<TextBlockRedactor noteId="heading-draft" blocks={server} drafts={drafts} deliver={deliver} onInitialDocument={onInitialDocument} onChange={onChange} />))
+    expect(host.querySelector(`h6[data-block-id="${firstId}"]`)?.textContent).toBe('Текст')
+    expect(blockTypeSelect().value).toBe('6')
+    expect(onInitialDocument).toHaveBeenCalledExactlyOnceWith(restored)
+    expect(onChange).not.toHaveBeenCalled()
+    await flushDebounce()
+    expect(deliver).toHaveBeenCalledExactlyOnceWith('heading-draft', { kind: 'edit', block: restored[0] })
+    expect(drafts.read('heading-draft')).toEqual([])
+    expect(server).toEqual([paragraph(firstId, 'Текст')])
+  })
+
+  it('opens a server heading, saves a changed level, and reopens its confirmed snapshot', async () => {
+    const source = [paragraph(firstId, 'До'), heading(secondId, 'Раздел', 1), paragraph(thirdId, 'После')]
+    const initial = vi.fn()
+    const onChange = vi.fn()
+    const api = { updateBlock: vi.fn(async () => {}), updateBlocksOperations: vi.fn(async () => {}) }
+    const deliver = createRestDelivery(api)
+    prepareSelection()
+    await act(async () => root.render(<TextBlockRedactor noteId="heading-reopen" blocks={source} deliver={deliver} onInitialDocument={initial} onChange={onChange} />))
+    expect(initial).toHaveBeenCalledExactlyOnceWith(source)
+    expect(host.querySelector(`h1[data-block-id="${secondId}"]`)?.textContent).toBe('Раздел')
+    const textbox = host.querySelector<HTMLElement>('[role="textbox"]')!
+    const element = host.querySelector(`h1[data-block-id="${secondId}"]`)!
+    await selectTextRange(element, 2, element, 2)
+    vi.useFakeTimers()
+    await chooseBlockType('5')
+    const saved = [source[0], heading(secondId, 'Раздел', 5), source[2]]
+    expect(onChange).toHaveBeenCalledExactlyOnceWith(saved)
+    expect(blockTypeSelect().value).toBe('5')
+    await flushDebounce()
+    expect(api.updateBlock).toHaveBeenCalledExactlyOnceWith(secondId, { ...saved[1], noteId: 'heading-reopen' })
+    expect(api.updateBlocksOperations).not.toHaveBeenCalled()
+    await act(async () => root.unmount())
+    root = createRoot(host)
+    initial.mockClear()
+    await act(async () => root.render(<TextBlockRedactor noteId="heading-reopen" blocks={saved} onInitialDocument={initial} />))
+    expect(initial).toHaveBeenCalledExactlyOnceWith(saved)
+    expect(host.querySelector(`h5[data-block-id="${secondId}"]`)?.textContent).toBe('Раздел')
+    expect(textbox.isConnected).toBe(false)
+  })
+
   it('opens a file-only document without a paragraph or file requests', async () => {
     const source = [file(firstId, 'file-123', 'Report.pdf', 'Quarterly report')]
     const upload = vi.fn(async () => ({ id: 'unused' }))
@@ -106,6 +293,7 @@ describe('TextBlockRedactor', () => {
     vi.useFakeTimers()
     await act(async () => root.render(<TextBlockRedactor noteId="file-only" blocks={source} fileService={fileService} deliver={deliver} onInitialDocument={onInitialDocument} onChange={onChange} />))
     expect(renderedParagraphs()).toHaveLength(0)
+    expect(blockTypeSelect().disabled).toBe(true)
     expect(host.querySelector('[data-block-id]')?.getAttribute('data-block-id')).toBe(firstId)
     expect(host.textContent).toContain('Report.pdf')
     expect(host.textContent).toContain('Quarterly report')

@@ -7,8 +7,10 @@
 | Область | Точка входа и ответственность |
 | --- | --- |
 | Редактор | [editor/index.ts](src/editor/index.ts) экспортирует `TextEditor` и типы документа. [TextEditor.tsx](src/editor/TextEditor.tsx) монтирует Tiptap, подключает события ввода и публикует снимки после транзакций. [extensions.ts](src/editor/extensions.ts) определяет схему и расширения. |
-| Модель | [noteDocument.ts](src/editor/model/noteDocument.ts) регистрирует `paragraph`, `image`, `file` и `table`, проверяет общую форму, уникальность UUID v7 и пустой `children`. [Конвертер](src/editor/model/noteDocumentConverter.ts) переводит внешний массив в Tiptap JSON и обратно. |
+| Модель | [noteDocument.ts](src/editor/model/noteDocument.ts) регистрирует `paragraph`, `heading`, `image`, `file` и `table`, проверяет общую форму, уникальность UUID v7 и пустой `children`. [Конвертер](src/editor/model/noteDocumentConverter.ts) переводит внешний массив в Tiptap JSON и обратно. |
 | Абзац | [editor/paragraph](src/editor/paragraph/) владеет формой текста, узлом и командами Enter/Backspace. [plainTextPaste.ts](src/editor/plainTextPaste.ts) обрабатывает обычную текстовую вставку. |
+| Заголовок | [editor/heading](src/editor/heading/) владеет проверкой уровня, форматом блока, узлом и переходом в абзац по Enter. |
+| Тип текстового блока | [textBlockType.ts](src/editor/blockType/textBlockType.ts) вычисляет подходящие блоки по выделению и применяет преобразование одной транзакцией. [TextBlockTypeSelector.tsx](src/editor/blockType/TextBlockTypeSelector.tsx) показывает состояние в шапке вне прокручиваемого документа. |
 | Изображение | [editor/image](src/editor/image/) владеет моделью, узлом и представлением картинки и разбирает изображения во вставленном HTML. |
 | Вложение | [editor/file](src/editor/file/) владеет формой блока `file` и его представлением, включая состояния загрузки. |
 | Вставка файлов | [editor/attachments](src/editor/attachments/) определяет цель вставки из буфера или при сбросе и передаёт подготовленные источники в общую операцию вставки. |
@@ -26,7 +28,7 @@
 1. `TextBlockRedactor` монтирует сессию по `noteId`. [Адаптер входа](src/integration/blocksToNoteDocument.ts) нормализует серверные блоки. С подключённой доставкой интеграция выбирает локальный черновик для первого показа, если он доступен. Трансфер получает отдельный серверный снимок для сравнения.
 2. `TextEditor` преобразует `NoteDocument` в Tiptap JSON. Внутренний документ содержит корневой `doc` и ID верхнеуровневых блоков в `attrs.id`. Абзацы содержат текст, `image` и `file` остаются атомарными узлами, а в `table` находятся узлы строк, ячеек и их текста.
 3. После правки `TextEditor` преобразует документ обратно и сразу вызывает `onChange`. Оболочка передаёт снимок трансферу, очереди загрузки и вызывающему приложению.
-4. Трансфер сразу записывает черновик. После 1000 мс паузы [diffBlocks.ts](src/transfer/diffBlocks.ts) находит одиночную правку или минимальный непрерывный диапазон изменений. [restDelivery.ts](src/transfer/restDelivery.ts) готовит `PUT /blocks/{id}` или `POST /blocks/operations`.
+4. Трансфер сразу записывает черновик. После 1000 мс паузы [diffBlocks.ts](src/transfer/diffBlocks.ts) находит одиночную правку с прежним UUID, включая смену типа, или минимальный непрерывный диапазон изменений. [restDelivery.ts](src/transfer/restDelivery.ts) готовит `PUT /blocks/{id}` или `POST /blocks/operations`.
 5. Успешная доставка подтверждает отправленный снимок. [localDraftStore.ts](src/transfer/localDraftStore.ts) очищает запись при совпадении `writeId`, поэтому более свежий черновик сохраняется. При неизвестном результате отправка ждёт сверки с актуальной серверной базой.
 
 При смене `noteId` старая сессия закрывается. При том же `noteId` изменение входного массива сохраняет открытый документ. Пустая заметка без черновика даёт исходный снимок `[]` и редактируемый пустой абзац с UUID v7. Этот ID используется при первой отправке создания блока.

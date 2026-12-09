@@ -3,6 +3,7 @@ import Document from '@tiptap/extension-document'
 import Text from '@tiptap/extension-text'
 import { history, undo } from '@tiptap/pm/history'
 import { FileNode } from './file/FileNode'
+import { HeadingNode } from './heading/HeadingNode'
 import { BlockIdentityExtension } from './identity/BlockIdentityExtension'
 import { ImageNode } from './image/ImageNode'
 import { PlainParagraph } from './paragraph/PlainParagraph'
@@ -19,5 +20,6 @@ const editorHistory = Extension.create({
 })
 
 export const editorExtensions = [
-  Document, PlainParagraph, ImageNode, FileNode, ...tableExtensions, Text, BlockIdentityExtension, editorHistory,
+  Document, PlainParagraph, HeadingNode, ImageNode, FileNode, ...tableExtensions, Text, BlockIdentityExtension,
+  editorHistory,
 ]

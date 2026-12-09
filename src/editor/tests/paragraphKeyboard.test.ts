@@ -4,7 +4,7 @@ import { Editor } from '@tiptap/core'
 import { describe, expect, it } from 'vitest'
 import { validate, version } from 'uuid'
 import { editorExtensions } from '../extensions'
-import { createParagraph, type ImageBlock } from '../model/noteDocument'
+import { createParagraph, normalizeNoteDocument, type ImageBlock } from '../model/noteDocument'
 import { noteDocumentToTiptap, tiptapToNoteDocument } from '../model/noteDocumentConverter'
 
 const firstId = '019a0000-0000-7000-8000-000000000001'
@@ -28,6 +28,30 @@ function blocks(editor: Editor) {
 }
 
 describe('paragraph keyboard shortcuts', () => {
+  it('creates a new paragraph with a fresh UUID after Enter at the end of a heading', () => {
+    const heading = {
+      id: firstId, type: 'heading',
+      props: { level: 3, textColor: 'default', backgroundColor: 'default', textAlignment: 'left' },
+      content: [{ type: 'text', text: 'Название', styles: {} }], children: [],
+    }
+    const source = normalizeNoteDocument([heading, createParagraph(secondId, 'После')])
+    const editor = new Editor({ extensions: editorExtensions, content: noteDocumentToTiptap(source) })
+    try {
+      editor.commands.setTextSelection(editor.state.doc.firstChild!.nodeSize - 1)
+      expect(editor.commands.keyboardShortcut('Enter')).toBe(true)
+      const result = tiptapToNoteDocument(editor.getJSON())
+      expect(result[0]).toEqual(source[0])
+      expect(result[1]).toEqual(createParagraph(result[1].id, ''))
+      expect(result[1].id).not.toBe(firstId)
+      expect(validate(result[1].id) && version(result[1].id) === 7).toBe(true)
+      expect(result[2]).toEqual(source[1])
+      expect(editor.state.selection.$from.parent.type.name).toBe('paragraph')
+      expect(editor.state.selection.$from.pos).toBe(editor.state.doc.firstChild!.nodeSize + 1)
+    } finally {
+      editor.destroy()
+    }
+  })
+
   it('keeps an image untouched when Backspace runs at the following paragraph boundary', () => {
     const source = [image(firstId), createParagraph(secondId, 'after')]
     const editor = new Editor({ extensions: editorExtensions, content: noteDocumentToTiptap(source) })

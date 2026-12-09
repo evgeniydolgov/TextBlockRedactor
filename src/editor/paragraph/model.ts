@@ -22,7 +22,7 @@ export function createParagraph(id: string, text = ''): ParagraphBlock {
   }
 }
 
-export function paragraphText(block: ParagraphBlock): string {
+export function paragraphText(block: Pick<ParagraphBlock, 'content'>): string {
   return block.content.map(part => part.text).join('')
 }
 

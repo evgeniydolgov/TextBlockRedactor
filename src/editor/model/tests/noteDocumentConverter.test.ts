@@ -18,6 +18,52 @@ const file = (id: string, url = 'file-123'): FileBlock => ({
 })
 
 describe('NoteDocument ↔ Tiptap JSON', () => {
+  it('roundtrips H1 through H6 with their levels, text, IDs and positions', () => {
+    const headings = normalizeNoteDocument(Array.from({ length: 6 }, (_, index) => ({
+      id: `019a0000-0000-7000-8000-${String(index + 1).padStart(12, '0')}`,
+      type: 'heading',
+      props: { level: index + 1, textColor: 'default', backgroundColor: 'default', textAlignment: 'left' },
+      content: [{ type: 'text', text: `Заголовок ${index + 1}`, styles: {} }],
+      children: [],
+    })))
+    const blocks = [createParagraph('019a0000-0000-7000-8000-000000000007', 'До'), ...headings,
+      createParagraph('019a0000-0000-7000-8000-000000000008', 'После')]
+
+    const tiptap = noteDocumentToTiptap(blocks)
+    expect(tiptap.content?.map(node => node.type)).toEqual([
+      'paragraph', 'heading', 'heading', 'heading', 'heading', 'heading', 'heading', 'paragraph',
+    ])
+    expect(tiptap.content?.slice(1, 7).map(node => node.attrs)).toEqual(headings.map(block => {
+      if (block.type !== 'heading') throw new Error('Expected a heading')
+      return { id: block.id, level: block.props.level }
+    }))
+    expect(tiptapToNoteDocument(tiptap)).toEqual(blocks)
+  })
+
+  it('normalizes adjacent plain heading fragments and rejects invalid levels', () => {
+    const heading = {
+      id: firstId, type: 'heading',
+      props: { level: 2, textColor: 'default', backgroundColor: 'default', textAlignment: 'left' },
+      content: [
+        { type: 'text', text: 'При', styles: {} },
+        { type: 'text', text: 'вет', styles: {} },
+      ], children: [],
+    }
+    const normalized = normalizeNoteDocument([heading])
+    if (normalized[0].type !== 'heading') throw new Error('Expected a heading')
+    expect(normalized[0].content).toEqual([{ type: 'text', text: 'Привет', styles: {} }])
+    expect(tiptapToNoteDocument(noteDocumentToTiptap(normalized))).toEqual(normalized)
+    for (const level of [0, 7, 1.5, '2', null, undefined]) {
+      expect(() => normalizeNoteDocument([{ ...heading, props: { ...heading.props, level } }])).toThrow()
+    }
+  })
+
+  it('rejects a heading ID duplicated by another block type', () => {
+    expect(() => normalizeNoteDocument([createParagraph(firstId), {
+      id: firstId, type: 'heading', props: { level: 1 }, content: [], children: [],
+    }])).toThrow()
+  })
+
   it('loads and exports prepared paragraphs with their text, IDs and order', () => {
     const blocks = [createParagraph(firstId, 'Привет'), createParagraph(secondId, 'Мир')]
     const document = noteDocumentToTiptap(blocks)

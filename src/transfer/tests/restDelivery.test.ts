@@ -1,9 +1,14 @@
 import { describe, expect, it, vi } from 'vitest'
-import { createParagraph, type FileBlock, type ImageBlock, type NoteDocument } from '../../editor/model/noteDocument'
+import { createParagraph, type FileBlock, type HeadingBlock, type ImageBlock, type NoteDocument } from '../../editor/model/noteDocument'
 import { createRestDelivery, diffBlocks } from '../index'
 
 const id = (n: number) => `019a0000-0000-7000-8000-${String(n).padStart(12, '0')}`
 const block = (n: number, text = `text ${n}`) => createParagraph(id(n), text)
+const heading = (n: number, level: 1 | 2 | 3 | 4 | 5 | 6, text = `text ${n}`): HeadingBlock => ({
+  id: id(n), type: 'heading',
+  props: { level, textColor: 'default', backgroundColor: 'default', textAlignment: 'left' },
+  content: [{ type: 'text', text, styles: {} }], children: [],
+})
 const image = (n: number, url = ''): ImageBlock => ({
   id: id(n), type: 'image', props: { url, width: 640, alt: 'Диаграмма' }, children: [],
 })
@@ -25,6 +30,34 @@ async function deliver(base: NoteDocument, latest: NoteDocument, api = client())
 }
 
 describe('REST delivery (1.2)', () => {
+  it('PUTs a complete block when its type or heading level changes at the same position', async () => {
+    for (const [before, after] of [
+      [block(2), heading(2, 2)],
+      [heading(2, 2), heading(2, 5)],
+      [heading(2, 5), block(2)],
+    ] as const) {
+      const base: NoteDocument = [block(1), before, block(3)]
+      const latest: NoteDocument = [base[0], after, base[2]]
+      const api = await deliver(base, latest)
+      expect(api.updateBlock).toHaveBeenCalledExactlyOnceWith(id(2), { ...after, noteId: 'note-1' })
+      expect(api.updateBlocksOperations).not.toHaveBeenCalled()
+    }
+  })
+
+  it('sends one replacement range for two converted blocks and retains an unchanged block between them', async () => {
+    const unchanged = image(3, 'file-123')
+    const base: NoteDocument = [block(1), block(2), unchanged, heading(4, 6), block(5)]
+    const latest: NoteDocument = [base[0], heading(2, 1), unchanged, heading(4, 1), base[4]]
+    const api = await deliver(base, latest)
+    expect(api.updateBlock).not.toHaveBeenCalled()
+    expect(api.updateBlocksOperations).toHaveBeenCalledExactlyOnceWith({
+      noteId: 'note-1', operations: [
+        { operation: 'DELETE', ids: [id(2), id(3), id(4)] },
+        { operation: 'CREATE', blocks: latest.slice(1, 4), position: { after: id(1), before: id(5) } },
+      ],
+    })
+  })
+
   it('skips equal file props even when nested object keys have a different order', () => {
     const base: NoteDocument = [block(1), file(2), block(3)]
     const latest: NoteDocument = [block(1), {

@@ -1,3 +1,16 @@
+.editor {
+  display: flex;
+  flex-direction: column;
+  block-size: 100%;
+  min-block-size: 0;
+}
+
+.document {
+  flex: 1 1 auto;
+  min-block-size: 0;
+  overflow-y: auto;
+}
+
 .editable[contenteditable] {
   min-height: 240px;
   padding: 24px;

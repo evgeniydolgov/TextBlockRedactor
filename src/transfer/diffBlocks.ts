@@ -20,7 +20,7 @@ export function diffBlocks(base: NoteDocument, latest: NoteDocument): BlockChang
     newEnd--
   }
   if (oldEnd - start === 1 && newEnd - start === 1 &&
-    base[start].id === latest[start].id && base[start].type === latest[start].type) {
+    base[start].id === latest[start].id) {
     return { kind: 'edit', block: latest[start] }
   }
   return {

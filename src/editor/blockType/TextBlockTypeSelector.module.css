@@ -1,0 +1,17 @@
+.header {
+  flex: none;
+  padding: 8px 12px;
+  background: #fff;
+  border-block-end: 1px solid #ccd2d8;
+}
+
+.control {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: #1c2833;
+}
+
+.control select {
+  font: inherit;
+}

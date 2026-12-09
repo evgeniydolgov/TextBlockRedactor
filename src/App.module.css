@@ -4,7 +4,7 @@
   padding: 40px 24px;
 }
 
-.page h1 {
+.page > header > h1 {
   margin: 0 0 8px;
   font-size: 28px;
 }

@@ -36,11 +36,11 @@ describe('diffBlocks (1.1)', () => {
     expect(apply(base, change!)).toEqual(latest)
   })
 
-  it('replaces a range when a block changes type under the same ID', () => {
+  it('uses an edit when a block changes type under the same ID', () => {
     const base: NoteDocument = [block(1), block(2), block(3)]
     const latest: NoteDocument = [base[0], image(2, 'file-123'), base[2]]
     const change = diffBlocks(base, latest)
-    expect(change).toEqual({ kind: 'range', deletedIds: [id(2)], blocks: [latest[1]], after: id(1), before: id(3) })
+    expect(change).toEqual({ kind: 'edit', block: latest[1] })
     expect(apply(base, change!)).toEqual(latest)
   })
 

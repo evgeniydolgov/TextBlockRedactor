@@ -1,10 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createParagraph, type ImageBlock, type NoteDocument } from '../../editor/model/noteDocument'
+import { createParagraph, type HeadingBlock, type ImageBlock, type NoteDocument } from '../../editor/model/noteDocument'
 import { createDocumentTransfer, createLocalDraftStore, DeliveryRejected, type DraftStore } from '../index'
 import { memoryStorage } from '../../demo/memoryStorage'
 
 const id = '019a0000-0000-7000-8000-000000000001'
 const doc = (text: string): NoteDocument => [createParagraph(id, text)]
+const heading = (blockId: string, level: 1 | 2 | 3 | 4 | 5 | 6, text: string): HeadingBlock => ({
+  id: blockId, type: 'heading',
+  props: { level, textColor: 'default', backgroundColor: 'default', textAlignment: 'left' },
+  content: [{ type: 'text', text, styles: {} }], children: [],
+})
 const imageId = '019a0000-0000-7000-8000-000000000002'
 const image = (url = ''): ImageBlock => ({
   id: imageId, type: 'image', props: { url, width: 640, alt: 'Диаграмма' }, children: [],
@@ -24,6 +29,28 @@ beforeEach(() => vi.useFakeTimers())
 afterEach(() => { vi.useRealTimers() })
 
 describe('document transfer debounce and drafts (2.2)', () => {
+  it('coalesces two separate type changes into one replacement after the ordinary pause', async () => {
+    const thirdId = '019a0000-0000-7000-8000-000000000003'
+    const confirmed: NoteDocument = [createParagraph(id, 'A'), image(), createParagraph(thirdId, 'C')]
+    const drafts = createLocalDraftStore(memoryStorage())
+    const deliver = vi.fn(async () => undefined)
+    const session = createDocumentTransfer({ noteId: 'headings', confirmed, drafts, deliver, onIssue: vi.fn() })
+    session.update([heading(id, 1, 'A'), confirmed[1], confirmed[2]])
+    await tick(700)
+    const changed: NoteDocument = [heading(id, 1, 'A'), confirmed[1], heading(thirdId, 6, 'C')]
+    session.update(changed)
+    expect(drafts.read('headings')[0].document).toEqual(changed)
+    await tick(999)
+    expect(deliver).not.toHaveBeenCalled()
+    await tick(1)
+    expect(deliver).toHaveBeenCalledExactlyOnceWith('headings', {
+      kind: 'range', deletedIds: [id, imageId, thirdId], blocks: changed,
+      after: null, before: null,
+    })
+    expect(drafts.read('headings')).toEqual([])
+    session.close()
+  })
+
   it('writes a mixed image edit immediately, restores the same UUID, and clears only its delivered writeId', async () => {
     const storage = memoryStorage()
     const drafts = createLocalDraftStore(storage)
