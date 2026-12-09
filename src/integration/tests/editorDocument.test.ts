@@ -36,7 +36,7 @@ describe('blocks to note document boundary', () => {
     expect(snapshot).toEqual([createParagraph(secondId, 'Привет, мир'), createParagraph(firstId)])
     expect(blocks).toEqual(original)
     expect(snapshot[0]).not.toBe(blocks[0])
-    if (!('content' in snapshot[0]) || !('content' in blocks[0])) throw new Error('Expected a paragraph')
+    if (snapshot[0].type !== 'paragraph' || blocks[0].type !== 'paragraph') throw new Error('Expected a paragraph')
     expect(snapshot[0].content).not.toBe(blocks[0].content)
     snapshot[0].content[0].text = 'локальная правка'
     expect(blocks).toEqual(original)
@@ -79,7 +79,7 @@ describe('blocks to note document boundary', () => {
   it.each([
     ['missing array', undefined, /массив/i],
     ['object instead of array', { blocks: [] }, /массив/i],
-    ['table', [{ ...paragraph(firstId), type: 'table' }], /paragraph/i],
+    ['malformed table', [{ ...paragraph(firstId), type: 'table' }], /таблиц|table|props|content/i],
     ['formatted text', [{ ...paragraph(firstId), content: [{ type: 'text', text: 'bold', styles: { bold: true } }] }], /styles/i],
     ['non-default props', [{ ...paragraph(firstId), props: { ...paragraph(firstId).props, textAlignment: 'center' } }], /props/i],
     ['nested blocks', [{ ...paragraph(firstId), children: [paragraph(secondId)] }], /вложенные/i],

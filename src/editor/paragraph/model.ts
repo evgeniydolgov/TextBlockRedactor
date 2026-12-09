@@ -26,7 +26,7 @@ export function paragraphText(block: ParagraphBlock): string {
   return block.content.map(part => part.text).join('')
 }
 
-function isPlainTextPart(part: unknown): part is { text: string } {
+export function isPlainTextPart(part: unknown): part is ParagraphBlock['content'][number] {
   return isRecord(part) && part.type === 'text' && typeof part.text === 'string' &&
     isRecord(part.styles) && Object.keys(part.styles).length === 0
 }

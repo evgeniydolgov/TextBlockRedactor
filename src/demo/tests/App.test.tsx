@@ -66,7 +66,7 @@ function preview() {
 }
 
 function asParagraph(block: NoteDocument[number]): ParagraphBlock {
-  if (!('content' in block)) throw new Error('Expected a paragraph in the paragraph demo')
+  if (block.type !== 'paragraph') throw new Error('Expected a paragraph in the paragraph demo')
   return block
 }
 

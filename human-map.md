@@ -7,11 +7,12 @@
 | Область | Точка входа и ответственность |
 | --- | --- |
 | Редактор | [editor/index.ts](src/editor/index.ts) экспортирует `TextEditor` и типы документа. [TextEditor.tsx](src/editor/TextEditor.tsx) монтирует Tiptap, подключает события ввода и публикует снимки после транзакций. [extensions.ts](src/editor/extensions.ts) определяет схему и расширения. |
-| Модель | [noteDocument.ts](src/editor/model/noteDocument.ts) регистрирует `paragraph`, `image` и `file`, проверяет общую форму, уникальность UUID v7 и пустой `children`. [Конвертер](src/editor/model/noteDocumentConverter.ts) переводит внешний массив в Tiptap JSON и обратно. |
+| Модель | [noteDocument.ts](src/editor/model/noteDocument.ts) регистрирует `paragraph`, `image`, `file` и `table`, проверяет общую форму, уникальность UUID v7 и пустой `children`. [Конвертер](src/editor/model/noteDocumentConverter.ts) переводит внешний массив в Tiptap JSON и обратно. |
 | Абзац | [editor/paragraph](src/editor/paragraph/) владеет формой текста, узлом и командами Enter/Backspace. [plainTextPaste.ts](src/editor/plainTextPaste.ts) обрабатывает обычную текстовую вставку. |
 | Изображение | [editor/image](src/editor/image/) владеет моделью, узлом и представлением картинки и разбирает изображения во вставленном HTML. |
 | Вложение | [editor/file](src/editor/file/) владеет формой блока `file` и его представлением, включая состояния загрузки. |
-| Вставка файлов | [editor/attachments](src/editor/attachments/) определяет цель вставки из буфера или при сбросе, назначает ID и применяет транзакцию после подготовки источников интеграцией. |
+| Вставка файлов | [editor/attachments](src/editor/attachments/) определяет цель вставки из буфера или при сбросе и передаёт подготовленные источники в общую операцию вставки. |
+| Таблица | [editor/table](src/editor/table/) владеет формой `tableContent`, проверкой сетки, импортом HTML, обрезкой и представлением таблицы. [insertBlockFragment.ts](src/editor/insertBlockFragment.ts) применяет вставку для таблиц и вложений с общими правилами разреза абзацев и назначения UUID. |
 | Идентичность | [blockIdentity.ts](src/editor/identity/blockIdentity.ts) определяет правила UUID v7. [BlockIdentityExtension.ts](src/editor/identity/BlockIdentityExtension.ts) нормализует ID после правок. При разделении ID сохраняется у первого абзаца, при объединении — у предыдущего. |
 | Открытие заметки | [integration/index.ts](src/integration/index.ts) экспортирует `TextBlockRedactor` и типы подключения. [useNoteOpening.ts](src/integration/useNoteOpening.ts) связывает открытие, снимки, сохранение и показ картинок. [checkNoteVersion.ts](src/integration/checkNoteVersion.ts) выбирает серверный снимок или черновик и подключает трансфер. |
 | Файловый сервис | [integration/images](src/integration/images/) хранит временные источники картинок и обычных файлов, управляет общей очередью и получает сохранённые картинки для показа. |
@@ -23,7 +24,7 @@
 ## Как проходят данные
 
 1. `TextBlockRedactor` монтирует сессию по `noteId`. [Адаптер входа](src/integration/blocksToNoteDocument.ts) нормализует серверные блоки. С подключённой доставкой интеграция выбирает локальный черновик для первого показа, если он доступен. Трансфер получает отдельный серверный снимок для сравнения.
-2. `TextEditor` преобразует `NoteDocument` в Tiptap JSON. Внутренний документ содержит корневой `doc`, ID верхнеуровневых блоков в `attrs.id`, текстовые узлы внутри абзацев и атомарные узлы для `image` и `file`.
+2. `TextEditor` преобразует `NoteDocument` в Tiptap JSON. Внутренний документ содержит корневой `doc`, ID верхнеуровневых блоков в `attrs.id`, текстовые узлы внутри абзацев и атомарные узлы для `image`, `file` и `table`.
 3. После правки `TextEditor` преобразует документ обратно и сразу вызывает `onChange`. Оболочка передаёт снимок трансферу, очереди загрузки и вызывающему приложению.
 4. Трансфер сразу записывает черновик. После 1000 мс паузы [diffBlocks.ts](src/transfer/diffBlocks.ts) находит одиночную правку или минимальный непрерывный диапазон изменений. [restDelivery.ts](src/transfer/restDelivery.ts) готовит `PUT /blocks/{id}` или `POST /blocks/operations`.
 5. Успешная доставка подтверждает отправленный снимок. [localDraftStore.ts](src/transfer/localDraftStore.ts) очищает запись при совпадении `writeId`, поэтому более свежий черновик сохраняется. При неизвестном результате отправка ждёт сверки с актуальной серверной базой.
@@ -32,10 +33,16 @@
 
 ### Картинки и обычные файлы
 
-- [useAttachmentInsertion.ts](src/editor/attachments/useAttachmentInsertion.ts) выбирает HTML и файлы из буфера, обрабатывает сброс и отслеживает цель, пока готовятся файлы. [insertAttachments.ts](src/editor/attachments/insertAttachments.ts) рассчитывает разрез абзаца, назначает ID и вставляет блоки одной транзакцией.
+- [useAttachmentInsertion.ts](src/editor/attachments/useAttachmentInsertion.ts) выбирает HTML и файлы из буфера, обрабатывает сброс и отслеживает цель, пока готовятся файлы. [insertAttachments.ts](src/editor/attachments/insertAttachments.ts) связывает создание блоков и подготовленные источники с общей транзакцией вставки.
 - [sourceStore.ts](src/integration/images/sourceStore.ts) хранит URL картинок и строковые записи файлов по заметке и блоку. Источники записываются до публикации партии. Используется переданный `imageSourceStorage` или `localStorage` при его отсутствии.
 - [queue.ts](src/integration/images/queue.ts) запускает загрузку после подтверждения пустого блока, держит до трёх активных попыток для картинок и обычных файлов и поддерживает повтор. Полученный `fileId` записывается в `props.url` командой редактора и проходит обычное сохранение.
 - [display.ts](src/integration/images/display.ts) получает содержимое сохранённых картинок и управляет временными адресами. [ImageView.tsx](src/editor/image/ImageView.tsx) показывает ожидание, результат или ошибку. Статусы показа и загрузки живут вне `NoteDocument`.
+
+### Таблицы
+
+- [parseTablePaste.ts](src/editor/table/parseTablePaste.ts) читает самостоятельную HTML-таблицу из буфера, извлекает текст и ограничивает результат верхней левой частью 50 × 50.
+- [layout.ts](src/editor/table/layout.ts) рассчитывает занимаемые позиции с учётом объединений. Импорт использует их при обрезке, модель — при проверке готового `tableContent`.
+- [TableNode.ts](src/editor/table/TableNode.ts) показывает атомарный блок с обычной HTML-таблицей. [pasteTable.ts](src/editor/table/pasteTable.ts) вставляет блок и сообщает об обрезке после успешной правки.
 
 ## Где искать проверки
 
@@ -43,6 +50,7 @@
 | --- | --- |
 | Преобразование документа, типы блоков, порядок, ID и пустые документы | [Тест модели](src/editor/model/tests/noteDocumentConverter.test.ts) и [тест идентичности](src/editor/identity/tests/paragraphIdentity.test.ts) |
 | Enter/Backspace, вставка HTML и команда изменения ссылки картинки | [Тесты редактора](src/editor/tests/) |
+| Модель таблицы, извлечение текста, геометрия объединений и обрезка | [Тесты таблицы](src/editor/table/tests/) |
 | Открытие заметки, черновики, вложения, файловый сервис, вставка и загрузка файлов | [Интеграционные тесты](src/integration/tests/) |
 | Сравнение снимков, черновик, таймер и REST-операции | [Тесты трансфера](src/transfer/tests/) |
 | Переключение заметок, JSON и предпросмотр запроса | [Тест демо](src/demo/tests/App.test.tsx) |

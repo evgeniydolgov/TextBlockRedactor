@@ -1,0 +1,26 @@
+import type { EditorView } from '@tiptap/pm/view'
+import { localFiles } from '../attachments/localFiles'
+import { insertBlockFragment } from '../insertBlockFragment'
+import { tableBlock } from './index'
+import { createTableBlock } from './model'
+import { parseTablePaste } from './parseTablePaste'
+
+export function pasteTable(view: EditorView, event: ClipboardEvent, reportTruncation: (message: string) => void) {
+  const clipboard = event.clipboardData
+  if (!view.editable || view.composing || !clipboard) return false
+  const html = clipboard.getData('text/html')
+  if (!/<table[\s/>]/i.test(html)) return false
+  const parsed = parseTablePaste(html, view.dom.ownerDocument)
+  if (!parsed || localFiles(clipboard).some(part => part.type === 'file')) return false
+
+  event.preventDefault()
+  const { original, inserted, content } = parsed
+  const accepted = insertBlockFragment(view, [{
+    type: 'block',
+    create: id => view.state.schema.nodeFromJSON(tableBlock.toNode(createTableBlock(id, content))),
+  }], { event: 'paste', selection: view.state.selection }, { continueInParagraph: true })
+  if (accepted && (inserted.rows < original.rows || inserted.columns < original.columns)) {
+    reportTruncation(`Вставлено ${inserted.rows} × ${inserted.columns} из ${original.rows} × ${original.columns}. Остальные ячейки пропущены.`)
+  }
+  return true
+}

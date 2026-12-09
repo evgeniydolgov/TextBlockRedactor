@@ -2,16 +2,19 @@ import { fileBlock } from '../file'
 import { isBlockId } from '../identity/blockIdentity'
 import { imageBlock } from '../image'
 import { paragraphBlock } from '../paragraph'
+import { tableBlock } from '../table'
 import { isRecord, type BlockDefinition } from './blockModel'
 
 export { createParagraph, type ParagraphBlock } from '../paragraph'
 export type { FileBlock } from '../file'
 export type { ImageBlock } from '../image'
+export type { TableBlock } from '../table'
 
 const definitions = {
   paragraph: paragraphBlock,
   image: imageBlock,
   file: fileBlock,
+  table: tableBlock,
 }
 
 export type BlockType = keyof typeof definitions

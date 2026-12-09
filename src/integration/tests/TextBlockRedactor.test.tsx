@@ -355,7 +355,7 @@ describe('TextBlockRedactor', () => {
   it('publishes a separate initial snapshot before edits and protects editor and transfer from observer mutation', async () => {
     const blocks = [paragraph(firstId, 'Исходный')]
     const onInitialDocument = vi.fn((document: NoteDocument) => {
-      if (!('content' in document[0])) throw new Error('Expected a paragraph')
+      if (document[0].type !== 'paragraph') throw new Error('Expected a paragraph')
       document[0].id = secondId
       document[0].content[0].text = 'Изменено наблюдателем'
     })
@@ -447,7 +447,7 @@ describe('TextBlockRedactor', () => {
     let published: NoteDocument | undefined
     const onInitialDocument = vi.fn((document: NoteDocument) => {
       published = structuredClone(document)
-      if (!('content' in document[0])) throw new Error('Expected a paragraph')
+      if (document[0].type !== 'paragraph') throw new Error('Expected a paragraph')
       document[0].content[0].text = 'Изменено наблюдателем'
     })
     const onChange = vi.fn()

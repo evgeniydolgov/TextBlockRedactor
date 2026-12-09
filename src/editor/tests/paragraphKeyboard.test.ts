@@ -22,7 +22,7 @@ function makeEditor(...paragraphs: Array<[string, string]>) {
 
 function blocks(editor: Editor) {
   return tiptapToNoteDocument(editor.getJSON()).map(block => {
-    if (!('content' in block)) throw new Error('Expected a paragraph')
+    if (block.type !== 'paragraph') throw new Error('Expected a paragraph')
     return { id: block.id, text: block.content.map(part => part.text).join('') }
   })
 }

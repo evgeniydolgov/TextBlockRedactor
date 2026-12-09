@@ -7,6 +7,7 @@ import { useAttachmentInsertion } from './attachments/useAttachmentInsertion'
 import { noteDocumentToTiptap, tiptapToNoteDocument } from './model/noteDocumentConverter'
 import { normalizeNoteDocument, type NoteDocument } from './model/noteDocument'
 import { pastePlainText } from './plainTextPaste'
+import { pasteTable } from './table/pasteTable'
 import styles from './TextEditor.module.css'
 
 export type TextEditorProps = {
@@ -18,6 +19,7 @@ export function TextEditor({ initialContent, onChange }: TextEditorProps) {
   const [initialDocument] = useState(() => noteDocumentToTiptap(normalizeNoteDocument(initialContent)))
   const uploads = useContext(UploadContext)
   const insertion = useAttachmentInsertion(uploads)
+  const [tableNotice, setTableNotice] = useState<string>()
 
   const editor = useEditor({
     extensions: editorExtensions,
@@ -29,7 +31,13 @@ export function TextEditor({ initialContent, onChange }: TextEditorProps) {
         'aria-label': 'Текст заметки',
         'aria-multiline': 'true',
       },
-      handleDOMEvents: insertion.events,
+      handleDOMEvents: {
+        ...insertion.events,
+        paste(view, event) {
+          setTableNotice(undefined)
+          return pasteTable(view, event, setTableNotice) || insertion.events.paste(view, event)
+        },
+      },
       handlePaste: pastePlainText,
     },
     onTransaction: ({ transaction, appendedTransactions }) => {
@@ -50,6 +58,7 @@ export function TextEditor({ initialContent, onChange }: TextEditorProps) {
     <>
       <EditorContent editor={editor} />
       {insertion.error && <p role="alert">{insertion.error}</p>}
+      {tableNotice && <p role="status">{tableNotice}</p>}
     </>
   )
 }

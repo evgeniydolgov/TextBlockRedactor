@@ -58,7 +58,7 @@ describe('HTML paste paragraph IDs', () => {
     const blocks = pasteHtml(false)
     const ids = blocks.map(block => block.id)
     const texts = blocks.map(block => {
-      if (!('content' in block)) throw new Error('HTML paste produced an image')
+      if (block.type !== 'paragraph') throw new Error('HTML paste produced a non-paragraph')
       return block.content.map(part => part.text).join('')
     })
 

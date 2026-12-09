@@ -1,0 +1,19 @@
+.block {
+  max-inline-size: 100%;
+  overflow-x: auto;
+  margin-block: 0.5rem;
+}
+
+.block table {
+  border-collapse: collapse;
+}
+
+.block td {
+  min-inline-size: 3rem;
+  max-inline-size: 24rem;
+  padding: 0.35rem 0.55rem;
+  border: 1px solid #ccd2d8;
+  vertical-align: top;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
