@@ -8,7 +8,9 @@ import { TextBlockTypeSelector } from './blockType/TextBlockTypeSelector'
 import { getTextBlockTypeStatus, setTextBlockType } from './blockType/textBlockType'
 import { pasteCodeBlockText } from './codeBlock/CodeBlockNode'
 import { InlineFormattingControls } from './inlineText/InlineFormattingControls'
-import { getInlineFormattingStatus, toggleInlineStyle } from './inlineText/formatting'
+import { getInlineColorsStatus, getInlineFormattingStatus, toggleInlineStyle } from './inlineText/formatting'
+import { InlineColorControls } from './inlineText/InlineColorControls'
+import { useInlineColorSelection } from './inlineText/useInlineColorSelection'
 import { noteDocumentToTiptap, tiptapToNoteDocument } from './model/noteDocumentConverter'
 import { normalizeNoteDocument, type NoteDocument } from './model/noteDocument'
 import { pastePlainText, stripExternalTextMarks } from './plainTextPaste'
@@ -73,6 +75,12 @@ export function TextEditor({ initialContent, allowCodeBlockCreation = true, onCh
       : undefined,
   })
 
+  const colorStatus = useEditorState({
+    editor,
+    selector: ({ editor: currentEditor }) => currentEditor ? getInlineColorsStatus(currentEditor.state) : undefined,
+  })
+  const colorSelection = useInlineColorSelection(editor)
+
   const alignment = useEditorState({
     editor,
     selector: ({ editor: currentEditor }) => currentEditor
@@ -113,6 +121,12 @@ export function TextEditor({ initialContent, allowCodeBlockCreation = true, onCh
               editor.view.focus()
             }
           }}
+        />
+        <InlineColorControls
+          status={colorStatus ?? undefined}
+          onOpen={colorSelection.remember}
+          onDismiss={colorSelection.discard}
+          onSelect={colorSelection.apply}
         />
         <TextAlignmentControls
           status={alignment ?? 'unavailable'}

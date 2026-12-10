@@ -3,17 +3,27 @@ import { isRecord } from '../model/blockModel'
 import { equalJson } from '../model/jsonValue'
 
 export const inlineStyleNames = ['bold', 'italic', 'underline', 'strike', 'code'] as const
+export const inlineColors = ['textColor', 'backgroundColor'] as const
 export type InlineStyle = typeof inlineStyleNames[number]
-export type InlineStyles = Partial<Record<InlineStyle, true>>
+export type InlineColor = typeof inlineColors[number]
+export type InlineStyles = Partial<Record<InlineStyle, true> & Record<InlineColor, string>>
 export type InlineText = { type: 'text'; text: string; styles: InlineStyles }
 export type PlainText = { type: 'text'; text: string; styles: Record<string, never> }
 
 const isInlineStyle = (name: string): name is InlineStyle =>
   inlineStyleNames.some(style => style === name)
 
+const isInlineColor = (name: string): name is InlineColor => inlineColors.some(color => color === name)
+
+function isColorValue(value: unknown): value is string {
+  return typeof value === 'string' && value.trim().length > 0 && value !== 'default'
+}
+
 function isTextPart(part: unknown): part is InlineText {
   return isRecord(part) && part.type === 'text' && typeof part.text === 'string' &&
-    isRecord(part.styles) && Object.entries(part.styles).every(([name, value]) => isInlineStyle(name) && value === true) &&
+    isRecord(part.styles) && Object.entries(part.styles).every(([name, value]) =>
+      isInlineColor(name) ? isColorValue(value) : isInlineStyle(name) && value === true,
+    ) &&
     (part.styles.code !== true || Object.keys(part.styles).length === 1)
 }
 
@@ -41,7 +51,14 @@ function canonicalize(parts: InlineText[]): InlineText[] {
 
 export function normalizeInlineText(content: unknown, invalid: (reason: string) => never): InlineText[] {
   if (!Array.isArray(content)) return invalid('content должен быть массивом')
-  const parts: unknown[] = Array.from(content)
+  const parts: unknown[] = Array.from(content, (part: unknown) => {
+    if (!isRecord(part) || !isRecord(part.styles)) return part
+    const styles = { ...part.styles }
+    for (const name of inlineColors) {
+      if (styles[name] === null || styles[name] === 'default') delete styles[name]
+    }
+    return { ...part, styles }
+  })
   if (!parts.every(isTextPart)) return invalid('неподдерживаемый текстовый фрагмент или сочетание стилей')
   return canonicalize(parts)
 }
@@ -52,7 +69,12 @@ export function sameInlineText(left: InlineText[], right: InlineText[]): boolean
 
 export function inlineTextToNodes(parts: InlineText[]): JSONContent[] {
   return parts.filter(part => part.text).map(part => {
-    const marks = inlineStyleNames.filter(name => part.styles[name]).map(type => ({ type }))
+    const marks: { type: string; attrs?: { value: string } }[] =
+      inlineStyleNames.filter(name => part.styles[name]).map(type => ({ type }))
+    for (const type of inlineColors) {
+      const value = part.styles[type]
+      if (value !== undefined) marks.push({ type, attrs: { value } })
+    }
     return { type: 'text', text: part.text, ...(marks.length > 0 && { marks }) }
   })
 }
@@ -62,6 +84,7 @@ export function inlineTextFromNode(node: JSONContent): InlineText[] {
     const styles: InlineStyles = {}
     for (const mark of part.marks ?? []) {
       if (isInlineStyle(mark.type)) styles[mark.type] = true
+      if (isInlineColor(mark.type) && isColorValue(mark.attrs?.value)) styles[mark.type] = mark.attrs.value
     }
     return { type: 'text', text: part.text ?? '', styles }
   }))

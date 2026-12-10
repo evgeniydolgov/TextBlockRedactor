@@ -52,23 +52,23 @@ describe('NoteDocument ↔ Tiptap JSON', () => {
     const raw = {
       id: firstId, type, ...(props === undefined ? {} : { props }), children: [],
       content: [
-        { type: 'text', text: 'a', styles: {} },
-        { type: 'text', text: 'b', styles: { bold: true, italic: true } },
+        { type: 'text', text: 'a', styles: { textColor: 'default', backgroundColor: null } },
+        { type: 'text', text: 'b', styles: { bold: true, italic: true, textColor: 'red', backgroundColor: 'yellow' } },
         { type: 'text', text: '', styles: {} },
-        { type: 'text', text: 'c', styles: { italic: true, bold: true } },
-        { type: 'text', text: 'd', styles: { underline: true, strike: true } },
+        { type: 'text', text: 'c', styles: { backgroundColor: 'yellow', italic: true, textColor: 'red', bold: true } },
+        { type: 'text', text: 'd', styles: { underline: true, strike: true, textColor: 'custom-token', backgroundColor: '#123456' } },
         { type: 'text', text: 'e', styles: { code: true } },
       ],
     }
     const normalized = normalizeNoteDocument([raw])
     expect(tiptapToNoteDocument(noteDocumentToTiptap(normalized))).toEqual([{
       ...raw,
-      content: [raw.content[0], { ...raw.content[1], text: 'bc' }, ...raw.content.slice(4)],
+      content: [{ ...raw.content[0], styles: {} }, { ...raw.content[1], text: 'bc' }, ...raw.content.slice(4)],
     }])
     expect(raw.content[1].text).toBe('b')
   })
 
-  it.each([{ code: true, bold: true }, { italic: false }, { textColor: 'red' }])(
+  it.each([{ code: true, bold: true }, { italic: false }, { textColor: 12 }, { backgroundColor: '' }, { code: true, textColor: 'red' }])(
     'rejects invalid inline styles %j at the block position',
     styles => {
       expect(() => normalizeNoteDocument([{

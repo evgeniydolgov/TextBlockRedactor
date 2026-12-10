@@ -142,6 +142,148 @@ function formatButton(label: string) {
 }
 
 describe('TextBlockRedactor', () => {
+  it('resets one color across blocks from the keyboard, skips inline code and undoes the batch', async () => {
+    const first: ParagraphBlock = {
+      ...paragraph(firstId, ''),
+      content: [
+        { type: 'text', text: 'Один', styles: { bold: true, textColor: 'red', backgroundColor: 'yellow' } },
+        { type: 'text', text: 'code', styles: { code: true } },
+      ],
+    }
+    const last: HeadingBlock = {
+      ...heading(thirdId, '', 2),
+      content: [{ type: 'text', text: 'Два', styles: { textColor: 'blue', backgroundColor: 'yellow' } }],
+    }
+    const source = [first, divider(secondId), last]
+    const onChange = vi.fn()
+    const updateBlock = vi.fn(async () => undefined)
+    const updateBlocksOperations = vi.fn(async () => undefined)
+    const deliver = createRestDelivery({ updateBlock, updateBlocksOperations })
+    const noteId = 'mixed-inline-colors'
+    prepareSelection()
+    vi.useFakeTimers()
+    await act(async () => root.render(<TextBlockRedactor blocks={source} {...{ noteId, deliver, onChange }} />))
+    const code = host.querySelector('code')!
+    await selectTextRange(code, 1, code, 2)
+    const trigger = formatButton('Цвет текста')
+    expect(trigger.disabled).toBe(true)
+    expect(formatButton('Цвет подложки').disabled).toBe(true)
+    const textbox = host.querySelector<HTMLElement>('[role="textbox"]')!
+    const editor = (textbox as HTMLElement & { editor: Editor }).editor
+    await act(async () => { editor.commands.selectAll() })
+    const { from, to } = editor.state.selection
+    await act(async () => { trigger.focus(); trigger.click() })
+    const menu = host.querySelector<HTMLElement>('[role="menu"]')!
+    expect(menu.textContent).toContain('Разные цвета')
+    expect(document.activeElement?.textContent).toContain('По умолчанию')
+    await act(async () => menu.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })))
+    expect(document.activeElement?.textContent).toContain('Серый')
+    await act(async () => menu.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })))
+    expect(host.querySelector('[role="menu"]')).toBeNull()
+    expect(document.activeElement).toBe(trigger)
+    expect(onChange).not.toHaveBeenCalled()
+
+    await act(async () => trigger.click())
+    await act(async () => (document.activeElement as HTMLButtonElement).click())
+    const expected = [
+      { ...first, content: [{ ...first.content[0], styles: { bold: true, backgroundColor: 'yellow' } }, first.content[1]] },
+      source[1],
+      { ...last, content: [{ ...last.content[0], styles: { backgroundColor: 'yellow' } }] },
+    ]
+    expect(onChange).toHaveBeenCalledExactlyOnceWith(expected)
+    expect(editor.state.selection).toMatchObject({ from, to })
+    expect(document.activeElement).toBe(textbox)
+    await flushDebounce()
+    expect(updateBlock).not.toHaveBeenCalled()
+    expect(updateBlocksOperations).toHaveBeenCalledExactlyOnceWith({
+      noteId,
+      operations: [
+        { operation: 'DELETE', ids: [firstId, secondId, thirdId] },
+        { operation: 'CREATE', blocks: expected, position: { before: null, after: null } },
+      ],
+    })
+    await act(async () => textbox.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true })))
+    expect(onChange.mock.lastCall?.[0]).toEqual(source)
+  })
+
+  it('saves only the selected color and roundtrips both colors through a draft and PUT', async () => {
+    const source: ParagraphBlock = {
+      ...paragraph(firstId, 'Текст'),
+      content: [{ type: 'text', text: 'Текст', styles: { textColor: 'future-ink', backgroundColor: '#112233' } }],
+    }
+    const noteId = 'saved-inline-colors'
+    const drafts = createLocalDraftStore(memoryStorage())
+    const onChange = vi.fn()
+    let server = { ...source, noteId, position: 0 }
+    const updateBlock = vi.fn(async (_id: string, block: typeof source & { noteId: string }) => {
+      server = { ...block, position: 0 }
+    })
+    const deliver = createRestDelivery({ updateBlock, updateBlocksOperations: vi.fn(async () => undefined) })
+    const reopen = async () => {
+      await act(async () => root.unmount())
+      root = createRoot(host)
+      await act(async () => root.render(<TextBlockRedactor blocks={[server]} {...{ noteId, drafts, deliver, onChange }} />))
+    }
+    prepareSelection()
+    vi.useFakeTimers()
+    await act(async () => root.render(<TextBlockRedactor blocks={[server]} {...{ noteId, drafts, deliver, onChange }} />))
+    const legacy = host.querySelector<HTMLElement>('[data-tbr-color="textColor"]')!
+    expect(legacy.style.color).toBe('')
+    expect(legacy.getAttribute('data-tbr-color-value')).toBe('future-ink')
+    const background = host.querySelector<HTMLElement>('[data-tbr-color="backgroundColor"]')!
+    expect(background.style.backgroundColor).toBe('rgb(17, 34, 51)')
+    expect(onChange).not.toHaveBeenCalled()
+    await selectParagraph(0)
+    const trigger = formatButton('Цвет текста')
+    await act(async () => {
+      expect(trigger.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }))).toBe(false)
+      trigger.click()
+    })
+    expect(host.querySelector('[role="menu"]')?.textContent).toContain('Другой цвет')
+    const red = [...host.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]')]
+      .find(button => button.textContent?.includes('Красный'))!
+    await act(async () => red.click())
+    const saved: ParagraphBlock = {
+      ...source, content: [{ ...source.content[0], styles: { textColor: 'red', backgroundColor: '#112233' } }],
+    }
+    expect(drafts.read(noteId)[0].document).toEqual([saved])
+    await reopen()
+    expect(host.querySelector<HTMLElement>('[data-tbr-color="textColor"]')?.style.color).toBe('rgb(224, 62, 62)')
+    host.dataset.colorScheme = 'dark'
+    expect(host.querySelector<HTMLElement>('[data-tbr-color="textColor"]')?.style.color).toBe('rgb(224, 62, 62)')
+    expect(onChange).toHaveBeenCalledExactlyOnceWith([saved])
+    await flushDebounce()
+    expect(updateBlock).toHaveBeenCalledExactlyOnceWith(firstId, { ...saved, noteId })
+    await reopen()
+    await selectParagraph(0)
+    await chooseBlockType('2')
+    expect(onChange.mock.lastCall?.[0][0]).toMatchObject({ id: firstId, type: 'heading', content: saved.content })
+  })
+
+  it('sets the next typed color without changing the existing snapshot', async () => {
+    const source = [paragraph(firstId, 'Текст')]
+    const onChange = vi.fn()
+    await act(async () => root.render(<TextBlockRedactor noteId="cursor-color" blocks={source} onChange={onChange} />))
+    const p = host.querySelector('p')!
+    const textbox = await selectTextRange(p, 1, p, 1)
+    const editor = (textbox as HTMLElement & { editor: Editor }).editor
+    await act(async () => formatButton('Цвет подложки').click())
+    const yellow = [...host.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]')]
+      .find(button => button.textContent?.includes('Жёлтый'))!
+    await act(async () => yellow.click())
+    expect(onChange).not.toHaveBeenCalled()
+    await act(async () => editor.view.dispatch(editor.state.tr.insertText('!')))
+    expect(onChange).toHaveBeenCalledExactlyOnceWith([{
+      ...source[0], content: [
+        { type: 'text', text: 'Т', styles: {} },
+        { type: 'text', text: '!', styles: { backgroundColor: 'yellow' } },
+        { type: 'text', text: 'екст', styles: {} },
+      ],
+    }])
+    const mark = host.querySelector<HTMLElement>('[data-tbr-color="backgroundColor"]')
+    expect(mark?.style.backgroundColor).toBe('rgb(251, 243, 219)')
+  })
+
   it('aligns a mixed selection beginning in a quote and sends one batch', async () => {
     const fourthId = '019a0000-0000-7000-8000-000000000004'
     const lastId = '019a0000-0000-7000-8000-000000000005'
@@ -293,7 +435,10 @@ describe('TextBlockRedactor', () => {
   it('keeps marks between text block types and undoes conversion to plain code', async () => {
     const source = {
       ...paragraph(firstId, 'Текст'),
-      content: [{ type: 'text' as const, text: '\tТекст\n', styles: { bold: true as const, italic: true as const } }],
+      content: [{
+        type: 'text' as const, text: '\tТекст\n',
+        styles: { bold: true as const, italic: true as const, textColor: 'red', backgroundColor: 'yellow' },
+      }],
     }
     const onChange = vi.fn()
     prepareSelection()
@@ -316,6 +461,7 @@ describe('TextBlockRedactor', () => {
     await act(async () => formatButton('Встроенный код').click())
     expect(textbox.querySelector('code')?.textContent).toBe('\tТекст\n')
     expect(textbox.querySelector('strong, em')).toBeNull()
+    expect(textbox.querySelector('[data-tbr-color]')).toBeNull()
     expect(formatButton('Жирный').disabled).toBe(true)
     await act(async () => textbox.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true })))
     expect(onChange.mock.lastCall?.[0]).toEqual(previous)
