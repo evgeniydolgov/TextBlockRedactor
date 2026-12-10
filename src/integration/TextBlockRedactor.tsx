@@ -9,6 +9,7 @@ import styles from './noteScroll.module.css'
 export type TextBlockRedactorProps = {
   noteId: string
   blocks: readonly unknown[]
+  allowCodeBlockCreation?: boolean
   deliver?: DeliverBlocks
   drafts?: DraftStore
   imageSourceStorage?: ImageSourceStorage
@@ -31,7 +32,11 @@ function NoteEditor(props: TextBlockRedactorProps) {
       <ImageFileSourceContext.Provider value={imageDisplay}>
         <UploadContext.Provider value={uploads}>
           <div className={styles.scroll}>
-            <TextEditor initialContent={initialContent} onChange={onChange} />
+            <TextEditor
+              initialContent={initialContent}
+              allowCodeBlockCreation={props.allowCodeBlockCreation}
+              onChange={onChange}
+            />
           </div>
         </UploadContext.Provider>
       </ImageFileSourceContext.Provider>

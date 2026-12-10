@@ -1,3 +1,4 @@
+import { codeBlock } from '../codeBlock/model'
 import { dividerBlock } from '../divider'
 import { fileBlock } from '../file'
 import { headingBlock } from '../heading'
@@ -9,6 +10,7 @@ import { defineSimpleTextBlock } from '../textBlock/model'
 import { isRecord, type BlockDefinition } from './blockModel'
 
 export { createParagraph, type ParagraphBlock } from '../paragraph'
+export type { CodeBlock } from '../codeBlock/model'
 export type { DividerBlock } from '../divider'
 export type { FileBlock } from '../file'
 export type { HeadingBlock, HeadingLevel } from '../heading'
@@ -22,6 +24,7 @@ const definitions = {
   bulletListItem: defineSimpleTextBlock('bulletListItem'),
   numberedListItem: defineSimpleTextBlock('numberedListItem'),
   checkListItem: defineSimpleTextBlock('checkListItem'),
+  codeBlock,
   image: imageBlock,
   file: fileBlock,
   table: tableBlock,

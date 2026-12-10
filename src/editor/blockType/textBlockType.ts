@@ -1,15 +1,17 @@
 import { closeHistory } from '@tiptap/pm/history'
 import type { Node } from '@tiptap/pm/model'
 import type { EditorState, Transaction } from '@tiptap/pm/state'
+import { defaultCodeLanguage } from '../codeBlock/model'
 import { isHeadingLevel, type HeadingLevel } from '../heading'
 import { createParagraph } from '../paragraph'
 import { commonTextBlockProps, isSimpleTextBlockType, type SimpleTextBlockType } from '../textBlock/model'
 
-export type TextBlockType = 'paragraph' | HeadingLevel | SimpleTextBlockType
+export type TextBlockType = 'paragraph' | 'codeBlock' | HeadingLevel | SimpleTextBlockType
 export type TextBlockTypeStatus = TextBlockType | 'mixed' | 'unavailable'
 
 function getTextBlockType(node: Node): TextBlockType | undefined {
-  if (node.type.name === 'paragraph' || isSimpleTextBlockType(node.type.name)) return node.type.name
+  const { name } = node.type
+  if (name === 'paragraph' || name === 'codeBlock' || isSimpleTextBlockType(name)) return name
   if (node.type.name === 'heading' && isHeadingLevel(node.attrs.level)) return node.attrs.level
 }
 
@@ -41,8 +43,11 @@ export function setTextBlockType(
   state: EditorState,
   dispatch: (transaction: Transaction) => void,
   type: TextBlockType,
+  allowCodeBlockCreation = true,
 ): boolean {
-  if (type !== 'paragraph' && !isHeadingLevel(type) && !isSimpleTextBlockType(type)) return false
+  if (type === 'codeBlock') {
+    if (!allowCodeBlockCreation) return false
+  } else if (type !== 'paragraph' && !isHeadingLevel(type) && !isSimpleTextBlockType(type)) return false
   const changed = selectedTextBlocks(state).filter(block => block.type !== type)
   if (changed.length === 0) return false
 
@@ -52,8 +57,11 @@ export function setTextBlockType(
     const id: string = node.attrs.id
     const attrs: Record<string, unknown> = { id }
     if (typeof type === 'number') attrs.level = type
+    if (type === 'codeBlock') attrs.props = { language: defaultCodeLanguage }
     if (isSimpleTextBlockType(type)) {
-      const sourceProps = isSimpleTextBlockType(node.type.name) ? node.attrs.props : createParagraph(id).props
+      const sourceProps = node.type.name === 'codeBlock' || isSimpleTextBlockType(node.type.name)
+        ? node.attrs.props
+        : createParagraph(id).props
       attrs.props = commonTextBlockProps(type, sourceProps)
     }
     transaction.setNodeMarkup(position, nodeType, attrs)

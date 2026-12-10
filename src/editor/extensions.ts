@@ -2,6 +2,7 @@ import { Extension } from '@tiptap/core'
 import Document from '@tiptap/extension-document'
 import Text from '@tiptap/extension-text'
 import { history, undo } from '@tiptap/pm/history'
+import { CodeBlockNode } from './codeBlock/CodeBlockNode'
 import { DividerNode } from './divider/DividerNode'
 import { FileNode } from './file/FileNode'
 import { HeadingNode } from './heading/HeadingNode'
@@ -23,5 +24,5 @@ const editorHistory = Extension.create({
 
 export const editorExtensions = [
   Document, PlainParagraph, HeadingNode, ImageNode, FileNode, ...tableExtensions, DividerNode, Text,
-  ...simpleTextExtensions, BlockIdentityExtension, editorHistory,
+  ...simpleTextExtensions, CodeBlockNode, BlockIdentityExtension, editorHistory,
 ]

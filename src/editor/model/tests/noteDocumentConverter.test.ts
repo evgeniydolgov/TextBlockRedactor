@@ -20,6 +20,18 @@ const file = (id: string, url = 'file-123'): FileBlock => ({
 const divider = (id: string): DividerBlock => ({ id, type: 'divider', props: {}, children: [] })
 
 describe('NoteDocument ↔ Tiptap JSON', () => {
+  it('roundtrips code whitespace and preserves absent and explicit properties', () => {
+    const text = '\tline one\n\n  line two\n'
+    const blocks = normalizeNoteDocument([
+      { id: firstId, type: 'codeBlock', content: [{ type: 'text', styles: {}, text }], children: [] },
+      { id: secondId, type: 'codeBlock', props: { language: 'python' }, children: [] },
+    ])
+    expect(tiptapToNoteDocument(noteDocumentToTiptap(blocks))).toEqual([
+      { id: firstId, type: 'codeBlock', content: [{ type: 'text', styles: {}, text }], children: [] },
+      { id: secondId, type: 'codeBlock', props: { language: 'python' }, content: [], children: [] },
+    ])
+  })
+
   it('normalizes divider input with or without props and empty content', () => {
     const withoutProps = { id: firstId, type: 'divider', children: [] }
     for (const input of [withoutProps, { ...withoutProps, content: [] }, divider(firstId), { ...divider(firstId), content: [] }]) {

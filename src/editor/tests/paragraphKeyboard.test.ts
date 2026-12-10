@@ -28,6 +28,29 @@ function blocks(editor: Editor) {
 }
 
 describe('paragraph keyboard shortcuts', () => {
+  it('inserts a newline in code and exits with Shift+Enter', () => {
+    const source = normalizeNoteDocument([
+      { id: firstId, type: 'codeBlock', content: [{ type: 'text', text: 'ab', styles: {} }], children: [] },
+      createParagraph(secondId, 'After'),
+    ])
+    const editor = new Editor({ extensions: editorExtensions, content: noteDocumentToTiptap(source) })
+    try {
+      editor.commands.setTextSelection(2)
+      editor.view.dom.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
+      editor.view.dom.dispatchEvent(new KeyboardEvent('keydown', {
+        key: 'Enter', shiftKey: true, bubbles: true, cancelable: true,
+      }))
+      const [code, paragraph, next] = tiptapToNoteDocument(editor.getJSON())
+      expect(code).toEqual({ ...source[0], content: [{ type: 'text', text: 'a\nb', styles: {} }] })
+      expect(paragraph).toEqual(createParagraph(paragraph.id))
+      expect(validate(paragraph.id) && version(paragraph.id) === 7).toBe(true)
+      expect(next).toEqual(source[1])
+      expect(editor.state.selection.$from.parent.attrs.id).toBe(paragraph.id)
+    } finally {
+      editor.destroy()
+    }
+  })
+
   it.each([
     ['bulletListItem', {}],
     ['numberedListItem', { start: 5 }],

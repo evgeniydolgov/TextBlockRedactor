@@ -5,7 +5,7 @@ import type { Editor } from '@tiptap/core'
 import { createRoot } from 'react-dom/client'
 import type { Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { DividerBlock, FileBlock, HeadingBlock, ImageBlock, NoteDocument, ParagraphBlock } from '../../editor'
+import type { CodeBlock, DividerBlock, FileBlock, HeadingBlock, ImageBlock, NoteDocument, ParagraphBlock } from '../../editor'
 import { createLocalDraftStore, createRestDelivery, DeliveryRejected, type DraftStore } from '../../transfer'
 import { memoryStorage } from '../../demo/memoryStorage'
 import { TextBlockRedactor } from '../TextBlockRedactor'
@@ -217,9 +217,66 @@ describe('TextBlockRedactor', () => {
       ['bulletListItem', 'Маркированный список'],
       ['numberedListItem', 'Нумерованный список'],
       ['checkListItem', 'Чек-лист'],
+      ['codeBlock', 'Блок кода'],
     ])
     expect(select.value).toBe('paragraph')
     expect(select.closest('header')?.nextElementSibling?.contains(host.querySelector('[role="textbox"]'))).toBe(true)
+  })
+
+  it('edits saved code with creation disabled and reopens the delivered block', async () => {
+    const block: CodeBlock = {
+      id: firstId, type: 'codeBlock', props: { language: 'text' },
+      content: [{ type: 'text', text: 'line', styles: {} }], children: [],
+    }
+    const noteId = '019a0000-0000-7000-8000-000000000010'
+    const serverBlock = {
+      ...block, noteId, version: 1,
+      createdAt: '2026-12-10T12:15:56+03:00', updatedAt: '2026-12-10T12:15:56+03:00',
+    }
+    const ending = paragraph(secondId, 'После')
+    const onChange = vi.fn()
+    const onInitialDocument = vi.fn()
+    const client = {
+      updateBlock: vi.fn(async () => {}),
+      updateBlocksOperations: vi.fn(async () => {}),
+    }
+    prepareSelection()
+    vi.useFakeTimers()
+    host.dataset.colorScheme = 'light'
+    await act(async () => root.render(<TextBlockRedactor
+      noteId={noteId} blocks={[serverBlock, ending]} allowCodeBlockCreation={false}
+      deliver={createRestDelivery(client)} onChange={onChange} onInitialDocument={onInitialDocument}
+    />))
+    expect(onInitialDocument).toHaveBeenCalledExactlyOnceWith([block, ending])
+    const code = host.querySelector('pre > code')!
+    const textbox = await selectTextRange(code, 4, code, 4)
+    const editor = (textbox as HTMLElement & { editor: Editor }).editor
+    const { from, to } = editor.state.selection
+    const transaction = vi.fn()
+    editor.on('transaction', transaction)
+    expect(blockTypeSelect().selectedOptions[0].disabled).toBe(true)
+    host.dataset.colorScheme = 'dark'
+    expect(host.querySelector('pre > code')).toBe(code)
+    expect(editor.state.selection).toMatchObject({ from, to })
+    expect(transaction).not.toHaveBeenCalled()
+    expect(onChange).not.toHaveBeenCalled()
+
+    const paste = new Event('paste', { bubbles: true, cancelable: true })
+    Object.defineProperty(paste, 'clipboardData', { value: {
+      getData: (type: string) => type === 'text/plain' ? '\r\n\tsecond\r\n' : '<table><tr><td>second</td></tr></table>',
+    } })
+    await act(async () => { textbox.dispatchEvent(paste) })
+    const text = 'line\n\tsecond\n'
+    const saved: CodeBlock = { ...block, content: [{ type: 'text', text, styles: {} }] }
+    expect(onChange).toHaveBeenCalledExactlyOnceWith([saved, ending])
+    await flushDebounce()
+    expect(client.updateBlock).toHaveBeenCalledExactlyOnceWith(firstId, { ...saved, noteId })
+    expect(client.updateBlocksOperations).not.toHaveBeenCalled()
+    await act(async () => root.unmount())
+    root = createRoot(host)
+    await act(async () => root.render(<TextBlockRedactor noteId={noteId} blocks={[saved, ending]} />))
+    expect(host.querySelector(`pre[data-block-id="${firstId}"] code`)?.textContent).toBe(text)
+    expect(host.querySelector('pre code')?.getAttribute('data-language')).toBe('text')
   })
 
   it('opens, edits and reopens a mixed note with optional text-block props', async () => {
@@ -280,7 +337,7 @@ describe('TextBlockRedactor', () => {
     expect(onChange).toHaveBeenLastCalledWith(updated)
   })
 
-  it('switches one block between paragraph and heading levels without changing its ID or text', async () => {
+  it('switches one block between paragraph, heading and code without changing its ID or text', async () => {
     const onChange = vi.fn()
     prepareSelection()
     await act(async () => root.render(<TextBlockRedactor noteId="switch-one" blocks={[paragraph(firstId, 'Текст')]} onChange={onChange} />))
@@ -288,15 +345,17 @@ describe('TextBlockRedactor', () => {
     for (const [value, expected] of [
       ['2', heading(firstId, 'Текст', 2)],
       ['4', heading(firstId, 'Текст', 4)],
+      ['codeBlock', { ...paragraph(firstId, 'Текст'), type: 'codeBlock', props: { language: 'text' } }],
       ['paragraph', paragraph(firstId, 'Текст')],
     ] as const) {
       await chooseBlockType(value)
       expect(onChange.mock.lastCall?.[0]).toEqual([expected])
-      expect(host.querySelector(`[data-block-id="${firstId}"]`)?.tagName).toBe(value === 'paragraph' ? 'P' : `H${value}`)
+      const tag = value === 'paragraph' ? 'P' : value === 'codeBlock' ? 'PRE' : `H${value}`
+      expect(host.querySelector(`[data-block-id="${firstId}"]`)?.tagName).toBe(tag)
     }
-    expect(onChange).toHaveBeenCalledTimes(3)
+    expect(onChange).toHaveBeenCalledTimes(4)
     await chooseBlockType('paragraph')
-    expect(onChange).toHaveBeenCalledTimes(3)
+    expect(onChange).toHaveBeenCalledTimes(4)
   })
 
   it('converts only intersected top-level text blocks through image and table in one undoable change', async () => {

@@ -6,6 +6,7 @@ import { updateFileId } from './attachments/updateFileId'
 import { useAttachmentInsertion } from './attachments/useAttachmentInsertion'
 import { TextBlockTypeSelector } from './blockType/TextBlockTypeSelector'
 import { getTextBlockTypeStatus, setTextBlockType } from './blockType/textBlockType'
+import { pasteCodeBlockText } from './codeBlock/CodeBlockNode'
 import { noteDocumentToTiptap, tiptapToNoteDocument } from './model/noteDocumentConverter'
 import { normalizeNoteDocument, type NoteDocument } from './model/noteDocument'
 import { pastePlainText } from './plainTextPaste'
@@ -14,10 +15,11 @@ import styles from './TextEditor.module.css'
 
 export type TextEditorProps = {
   initialContent: NoteDocument
+  allowCodeBlockCreation?: boolean
   onChange: (document: NoteDocument) => void
 }
 
-export function TextEditor({ initialContent, onChange }: TextEditorProps) {
+export function TextEditor({ initialContent, allowCodeBlockCreation = true, onChange }: TextEditorProps) {
   const [initialDocument] = useState(() => noteDocumentToTiptap(normalizeNoteDocument(initialContent)))
   const uploads = useContext(UploadContext)
   const insertion = useAttachmentInsertion(uploads)
@@ -37,7 +39,8 @@ export function TextEditor({ initialContent, onChange }: TextEditorProps) {
         ...insertion.events,
         paste(view, event) {
           setTableNotice(undefined)
-          return pasteTable(view, event, setTableNotice) || insertion.events.paste(view, event)
+          return pasteCodeBlockText(view, event) ||
+            pasteTable(view, event, setTableNotice) || insertion.events.paste(view, event)
         },
       },
       handlePaste: pastePlainText,
@@ -67,8 +70,11 @@ export function TextEditor({ initialContent, onChange }: TextEditorProps) {
     <div className={styles.editor}>
       <TextBlockTypeSelector
         value={blockType ?? 'unavailable'}
+        allowCodeBlockCreation={allowCodeBlockCreation}
         onSelect={type => {
-          if (editor && setTextBlockType(editor.state, editor.view.dispatch, type)) editor.view.focus()
+          if (editor && setTextBlockType(editor.state, editor.view.dispatch, type, allowCodeBlockCreation)) {
+            editor.view.focus()
+          }
         }}
       />
       <div className={styles.document}>

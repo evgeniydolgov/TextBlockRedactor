@@ -1,0 +1,61 @@
+import { Node } from '@tiptap/core'
+import { TextSelection, type EditorState } from '@tiptap/pm/state'
+import type { EditorView } from '@tiptap/pm/view'
+import { defaultCodeLanguage } from './model'
+import styles from './CodeBlockNode.module.css'
+
+function isWithinCodeBlock(state: EditorState): boolean {
+  const { $from, $to } = state.selection
+  return $from.depth === 1 && $from.parent.type === state.schema.nodes.codeBlock && $from.sameParent($to)
+}
+
+export function pasteCodeBlockText(view: EditorView, event: ClipboardEvent): boolean {
+  if (!view.editable || view.composing || !isWithinCodeBlock(view.state)) return false
+  const text = event.clipboardData?.getData('text/plain')
+  if (!text) return false
+
+  event.preventDefault()
+  view.dispatch(view.state.tr.insertText(text.replace(/\r\n?/g, '\n')).scrollIntoView().setMeta('paste', true))
+  return true
+}
+
+export const CodeBlockNode = Node.create({
+  name: 'codeBlock',
+  group: 'block',
+  content: 'text*',
+  marks: '',
+  code: true,
+  defining: true,
+
+  addAttributes() {
+    return {
+      id: { default: null, rendered: false },
+      props: { default: null, rendered: false },
+    }
+  },
+
+  renderHTML({ node }) {
+    const language = node.attrs.props?.language ?? defaultCodeLanguage
+    return ['pre', { class: styles.block, 'data-block-id': node.attrs.id }, ['code', { 'data-language': language }, 0]]
+  },
+
+  addKeyboardShortcuts() {
+    return {
+      Enter: () => {
+        const { state, view } = this.editor
+        if (!isWithinCodeBlock(state)) return false
+        view.dispatch(state.tr.insertText('\n').scrollIntoView())
+        return true
+      },
+      'Shift-Enter': () => {
+        const { state, view } = this.editor
+        if (!isWithinCodeBlock(state)) return false
+        const after = state.selection.$from.after(1)
+        const transaction = state.tr.insert(after, state.schema.nodes.paragraph.create())
+        transaction.setSelection(TextSelection.create(transaction.doc, after + 1))
+        view.dispatch(transaction.scrollIntoView())
+        return true
+      },
+    }
+  },
+})
