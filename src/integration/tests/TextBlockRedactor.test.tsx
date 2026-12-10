@@ -149,8 +149,12 @@ describe('TextBlockRedactor', () => {
     expect(onChange).not.toHaveBeenCalled()
   })
 
-  it('opens a server divider between paragraphs, edits adjacent text, and reopens the confirmed snapshot', async () => {
-    const source = [paragraph(firstId, 'До'), { ...divider(secondId), content: [], noteId: 'divider-server', position: 2 }, paragraph(thirdId, 'После')]
+  it('opens a server divider without props, edits adjacent text, and reopens the confirmed snapshot', async () => {
+    const source = [
+      paragraph(firstId, 'До'),
+      { id: secondId, type: 'divider', children: [], content: [], noteId: 'divider-server', position: 2 },
+      paragraph(thirdId, 'После'),
+    ]
     const normalized = [paragraph(firstId, 'До'), divider(secondId), paragraph(thirdId, 'После')]
     const original = structuredClone(source)
     const drafts = createLocalDraftStore(memoryStorage())

@@ -14,8 +14,8 @@ function createDivider(id: string): DividerBlock {
 
 export const dividerBlock: BlockDefinition<DividerBlock> = {
   normalize({ props, content }, id, invalid) {
-    if (!isJsonObject(props) || Object.keys(props).length !== 0) {
-      return invalid('props разделителя должен быть пустым объектом')
+    if (props !== undefined && (!isJsonObject(props) || Object.keys(props).length !== 0)) {
+      return invalid('props разделителя должен отсутствовать или быть пустым объектом')
     }
     if (content !== undefined && (!Array.isArray(content) || content.length !== 0)) {
       return invalid('content разделителя должен отсутствовать или быть пустым массивом')

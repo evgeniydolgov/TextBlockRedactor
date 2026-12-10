@@ -20,8 +20,9 @@ const file = (id: string, url = 'file-123'): FileBlock => ({
 const divider = (id: string): DividerBlock => ({ id, type: 'divider', props: {}, children: [] })
 
 describe('NoteDocument ↔ Tiptap JSON', () => {
-  it('normalizes both divider input forms to the same content-free block', () => {
-    for (const input of [divider(firstId), { ...divider(firstId), content: [] }]) {
+  it('normalizes divider input with or without props and empty content', () => {
+    const withoutProps = { id: firstId, type: 'divider', children: [] }
+    for (const input of [withoutProps, { ...withoutProps, content: [] }, divider(firstId), { ...divider(firstId), content: [] }]) {
       const normalized = normalizeNoteDocument([input])
       expect(normalized).toEqual([divider(firstId)])
       expect(normalized[0]).not.toHaveProperty('content')
@@ -30,6 +31,7 @@ describe('NoteDocument ↔ Tiptap JSON', () => {
 
   it.each([
     ['extra prop', { ...divider(firstId), props: { color: 'red' } }, /props/i],
+    ['null props', { ...divider(firstId), props: null }, /props/i],
     ['nonempty content', { ...divider(firstId), content: [{ type: 'text', text: 'x' }] }, /content/i],
     ['null content', { ...divider(firstId), content: null }, /content/i],
     ['nested child', { ...divider(firstId), children: [createParagraph(secondId)] }, /children|вложенные/i],
