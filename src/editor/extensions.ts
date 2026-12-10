@@ -10,7 +10,7 @@ import { HeadingNode } from './heading/HeadingNode'
 import { BlockIdentityExtension } from './identity/BlockIdentityExtension'
 import { ImageNode } from './image/ImageNode'
 import { inlineFormattingMarks } from './inlineText/marks'
-import { inlineFormattingHistory } from './inlineText/formatting'
+import { isolatedHistory } from './history'
 import { PlainParagraph } from './paragraph/PlainParagraph'
 import { tableExtensions } from './table'
 import { simpleTextExtensions } from './textBlock/nodes'
@@ -21,7 +21,7 @@ const editorHistory = Extension.create({
     history(),
     new Plugin({
       appendTransaction(transactions, _, state) {
-        if (transactions.some(transaction => transaction.getMeta(inlineFormattingHistory))) {
+        if (transactions.some(transaction => transaction.getMeta(isolatedHistory))) {
           return closeHistory(state.tr)
         }
       },

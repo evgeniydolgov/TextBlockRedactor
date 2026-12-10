@@ -25,11 +25,12 @@ export const headingBlock: BlockDefinition<HeadingBlock> = {
     return toHeading(paragraphBlock.normalize(block, id, invalid), level)
   },
   sameData(left, right) {
-    return left.props.level === right.props.level && sameInlineText(left.content, right.content)
+    return left.props.level === right.props.level && left.props.textAlignment === right.props.textAlignment &&
+      sameInlineText(left.content, right.content)
   },
   toNode(block) {
     const node = paragraphBlock.toNode({ ...block, type: 'paragraph' })
-    return { ...node, type: 'heading', attrs: { id: block.id, level: block.props.level } }
+    return { ...node, type: 'heading', attrs: { ...node.attrs, level: block.props.level } }
   },
   fromNode(node, id) {
     const level: unknown = node.attrs?.level

@@ -13,6 +13,8 @@ import { noteDocumentToTiptap, tiptapToNoteDocument } from './model/noteDocument
 import { normalizeNoteDocument, type NoteDocument } from './model/noteDocument'
 import { pastePlainText, stripExternalTextMarks } from './plainTextPaste'
 import { pasteTable } from './table'
+import { getTextAlignmentStatus, setTextAlignment } from './textAlignment/commands'
+import { TextAlignmentControls } from './textAlignment/TextAlignmentControls'
 import styles from './TextEditor.module.css'
 
 export type TextEditorProps = {
@@ -71,6 +73,13 @@ export function TextEditor({ initialContent, allowCodeBlockCreation = true, onCh
       : undefined,
   })
 
+  const alignment = useEditorState({
+    editor,
+    selector: ({ editor: currentEditor }) => currentEditor
+      ? getTextAlignmentStatus(currentEditor.state)
+      : 'unavailable',
+  })
+
   useLayoutEffect(() => {
     if (!editor || allowCodeBlockCreation) return
     const { state, view } = editor
@@ -103,6 +112,14 @@ export function TextEditor({ initialContent, allowCodeBlockCreation = true, onCh
             if (editor && toggleInlineStyle(editor.state, editor.view.dispatch, style, allowCodeBlockCreation)) {
               editor.view.focus()
             }
+          }}
+        />
+        <TextAlignmentControls
+          status={alignment ?? 'unavailable'}
+          onSelect={value => {
+            if (!editor) return
+            setTextAlignment(editor.state, editor.view.dispatch, value)
+            editor.view.focus()
           }}
         />
       </header>

@@ -1,5 +1,6 @@
 import Paragraph from '@tiptap/extension-paragraph'
 import { inlineFormattingGroup } from '../inlineText/marks'
+import { textAlignmentAttribute } from '../textAlignment/model'
 import { joinWithPreviousParagraph, splitParagraph } from './paragraphCommands'
 
 export const PlainParagraph = Paragraph.extend({
@@ -7,6 +8,7 @@ export const PlainParagraph = Paragraph.extend({
 
   addAttributes() {
     return {
+      textAlignment: textAlignmentAttribute,
       id: {
         default: null,
         parseHTML: () => null,

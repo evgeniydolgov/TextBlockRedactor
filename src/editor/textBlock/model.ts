@@ -2,13 +2,13 @@ import type { BlockDefinition } from '../model/blockModel'
 import { equalJson, isJsonObject, type JsonObject } from '../model/jsonValue'
 import { inlineTextFromNode, inlineTextToNodes, normalizeInlineText, sameInlineText, type InlineText } from '../inlineText/model'
 import type { ParagraphBlock } from '../paragraph/model'
+import { isTextAlignment } from '../textAlignment/model'
 
 export const simpleTextBlockTypes = ['quote', 'bulletListItem', 'numberedListItem', 'checkListItem'] as const
 export type SimpleTextBlockType = typeof simpleTextBlockTypes[number]
 export type SimpleTextBlock<Type extends SimpleTextBlockType = SimpleTextBlockType> =
   Omit<ParagraphBlock, 'type' | 'props'> & { type: Type; props?: JsonObject }
 
-const alignments = ['left', 'center', 'right', 'justify']
 type PropValidator = (value: unknown) => boolean
 
 const colorProps = {
@@ -17,7 +17,7 @@ const colorProps = {
 }
 const listProps = {
   ...colorProps,
-  textAlignment: (value: unknown) => typeof value === 'string' && alignments.includes(value),
+  textAlignment: isTextAlignment,
 }
 const blockProps: Record<SimpleTextBlockType, Record<string, PropValidator>> = {
   quote: colorProps,

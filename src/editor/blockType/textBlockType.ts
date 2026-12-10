@@ -5,6 +5,8 @@ import { defaultCodeLanguage } from '../codeBlock/model'
 import { isHeadingLevel, type HeadingLevel } from '../heading'
 import { createParagraph } from '../paragraph'
 import { commonTextBlockProps, isSimpleTextBlockType, type SimpleTextBlockType } from '../textBlock/model'
+import { getTextAlignment, hasAlignmentAttribute, supportsTextAlignment } from '../textAlignment/model'
+import { selectedTopLevelBlocks } from './selectedTopLevelBlocks'
 
 export type TextBlockType = 'paragraph' | 'codeBlock' | HeadingLevel | SimpleTextBlockType
 export type TextBlockTypeStatus = TextBlockType | 'mixed' | 'unavailable'
@@ -16,20 +18,10 @@ function getTextBlockType(node: Node): TextBlockType | undefined {
 }
 
 function selectedTextBlocks(state: EditorState) {
-  const { empty, from, to } = state.selection
-  const blocks: { node: Node; position: number; type: TextBlockType }[] = []
-
-  state.doc.forEach((node, position) => {
-    const type = getTextBlockType(node)
-    if (type === undefined) return
-
-    const end = position + node.nodeSize
-    // Text positions at the edges of a selection do not include the adjacent block.
-    const selected = empty ? position < from && from < end : from < end - 1 && to > position + 1
-    if (selected) blocks.push({ node, position, type })
+  return selectedTopLevelBlocks(state).flatMap(block => {
+    const type = getTextBlockType(block.node)
+    return type === undefined ? [] : [{ ...block, type }]
   })
-
-  return blocks
 }
 
 export function getTextBlockTypeStatus(state: EditorState): TextBlockTypeStatus {
@@ -56,7 +48,11 @@ export function setTextBlockType(
   for (const { node, position } of changed) {
     const id: string = node.attrs.id
     const attrs: Record<string, unknown> = { id }
+    const alignment = getTextAlignment(node)
     if (typeof type === 'number') attrs.level = type
+    if (hasAlignmentAttribute(nodeType.name) && supportsTextAlignment(node.type.name)) {
+      attrs.textAlignment = alignment ?? null
+    }
     if (type === 'codeBlock') {
       attrs.props = { language: defaultCodeLanguage }
       transaction.removeMark(position + 1, position + node.nodeSize - 1)
@@ -64,7 +60,7 @@ export function setTextBlockType(
     if (isSimpleTextBlockType(type)) {
       const sourceProps = node.type.name === 'codeBlock' || isSimpleTextBlockType(node.type.name)
         ? node.attrs.props
-        : createParagraph(id).props
+        : createParagraph(id, '', alignment ?? null).props
       attrs.props = commonTextBlockProps(type, sourceProps)
     }
     transaction.setNodeMarkup(position, nodeType, attrs)

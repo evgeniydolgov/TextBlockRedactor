@@ -92,7 +92,7 @@ describe('blocks to note document boundary', () => {
     ['object instead of array', { blocks: [] }, /массив/i],
     ['malformed table', [{ ...paragraph(firstId), type: 'table' }], /таблиц|table|props|content/i],
     ['unsupported style', [{ ...paragraph(firstId), content: [{ type: 'text', text: 'red', styles: { textColor: 'red' } }] }], /стил/i],
-    ['non-default props', [{ ...paragraph(firstId), props: { ...paragraph(firstId).props, textAlignment: 'center' } }], /props/i],
+    ['invalid text alignment', [{ ...paragraph(firstId), props: { ...paragraph(firstId).props, textAlignment: 'middle' } }], /props.textAlignment/i],
     ['nested blocks', [{ ...paragraph(firstId), children: [paragraph(secondId)] }], /вложенные/i],
     ['invalid content', [{ ...paragraph(firstId), content: 'text' }], /content/i],
     ['invalid block', [null], /структура/i],

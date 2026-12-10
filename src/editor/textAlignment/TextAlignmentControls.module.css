@@ -1,0 +1,52 @@
+.controls {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.controls button {
+  display: grid;
+  place-items: center;
+  min-inline-size: 30px;
+  min-block-size: 28px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: #1c2833;
+}
+
+.controls button:enabled:hover,
+.controls button[aria-pressed='true'] {
+  background: #e9effa;
+  border-color: #9aadd2;
+}
+
+.controls button:disabled {
+  opacity: 0.45;
+}
+
+.controls button:focus-visible {
+  outline: 2px solid #315fba;
+  outline-offset: 1px;
+}
+
+.left, .center, .right {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  inline-size: 14px;
+}
+
+.left { align-items: flex-start; }
+.center { align-items: center; }
+.right { align-items: flex-end; }
+
+.left > span, .center > span, .right > span {
+  inline-size: 100%;
+  block-size: 2px;
+  border-radius: 1px;
+  background: currentColor;
+}
+
+.left > span:nth-child(2), .center > span:nth-child(2), .right > span:nth-child(2) {
+  inline-size: 65%;
+}

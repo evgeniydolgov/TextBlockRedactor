@@ -1,5 +1,5 @@
-import { closeHistory } from '@tiptap/pm/history'
 import { AllSelection, TextSelection, type EditorState, type Transaction } from '@tiptap/pm/state'
+import { isolateHistory } from '../history'
 import { inlineStyleNames, type InlineStyle } from './model'
 
 type StyleStatus = boolean | 'mixed' | 'unavailable'
@@ -59,15 +59,12 @@ export function toggleInlineStyle(
     if (target.status) transaction.removeStoredMark(mark)
     else transaction.addStoredMark(mark.create())
   } else {
-    closeHistory(transaction)
+    isolateHistory(transaction)
     for (const { from, to } of target.ranges) {
       if (target.status === true) transaction.removeMark(from, to, mark)
       else transaction.addMark(from, to, mark.create())
     }
-    transaction.setMeta(inlineFormattingHistory, true)
   }
   dispatch(transaction)
   return true
 }
-
-export const inlineFormattingHistory = 'inlineFormattingHistory'

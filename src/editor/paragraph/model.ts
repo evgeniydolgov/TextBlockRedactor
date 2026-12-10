@@ -1,5 +1,6 @@
 import { isRecord, type BlockModel } from '../model/blockModel'
 import { normalizeInlineText, plainText, sameInlineText, type InlineText } from '../inlineText/model'
+import { isTextAlignment, type TextAlignment } from '../textAlignment/model'
 
 export type ParagraphBlock = {
   id: string
@@ -7,17 +8,17 @@ export type ParagraphBlock = {
   props: {
     textColor: 'default'
     backgroundColor: 'default'
-    textAlignment: 'left'
+    textAlignment?: TextAlignment
   }
   content: InlineText[]
   children: []
 }
 
-export function createParagraph(id: string, text = ''): ParagraphBlock {
+export function createParagraph(id: string, text = '', textAlignment: TextAlignment | null = 'left'): ParagraphBlock {
   return {
     id,
     type: 'paragraph',
-    props: { textColor: 'default', backgroundColor: 'default', textAlignment: 'left' },
+    props: { textColor: 'default', backgroundColor: 'default', ...(textAlignment && { textAlignment }) },
     content: [plainText(text)],
     children: [],
   }
@@ -31,9 +32,17 @@ export const paragraphModel: BlockModel<ParagraphBlock> = {
   normalize({ props, content }, id, invalid) {
     if (
       !isRecord(props) || props.textColor !== 'default' ||
-      props.backgroundColor !== 'default' || props.textAlignment !== 'left'
+      props.backgroundColor !== 'default'
     ) return invalid('требуются стандартные props')
-    return { ...createParagraph(id), content: normalizeInlineText(content, invalid) }
+    const { textAlignment } = props
+    if (textAlignment !== undefined && !isTextAlignment(textAlignment)) {
+      return invalid('неверное значение props.textAlignment')
+    }
+    return {
+      ...createParagraph(id, '', isTextAlignment(textAlignment) ? textAlignment : null),
+      content: normalizeInlineText(content, invalid),
+    }
   },
-  sameData: (left, right) => sameInlineText(left.content, right.content),
+  sameData: (left, right) => left.props.textAlignment === right.props.textAlignment &&
+    sameInlineText(left.content, right.content),
 }

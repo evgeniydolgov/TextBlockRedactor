@@ -20,6 +20,27 @@ const file = (id: string, url = 'file-123'): FileBlock => ({
 const divider = (id: string): DividerBlock => ({ id, type: 'divider', props: {}, children: [] })
 
 describe('NoteDocument ↔ Tiptap JSON', () => {
+  it.each(['paragraph', 'heading', 'bulletListItem', 'numberedListItem', 'checkListItem'])(
+    'roundtrips explicit and absent text alignment for %s',
+    type => {
+      const { id, children, content } = createParagraph(firstId, 'Текст')
+      const colors = { textColor: 'default', backgroundColor: 'default' }
+      const props = type === 'heading' ? { ...colors, level: 2 }
+        : type === 'paragraph' ? colors
+          : type === 'numberedListItem' ? { start: 5 }
+            : type === 'checkListItem' ? { checked: true } : undefined
+      for (const alignment of [undefined, 'left', 'center', 'right', 'justify']) {
+        const block = {
+          id, children, content, type,
+          ...(props !== undefined || alignment !== undefined
+            ? { props: { ...props, ...(alignment !== undefined && { textAlignment: alignment }) } }
+            : {}),
+        }
+        expect(tiptapToNoteDocument(noteDocumentToTiptap(normalizeNoteDocument([block])))).toEqual([block])
+      }
+    },
+  )
+
   it.each([
     ['paragraph', createParagraph(firstId).props],
     ['heading', { ...createParagraph(firstId).props, level: 6 }],

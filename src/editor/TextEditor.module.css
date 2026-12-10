@@ -43,3 +43,19 @@
   margin: 0;
   min-height: 1.6em;
 }
+
+.editable > :is(p, h1, h2, h3, h4, h5, h6) {
+  text-align: left;
+}
+
+.editable > :is(p, h1, h2, h3, h4, h5, h6)[data-text-alignment='center'] {
+  text-align: center;
+}
+
+.editable > :is(p, h1, h2, h3, h4, h5, h6)[data-text-alignment='right'] {
+  text-align: right;
+}
+
+.editable > :is(p, h1, h2, h3, h4, h5, h6)[data-text-alignment='justify'] {
+  text-align: justify;
+}

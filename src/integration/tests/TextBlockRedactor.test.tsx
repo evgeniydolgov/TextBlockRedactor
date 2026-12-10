@@ -97,14 +97,16 @@ function prepareSelection() {
 async function selectParagraph(index: number) {
   const textbox = host.querySelector<HTMLElement>('[role="textbox"]')!
   const element = textbox.querySelectorAll('p')[index]
-  textbox.focus()
   const range = document.createRange()
   range.selectNodeContents(element)
-  const selection = window.getSelection()!
-  selection.removeAllRanges()
-  selection.addRange(range)
-  document.dispatchEvent(new Event('selectionchange'))
-  await act(async () => { textbox.dispatchEvent(new Event('mouseup', { bubbles: true })) })
+  await act(async () => {
+    textbox.focus()
+    const selection = window.getSelection()!
+    selection.removeAllRanges()
+    selection.addRange(range)
+    document.dispatchEvent(new Event('selectionchange'))
+    textbox.dispatchEvent(new Event('mouseup', { bubbles: true }))
+  })
   return textbox
 }
 
@@ -140,6 +142,154 @@ function formatButton(label: string) {
 }
 
 describe('TextBlockRedactor', () => {
+  it('aligns a mixed selection beginning in a quote and sends one batch', async () => {
+    const fourthId = '019a0000-0000-7000-8000-000000000004'
+    const lastId = '019a0000-0000-7000-8000-000000000005'
+    const quote = { id: firstId, type: 'quote', content: paragraph(firstId, 'Цитата').content, children: [] }
+    const text = {
+      ...paragraph(secondId, 'Текст'),
+      content: [{ type: 'text', text: 'Текст', styles: { bold: true } }],
+    }
+    const title = { ...heading(fourthId, 'Заголовок', 2), props: { ...heading(fourthId, '', 2).props, textAlignment: 'right' } }
+    const source = [quote, text, table(thirdId), title, divider(lastId)]
+    const noteId = 'mixed-alignment'
+    const onChange = vi.fn()
+    const updateBlock = vi.fn(async () => undefined)
+    const updateBlocksOperations = vi.fn(async () => undefined)
+    const deliver = createRestDelivery({ updateBlock, updateBlocksOperations })
+    prepareSelection()
+    vi.useFakeTimers()
+    await act(async () => root.render(<TextBlockRedactor {...{ noteId, deliver, onChange }} blocks={source} />))
+    const first = host.querySelector('blockquote')!
+    const last = host.querySelector('h2')!
+    await selectTextRange(first, 1, first, 1)
+    const buttons = ['По левому краю', 'По центру', 'По правому краю'].map(formatButton)
+    expect(buttons.every(button => button.disabled)).toBe(true)
+    const textbox = await selectTextRange(first, 1, last, 2)
+    const editor = (textbox as HTMLElement & { editor: Editor }).editor
+    const { from, to } = editor.state.selection
+    expect(buttons.every(button => !button.disabled && button.getAttribute('aria-pressed') === 'false')).toBe(true)
+    const center = buttons[1]
+    await act(async () => {
+      expect(center.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }))).toBe(false)
+      center.click()
+    })
+    const expected = [
+      quote, { ...text, props: { ...text.props, textAlignment: 'center' } }, source[2],
+      { ...title, props: { ...title.props, textAlignment: 'center' } }, source[4],
+    ]
+    expect(onChange).toHaveBeenCalledExactlyOnceWith(expected)
+    expect(editor.state.selection).toMatchObject({ from, to })
+    expect(center.getAttribute('aria-pressed')).toBe('true')
+    expect(host.querySelector('p[data-text-alignment="center"] strong')?.textContent).toBe('Текст')
+    expect(host.querySelector('h2')?.getAttribute('data-text-alignment')).toBe('center')
+    await act(async () => { center.focus(); center.click() })
+    expect(onChange).toHaveBeenCalledTimes(1)
+    expect(document.activeElement).toBe(textbox)
+    await flushDebounce()
+    expect(updateBlock).not.toHaveBeenCalled()
+    expect(updateBlocksOperations).toHaveBeenCalledExactlyOnceWith({
+      noteId,
+      operations: [
+        { operation: 'DELETE', ids: [secondId, thirdId, fourthId] },
+        { operation: 'CREATE', blocks: expected.slice(1, 4), position: { after: firstId, before: lastId } },
+      ],
+    })
+    await act(async () => textbox.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true })))
+    expect(onChange).toHaveBeenCalledTimes(2)
+    expect(onChange.mock.lastCall?.[0]).toEqual(source)
+  })
+
+  it('roundtrips alignment-only PUT through draft and server snapshots and preserves alignment when switching types', async () => {
+    const noteId = 'saved-alignment'
+    const first: ParagraphBlock = {
+      ...paragraph(firstId, 'Текст'),
+      props: { textColor: 'default', backgroundColor: 'default' },
+      content: [{ type: 'text', text: 'Текст', styles: { italic: true } }],
+    }
+    const title: HeadingBlock = {
+      ...heading(secondId, 'Заголовок', 2), props: { ...heading(secondId, '', 2).props, textAlignment: 'justify' },
+    }
+    const drafts = createLocalDraftStore(memoryStorage())
+    const updateBlock = vi.fn(async () => undefined)
+    const updateBlocksOperations = vi.fn(async () => undefined)
+    const deliver = createRestDelivery({ updateBlock, updateBlocksOperations })
+    const onChange = vi.fn()
+    const renderNote = (blocks: readonly unknown[], id = noteId) => root.render(
+      <TextBlockRedactor noteId={id} blocks={blocks} {...{ drafts, deliver, onChange }} />,
+    )
+    const reopen = async (blocks: readonly unknown[], id = noteId) => {
+      await act(async () => root.unmount())
+      root = createRoot(host)
+      await act(async () => renderNote(blocks, id))
+    }
+    prepareSelection()
+    vi.useFakeTimers()
+    await act(async () => renderNote([first, title]))
+    expect(onChange).not.toHaveBeenCalled()
+    const h2 = host.querySelector('h2')!
+    expect(h2.getAttribute('data-text-alignment')).toBe('justify')
+    await selectTextRange(h2, 1, h2, 1)
+    const buttons = ['По левому краю', 'По центру', 'По правому краю'].map(formatButton)
+    expect(buttons.every(button => button.getAttribute('aria-pressed') === 'false' && !button.disabled)).toBe(true)
+    await selectParagraph(0)
+    await act(async () => buttons[0].click())
+    expect(onChange).not.toHaveBeenCalled()
+    await act(async () => buttons[2].click())
+    const saved: ParagraphBlock = { ...first, props: { ...first.props, textAlignment: 'right' } }
+    expect(onChange).toHaveBeenCalledExactlyOnceWith([saved, title])
+    expect(drafts.read(noteId)[0].document).toEqual([saved, title])
+    await reopen([first, title])
+    expect(host.querySelector('p[data-text-alignment="right"] em')?.textContent).toBe('Текст')
+    await flushDebounce()
+    expect(updateBlock).toHaveBeenCalledExactlyOnceWith(firstId, { ...saved, noteId })
+    expect(updateBlocksOperations).not.toHaveBeenCalled()
+    await reopen([saved, title])
+    expect(host.querySelector('p[data-text-alignment="right"] em')?.textContent).toBe('Текст')
+    expect(host.querySelector('h2')?.getAttribute('data-text-alignment')).toBe('justify')
+    await selectParagraph(0)
+    for (const type of ['3', '6', 'bulletListItem', 'paragraph']) {
+      await chooseBlockType(type)
+      expect(onChange.mock.lastCall?.[0][0]).toMatchObject(saved.type === type ? saved : {
+        id: firstId, content: saved.content, props: { textAlignment: 'right' },
+      })
+    }
+    await act(async () => formatButton('По левому краю').click())
+    expect(onChange.mock.lastCall?.[0][0].props.textAlignment).toBe('left')
+
+    await reopen([first, title], 'absent-alignment')
+    await selectParagraph(0)
+    for (const type of ['3', 'checkListItem', 'paragraph']) {
+      await chooseBlockType(type)
+      expect(onChange.mock.lastCall?.[0][0].props).not.toHaveProperty('textAlignment')
+    }
+  })
+
+  it('aligns list text while retaining markers, number and check state', async () => {
+    const source = [
+      { ...paragraph(firstId, 'Маркер'), type: 'bulletListItem' },
+      { ...paragraph(secondId, 'Номер'), type: 'numberedListItem', props: { start: 5 } },
+      { ...paragraph(thirdId, 'Флажок'), type: 'checkListItem', props: { checked: true } },
+    ]
+    const onChange = vi.fn()
+    prepareSelection()
+    await act(async () => root.render(<TextBlockRedactor noteId="list-alignment" blocks={source} onChange={onChange} />))
+    const textbox = host.querySelector<HTMLElement>('[role="textbox"]')!
+    const editor = (textbox as HTMLElement & { editor: Editor }).editor
+    await act(async () => { editor.commands.selectAll(); formatButton('По правому краю').click() })
+    expect(onChange).toHaveBeenCalledExactlyOnceWith(source.map(block => ({
+      ...block, props: { ...block.props, textAlignment: 'right' },
+    })))
+    for (const block of source) {
+      const after = textbox.querySelector(`[data-block-id="${block.id}"]`)!
+      expect(after.getAttribute('data-text-alignment')).toBe('right')
+      expect(after.textContent).toBe(block.content[0].text)
+    }
+    expect(textbox.querySelector('[data-list-number]')?.getAttribute('data-list-number')).toBe('5')
+    expect(textbox.querySelector<HTMLInputElement>('input[type=checkbox]')?.checked).toBe(true)
+    expect(textbox.querySelector(`[data-block-id="${thirdId}"]`)?.firstElementChild?.matches('input[type=checkbox]')).toBe(true)
+  })
+
   it('keeps marks between text block types and undoes conversion to plain code', async () => {
     const source = {
       ...paragraph(firstId, 'Текст'),

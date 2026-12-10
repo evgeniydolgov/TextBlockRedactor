@@ -491,8 +491,9 @@ describe('EditorFileService through TextBlockRedactor', () => {
     await waitForDelivery()
     expect(upload).toHaveBeenCalledTimes(2)
     expect(upload.mock.calls.map(([file]) => file.name)).toEqual(['failed.pdf', 'active.png'])
-    expect(host.querySelector('button')?.textContent).toContain('Повторить')
-    await act(async () => { host.querySelector('button')!.click() })
+    const retryButton = host.querySelector<HTMLButtonElement>('[role="textbox"] button')
+    expect(retryButton?.textContent).toBe('Повторить')
+    await act(async () => { retryButton!.click() })
     expect(upload).toHaveBeenCalledTimes(3)
     expect(upload.mock.calls[2][0].name).toBe('failed.pdf')
     const current = onChange.mock.lastCall![0] as NoteDocument
@@ -961,8 +962,9 @@ describe('EditorFileService through TextBlockRedactor', () => {
     await pasteImage()
     await advance()
     for (let attempt = 0; attempt < 4; attempt++) {
-      expect(host.querySelector('button')?.textContent).toContain('Повторить')
-      if (attempt < 3) await act(async () => { host.querySelector('button')!.click() })
+      const retryButton = host.querySelector<HTMLButtonElement>('[role="textbox"] button')
+      expect(retryButton?.textContent).toBe('Повторить')
+      if (attempt < 3) await act(async () => { retryButton!.click() })
     }
     expect(fetchMock).toHaveBeenCalledTimes(4)
     expect(upload).toHaveBeenCalledOnce()

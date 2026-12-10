@@ -1,6 +1,7 @@
 import { Node } from '@tiptap/core'
 import { TextSelection } from '@tiptap/pm/state'
 import { inlineFormattingGroup } from '../inlineText/marks'
+import { textAlignmentAttribute } from '../textAlignment/model'
 
 export const HeadingNode = Node.create({
   name: 'heading',
@@ -12,11 +13,12 @@ export const HeadingNode = Node.create({
     return {
       id: { default: null, rendered: false },
       level: { default: 1, rendered: false },
+      textAlignment: textAlignmentAttribute,
     }
   },
 
-  renderHTML({ node }) {
-    return [`h${node.attrs.level}`, { 'data-block-id': node.attrs.id }, 0]
+  renderHTML({ node, HTMLAttributes }) {
+    return [`h${node.attrs.level}`, { 'data-block-id': node.attrs.id, ...HTMLAttributes }, 0]
   },
 
   addKeyboardShortcuts() {
