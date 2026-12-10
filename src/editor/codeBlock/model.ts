@@ -1,6 +1,7 @@
 import type { BlockDefinition } from '../model/blockModel'
 import { equalJson, isJsonObject, type JsonObject } from '../model/jsonValue'
-import { isPlainTextPart, paragraphText, type ParagraphBlock } from '../paragraph/model'
+import { isPlainTextPart, plainText, type PlainText } from '../inlineText/model'
+import { paragraphText } from '../paragraph/model'
 
 export const defaultCodeLanguage = 'text'
 
@@ -8,7 +9,7 @@ export type CodeBlock = {
   id: string
   type: 'codeBlock'
   props?: JsonObject & { language?: string }
-  content: ParagraphBlock['content']
+  content: PlainText[]
   children: []
 }
 
@@ -17,7 +18,7 @@ function createCodeBlock(id: string, text: string, props?: CodeBlock['props'] | 
     id,
     type: 'codeBlock',
     ...(props && { props: structuredClone(props) }),
-    content: text ? [{ type: 'text', text, styles: {} }] : [],
+    content: text ? [plainText(text)] : [],
     children: [],
   }
 }

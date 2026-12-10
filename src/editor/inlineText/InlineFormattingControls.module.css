@@ -1,0 +1,55 @@
+.controls {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.controls button {
+  min-inline-size: 30px;
+  min-block-size: 28px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: #1c2833;
+  font-family: inherit;
+  font-size: inherit;
+}
+
+.controls button:enabled:hover,
+.controls button[aria-pressed='true'] {
+  background: #e9effa;
+  border-color: #9aadd2;
+}
+
+.controls button[aria-pressed='mixed'] {
+  border-color: #9aadd2;
+  border-style: dashed;
+}
+
+.controls button:disabled {
+  opacity: 0.45;
+}
+
+.controls button:focus-visible {
+  outline: 2px solid #315fba;
+  outline-offset: 1px;
+}
+
+.bold {
+  font-weight: bold;
+}
+
+.italic {
+  font-style: italic;
+}
+
+.underline {
+  text-decoration: underline;
+}
+
+.strike {
+  text-decoration: line-through;
+}
+
+.controls .code {
+  font-family: monospace;
+}

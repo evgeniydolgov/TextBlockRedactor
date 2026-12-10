@@ -1,7 +1,10 @@
 import Paragraph from '@tiptap/extension-paragraph'
+import { inlineFormattingGroup } from '../inlineText/marks'
 import { joinWithPreviousParagraph, splitParagraph } from './paragraphCommands'
 
 export const PlainParagraph = Paragraph.extend({
+  marks: inlineFormattingGroup,
+
   addAttributes() {
     return {
       id: {

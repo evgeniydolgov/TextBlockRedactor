@@ -1,6 +1,7 @@
 import type { BlockDefinition } from '../model/blockModel'
 import { equalJson, isJsonObject, type JsonObject } from '../model/jsonValue'
-import { createParagraph, isPlainTextPart, paragraphText, type ParagraphBlock } from '../paragraph/model'
+import { inlineTextFromNode, inlineTextToNodes, normalizeInlineText, sameInlineText, type InlineText } from '../inlineText/model'
+import type { ParagraphBlock } from '../paragraph/model'
 
 export const simpleTextBlockTypes = ['quote', 'bulletListItem', 'numberedListItem', 'checkListItem'] as const
 export type SimpleTextBlockType = typeof simpleTextBlockTypes[number]
@@ -39,11 +40,10 @@ export function commonTextBlockProps(type: SimpleTextBlockType, props: JsonObjec
 function createTextBlock<Type extends SimpleTextBlockType>(
   type: Type,
   id: string,
-  text: string,
+  content: InlineText[],
   props?: JsonObject | null,
 ): SimpleTextBlock<Type> {
-  const { content, children } = createParagraph(id, text)
-  return { id, type, content, children, ...(props && { props: structuredClone(props) }) }
+  return { id, type, content, children: [], ...(props && { props: structuredClone(props) }) }
 }
 
 export function defineSimpleTextBlock<Type extends SimpleTextBlockType>(type: Type): BlockDefinition<SimpleTextBlock<Type>> {
@@ -55,21 +55,17 @@ export function defineSimpleTextBlock<Type extends SimpleTextBlockType>(type: Ty
           if (Object.hasOwn(props, name) && !validate(props[name])) return invalid(`неверное значение props.${name}`)
         }
       }
-      if (!Array.isArray(content) || !content.every(isPlainTextPart)) {
-        return invalid('требуются текстовые фрагменты со styles: {}')
-      }
-      return createTextBlock(type, id, content.map(part => part.text).join(''), props)
+      return createTextBlock(type, id, normalizeInlineText(content, invalid), props)
     },
-    sameData: (left, right) => paragraphText(left) === paragraphText(right) &&
+    sameData: (left, right) => sameInlineText(left.content, right.content) &&
       equalJson(left.props ?? null, right.props ?? null),
     toNode(block) {
-      const text = paragraphText(block)
       return {
         type,
         attrs: { id: block.id, props: block.props ?? null },
-        content: text ? [{ type: 'text', text }] : [],
+        content: inlineTextToNodes(block.content),
       }
     },
-    fromNode: (node, id) => createTextBlock(type, id, (node.content ?? []).map(part => part.text ?? '').join(''), node.attrs?.props),
+    fromNode: (node, id) => createTextBlock(type, id, inlineTextFromNode(node), node.attrs?.props),
   }
 }

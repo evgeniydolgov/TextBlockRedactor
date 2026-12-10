@@ -8,11 +8,11 @@ import { editorExtensions } from '../extensions'
 import { createParagraph } from '../model/noteDocument'
 import { noteDocumentToTiptap, tiptapToNoteDocument } from '../model/noteDocumentConverter'
 import type { NoteDocument } from '../model/noteDocument'
-import { pastePlainText } from '../plainTextPaste'
+import { pastePlainText, stripExternalTextMarks } from '../plainTextPaste'
 
 const originalId = '019a0000-0000-7000-8000-000000000001'
 const foreignId = '019a0000-0000-7000-8000-000000000099'
-const html = `<p>А</p><p data-block-id="${foreignId}">Б</p><p>В</p>`
+const html = `<p><strong>А</strong></p><p data-block-id="${foreignId}"><em>Б</em></p><p><code>В</code></p>`
 
 const parseIdMutant = PlainParagraph.extend({
   addAttributes() {
@@ -33,7 +33,7 @@ function pasteHtml(readPastedId: boolean): NoteDocument {
       ? editorExtensions.map(extension => extension === PlainParagraph ? parseIdMutant : extension)
       : editorExtensions,
     content: noteDocumentToTiptap([createParagraph(originalId, 'Начало')]),
-    editorProps: { handlePaste: pastePlainText },
+    editorProps: { handlePaste: pastePlainText, transformPasted: stripExternalTextMarks },
     onUpdate: ({ editor: currentEditor }) => {
       updated = tiptapToNoteDocument(currentEditor.getJSON())
     },
@@ -59,6 +59,7 @@ describe('HTML paste paragraph IDs', () => {
     const ids = blocks.map(block => block.id)
     const texts = blocks.map(block => {
       if (block.type !== 'paragraph') throw new Error('HTML paste produced a non-paragraph')
+      expect(block.content.every(part => Object.keys(part.styles).length === 0)).toBe(true)
       return block.content.map(part => part.text).join('')
     })
 

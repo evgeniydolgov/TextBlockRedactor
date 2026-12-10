@@ -2,6 +2,7 @@ import { Node } from '@tiptap/core'
 import { TextSelection, Plugin } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import { ReactNodeViewRenderer } from '@tiptap/react'
+import { inlineFormattingGroup } from '../inlineText/marks'
 import { CheckListItemView } from './CheckListItemView'
 import { textBlockAppearance } from './appearance'
 import { commonTextBlockProps } from './model'
@@ -10,7 +11,7 @@ import styles from './textBlock.module.css'
 const SimpleTextNode = Node.create({
   group: 'block',
   content: 'text*',
-  marks: '',
+  marks: inlineFormattingGroup,
 
   addAttributes() {
     return {

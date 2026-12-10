@@ -1,6 +1,6 @@
 import { isRecord, type BlockModel } from '../model/blockModel'
 import { equalJson } from '../model/jsonValue'
-import { isPlainTextPart, type ParagraphBlock } from '../paragraph/model'
+import { isPlainTextPart, plainText, type PlainText } from '../inlineText/model'
 import { layoutTable, maxTableColumns, maxTableRows } from './layout'
 
 const tableProps = { textColor: 'default' } as const
@@ -10,7 +10,7 @@ const cellProps = { ...cellDefaults, colspan: 1, rowspan: 1 }
 export type TableCell = {
   type: 'tableCell'
   props: typeof cellProps
-  content: ParagraphBlock['content']
+  content: PlainText[]
 }
 
 export type TableContent = {
@@ -35,7 +35,7 @@ export function createTableCell(text: string, rowspan: number, colspan: number):
   return {
     type: 'tableCell',
     props: { ...cellDefaults, rowspan, colspan },
-    content: text ? [{ type: 'text', text, styles: {} }] : [],
+    content: text ? [plainText(text)] : [],
   }
 }
 

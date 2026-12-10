@@ -8,7 +8,8 @@
 | --- | --- |
 | Редактор | [editor/index.ts](src/editor/index.ts) экспортирует `TextEditor` и типы документа. [TextEditor.tsx](src/editor/TextEditor.tsx) монтирует Tiptap, подключает события ввода и публикует снимки после транзакций. [extensions.ts](src/editor/extensions.ts) определяет схему и расширения. |
 | Модель | [noteDocument.ts](src/editor/model/noteDocument.ts) регистрирует `paragraph`, `heading`, `image`, `file` и `table`, проверяет общую форму, уникальность UUID v7 и пустой `children`. [Конвертер](src/editor/model/noteDocumentConverter.ts) переводит внешний массив в Tiptap JSON и обратно. |
-| Абзац | [editor/paragraph](src/editor/paragraph/) владеет формой текста, узлом и командами Enter/Backspace. [plainTextPaste.ts](src/editor/plainTextPaste.ts) обрабатывает обычную текстовую вставку. |
+| Абзац | [editor/paragraph](src/editor/paragraph/) владеет моделью абзаца, узлом и командами Enter/Backspace. [plainTextPaste.ts](src/editor/plainTextPaste.ts) обрабатывает обычную текстовую вставку. |
+| Форматирование текста | [editor/inlineText](src/editor/inlineText/) владеет форматом текстовых фрагментов, преобразованием стилей в marks, командами и кнопками форматирования. |
 | Заголовок | [editor/heading](src/editor/heading/) владеет проверкой уровня, форматом блока, узлом и переходом в абзац по Enter. |
 | Тип текстового блока | [textBlockType.ts](src/editor/blockType/textBlockType.ts) вычисляет подходящие блоки по выделению и применяет преобразование одной транзакцией. [TextBlockTypeSelector.tsx](src/editor/blockType/TextBlockTypeSelector.tsx) показывает состояние в шапке вне прокручиваемого документа. |
 | Изображение | [editor/image](src/editor/image/) владеет моделью, узлом и представлением картинки и разбирает изображения во вставленном HTML. |

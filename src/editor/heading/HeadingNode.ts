@@ -1,10 +1,12 @@
 import { Node } from '@tiptap/core'
 import { TextSelection } from '@tiptap/pm/state'
+import { inlineFormattingGroup } from '../inlineText/marks'
 
 export const HeadingNode = Node.create({
   name: 'heading',
   group: 'block',
   content: 'text*',
+  marks: inlineFormattingGroup,
 
   addAttributes() {
     return {

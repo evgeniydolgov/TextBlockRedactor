@@ -7,9 +7,11 @@ import { useAttachmentInsertion } from './attachments/useAttachmentInsertion'
 import { TextBlockTypeSelector } from './blockType/TextBlockTypeSelector'
 import { getTextBlockTypeStatus, setTextBlockType } from './blockType/textBlockType'
 import { pasteCodeBlockText } from './codeBlock/CodeBlockNode'
+import { InlineFormattingControls } from './inlineText/InlineFormattingControls'
+import { getInlineFormattingStatus, toggleInlineStyle } from './inlineText/formatting'
 import { noteDocumentToTiptap, tiptapToNoteDocument } from './model/noteDocumentConverter'
 import { normalizeNoteDocument, type NoteDocument } from './model/noteDocument'
-import { pastePlainText } from './plainTextPaste'
+import { pastePlainText, stripExternalTextMarks } from './plainTextPaste'
 import { pasteTable } from './table'
 import styles from './TextEditor.module.css'
 
@@ -44,6 +46,7 @@ export function TextEditor({ initialContent, allowCodeBlockCreation = true, onCh
         },
       },
       handlePaste: pastePlainText,
+      transformPasted: stripExternalTextMarks,
     },
     onTransaction: ({ transaction, appendedTransactions }) => {
       insertion.map(transaction)
@@ -61,6 +64,22 @@ export function TextEditor({ initialContent, allowCodeBlockCreation = true, onCh
       : 'unavailable',
   })
 
+  const formatting = useEditorState({
+    editor,
+    selector: ({ editor: currentEditor }) => currentEditor
+      ? getInlineFormattingStatus(currentEditor.state, allowCodeBlockCreation)
+      : undefined,
+  })
+
+  useLayoutEffect(() => {
+    if (!editor || allowCodeBlockCreation) return
+    const { state, view } = editor
+    const code = state.schema.marks.code
+    if (state.storedMarks && code.isInSet(state.storedMarks)) {
+      view.dispatch(state.tr.removeStoredMark(code))
+    }
+  }, [editor, allowCodeBlockCreation])
+
   useLayoutEffect(() => {
     if (!editor || !uploads) return
     return uploads.attachEditor((type, blockId, fileId) => editor.commands.command(updateFileId(type, blockId, fileId, '')))
@@ -68,15 +87,25 @@ export function TextEditor({ initialContent, allowCodeBlockCreation = true, onCh
 
   return (
     <div className={styles.editor}>
-      <TextBlockTypeSelector
-        value={blockType ?? 'unavailable'}
-        allowCodeBlockCreation={allowCodeBlockCreation}
-        onSelect={type => {
-          if (editor && setTextBlockType(editor.state, editor.view.dispatch, type, allowCodeBlockCreation)) {
-            editor.view.focus()
-          }
-        }}
-      />
+      <header className={styles.header}>
+        <TextBlockTypeSelector
+          value={blockType ?? 'unavailable'}
+          allowCodeBlockCreation={allowCodeBlockCreation}
+          onSelect={type => {
+            if (editor && setTextBlockType(editor.state, editor.view.dispatch, type, allowCodeBlockCreation)) {
+              editor.view.focus()
+            }
+          }}
+        />
+        <InlineFormattingControls
+          status={formatting ?? undefined}
+          onToggle={style => {
+            if (editor && toggleInlineStyle(editor.state, editor.view.dispatch, style, allowCodeBlockCreation)) {
+              editor.view.focus()
+            }
+          }}
+        />
+      </header>
       <div className={styles.document}>
         <EditorContent editor={editor} />
         {insertion.error && <p role="alert">{insertion.error}</p>}

@@ -1,0 +1,68 @@
+import type { JSONContent } from '@tiptap/core'
+import { isRecord } from '../model/blockModel'
+import { equalJson } from '../model/jsonValue'
+
+export const inlineStyleNames = ['bold', 'italic', 'underline', 'strike', 'code'] as const
+export type InlineStyle = typeof inlineStyleNames[number]
+export type InlineStyles = Partial<Record<InlineStyle, true>>
+export type InlineText = { type: 'text'; text: string; styles: InlineStyles }
+export type PlainText = { type: 'text'; text: string; styles: Record<string, never> }
+
+const isInlineStyle = (name: string): name is InlineStyle =>
+  inlineStyleNames.some(style => style === name)
+
+function isTextPart(part: unknown): part is InlineText {
+  return isRecord(part) && part.type === 'text' && typeof part.text === 'string' &&
+    isRecord(part.styles) && Object.entries(part.styles).every(([name, value]) => isInlineStyle(name) && value === true) &&
+    (part.styles.code !== true || Object.keys(part.styles).length === 1)
+}
+
+export function isPlainTextPart(part: unknown): part is PlainText {
+  return isTextPart(part) && Object.keys(part.styles).length === 0
+}
+
+export function plainText(text = ''): PlainText {
+  return { type: 'text', text, styles: {} }
+}
+
+function canonicalize(parts: InlineText[]): InlineText[] {
+  const result: InlineText[] = []
+  for (const part of parts) {
+    if (!part.text) continue
+    const previous = result.at(-1)
+    if (previous && equalJson(previous.styles, part.styles)) {
+      previous.text += part.text
+    } else {
+      result.push({ type: 'text', text: part.text, styles: { ...part.styles } })
+    }
+  }
+  return result.length ? result : [plainText()]
+}
+
+export function normalizeInlineText(content: unknown, invalid: (reason: string) => never): InlineText[] {
+  if (!Array.isArray(content)) return invalid('content должен быть массивом')
+  const parts: unknown[] = Array.from(content)
+  if (!parts.every(isTextPart)) return invalid('неподдерживаемый текстовый фрагмент или сочетание стилей')
+  return canonicalize(parts)
+}
+
+export function sameInlineText(left: InlineText[], right: InlineText[]): boolean {
+  return equalJson(left, right) || equalJson(canonicalize(left), canonicalize(right))
+}
+
+export function inlineTextToNodes(parts: InlineText[]): JSONContent[] {
+  return parts.filter(part => part.text).map(part => {
+    const marks = inlineStyleNames.filter(name => part.styles[name]).map(type => ({ type }))
+    return { type: 'text', text: part.text, ...(marks.length > 0 && { marks }) }
+  })
+}
+
+export function inlineTextFromNode(node: JSONContent): InlineText[] {
+  return canonicalize((node.content ?? []).map(part => {
+    const styles: InlineStyles = {}
+    for (const mark of part.marks ?? []) {
+      if (isInlineStyle(mark.type)) styles[mark.type] = true
+    }
+    return { type: 'text', text: part.text ?? '', styles }
+  }))
+}

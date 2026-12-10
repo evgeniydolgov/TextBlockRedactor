@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { version } from 'uuid'
-import { createParagraph, normalizeNoteDocument, type DividerBlock, type FileBlock, type ImageBlock } from '../noteDocument'
+import { createParagraph, normalizeNoteDocument, sameBlock, type DividerBlock, type FileBlock, type ImageBlock } from '../noteDocument'
 import { noteDocumentToTiptap, tiptapToNoteDocument } from '../noteDocumentConverter'
 
 const firstId = '019a0000-0000-7000-8000-000000000001'
@@ -20,6 +20,53 @@ const file = (id: string, url = 'file-123'): FileBlock => ({
 const divider = (id: string): DividerBlock => ({ id, type: 'divider', props: {}, children: [] })
 
 describe('NoteDocument ↔ Tiptap JSON', () => {
+  it.each([
+    ['paragraph', createParagraph(firstId).props],
+    ['heading', { ...createParagraph(firstId).props, level: 6 }],
+    ['quote', undefined],
+    ['bulletListItem', undefined],
+    ['numberedListItem', {}],
+    ['checkListItem', { checked: true }],
+  ])('roundtrips canonical formatting for %s', (type, props) => {
+    const raw = {
+      id: firstId, type, ...(props === undefined ? {} : { props }), children: [],
+      content: [
+        { type: 'text', text: 'a', styles: {} },
+        { type: 'text', text: 'b', styles: { bold: true, italic: true } },
+        { type: 'text', text: '', styles: {} },
+        { type: 'text', text: 'c', styles: { italic: true, bold: true } },
+        { type: 'text', text: 'd', styles: { underline: true, strike: true } },
+        { type: 'text', text: 'e', styles: { code: true } },
+      ],
+    }
+    const normalized = normalizeNoteDocument([raw])
+    expect(tiptapToNoteDocument(noteDocumentToTiptap(normalized))).toEqual([{
+      ...raw,
+      content: [raw.content[0], { ...raw.content[1], text: 'bc' }, ...raw.content.slice(4)],
+    }])
+    expect(raw.content[1].text).toBe('b')
+  })
+
+  it.each([{ code: true, bold: true }, { italic: false }, { textColor: 'red' }])(
+    'rejects invalid inline styles %j at the block position',
+    styles => {
+      expect(() => normalizeNoteDocument([{
+        ...createParagraph(firstId),
+        content: [{ type: 'text', text: 'a', styles }],
+      }])).toThrow(/Блок 1:.*стил/)
+    },
+  )
+
+  it('compares formatting by canonical boundaries rather than by raw fragments', () => {
+    const block = {
+      ...createParagraph(firstId),
+      content: [{ type: 'text' as const, text: 'ab', styles: { bold: true as const } }],
+    }
+    const split = { ...block, content: ['a', 'b'].map(text => ({ ...block.content[0], text })) }
+    expect(sameBlock(block, split)).toBe(true)
+    expect(sameBlock(block, createParagraph(firstId, 'ab'))).toBe(false)
+  })
+
   it('roundtrips code whitespace and preserves absent and explicit properties', () => {
     const text = '\tline one\n\n  line two\n'
     const blocks = normalizeNoteDocument([

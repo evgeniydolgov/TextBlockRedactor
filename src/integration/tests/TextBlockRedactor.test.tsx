@@ -110,15 +110,17 @@ async function selectParagraph(index: number) {
 
 async function selectTextRange(start: Element, startOffset: number, end: Element, endOffset: number) {
   const textbox = host.querySelector<HTMLElement>('[role="textbox"]')!
-  textbox.focus()
   const range = document.createRange()
   range.setStart(start.firstChild!, startOffset)
   range.setEnd(end.firstChild!, endOffset)
-  const selection = window.getSelection()!
-  selection.removeAllRanges()
-  selection.addRange(range)
-  document.dispatchEvent(new Event('selectionchange'))
-  await act(async () => { textbox.dispatchEvent(new Event('mouseup', { bubbles: true })) })
+  await act(async () => {
+    textbox.focus()
+    const selection = window.getSelection()!
+    selection.removeAllRanges()
+    selection.addRange(range)
+    document.dispatchEvent(new Event('selectionchange'))
+    textbox.dispatchEvent(new Event('mouseup', { bubbles: true }))
+  })
   return textbox
 }
 
@@ -133,7 +135,211 @@ async function flushDebounce() {
   await act(async () => { await vi.advanceTimersByTimeAsync(1000) })
 }
 
+function formatButton(label: string) {
+  return host.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!
+}
+
 describe('TextBlockRedactor', () => {
+  it('keeps marks between text block types and undoes conversion to plain code', async () => {
+    const source = {
+      ...paragraph(firstId, 'Текст'),
+      content: [{ type: 'text' as const, text: '\tТекст\n', styles: { bold: true as const, italic: true as const } }],
+    }
+    const onChange = vi.fn()
+    prepareSelection()
+    await act(async () => root.render(<TextBlockRedactor noteId="styled-conversion" blocks={[source]} onChange={onChange} />))
+    const textbox = await selectParagraph(0)
+    for (const type of ['2', '6', 'quote', 'checkListItem']) {
+      await chooseBlockType(type)
+      expect(onChange.mock.lastCall?.[0][0]).toMatchObject({ id: firstId, content: source.content })
+      expect(textbox.querySelector('strong em, em strong')?.textContent).toBe('\tТекст\n')
+    }
+    const previous = onChange.mock.lastCall?.[0]
+    await chooseBlockType('codeBlock')
+    expect(onChange.mock.lastCall?.[0]).toEqual([{
+      id: firstId, type: 'codeBlock', props: { language: 'text' }, children: [],
+      content: [{ type: 'text', text: '\tТекст\n', styles: {} }],
+    }])
+    await act(async () => textbox.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true })))
+    expect(onChange.mock.lastCall?.[0]).toEqual(previous)
+
+    await act(async () => formatButton('Встроенный код').click())
+    expect(textbox.querySelector('code')?.textContent).toBe('\tТекст\n')
+    expect(textbox.querySelector('strong, em')).toBeNull()
+    expect(formatButton('Жирный').disabled).toBe(true)
+    await act(async () => textbox.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true })))
+    expect(onChange.mock.lastCall?.[0]).toEqual(previous)
+  })
+
+  it('formats a mixed selection in one undo step and sends one batch', async () => {
+    const source = [{
+      ...paragraph(firstId, 'abcd'),
+      content: [{ type: 'text', text: 'ab', styles: {} }, { type: 'text', text: 'cd', styles: { bold: true } }],
+    }, table(secondId), {
+      id: '019a0000-0000-7000-8000-000000000004', type: 'codeBlock', children: [],
+      content: [{ type: 'text', text: 'keep', styles: {} }],
+    }, heading(thirdId, 'wxyz', 1)]
+    const updateBlock = vi.fn(async () => undefined)
+    const updateBlocksOperations = vi.fn(async () => undefined)
+    const deliver = createRestDelivery({ updateBlock, updateBlocksOperations })
+    const onChange = vi.fn()
+    const noteId = 'mixed-styles'
+    prepareSelection()
+    vi.useFakeTimers()
+    await act(async () => root.render(<TextBlockRedactor {...{ noteId, deliver, onChange }} blocks={source} />))
+    const first = host.querySelector(`[data-block-id="${firstId}"]`)!
+    const last = host.querySelector('h1')!
+    const textbox = await selectTextRange(first, 1, last, 2)
+    const editor = (textbox as HTMLElement & { editor: Editor }).editor
+    const { from, to } = editor.state.selection
+    const button = formatButton('Жирный')
+    expect(button.getAttribute('aria-pressed')).toBe('mixed')
+    await act(async () => {
+      expect(button.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }))).toBe(false)
+      button.click()
+    })
+    const styled = [
+      { ...source[0], content: [{ type: 'text', text: 'a', styles: {} }, { type: 'text', text: 'bcd', styles: { bold: true } }] },
+      source[1], source[2],
+      { ...source[3], content: [{ type: 'text', text: 'wx', styles: { bold: true } }, { type: 'text', text: 'yz', styles: {} }] },
+    ]
+    expect(onChange).toHaveBeenCalledExactlyOnceWith(styled)
+    expect(editor.state.selection).toMatchObject({ from, to })
+    expect(button.getAttribute('aria-pressed')).toBe('true')
+
+    await act(async () => { button.focus(); button.click() })
+    expect(onChange).toHaveBeenCalledTimes(2)
+    expect(first.querySelector('strong')).toBeNull()
+    expect(last.querySelector('strong')).toBeNull()
+    expect(editor.state.selection).toMatchObject({ from, to })
+    expect(document.activeElement).toBe(textbox)
+    await act(async () => textbox.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true })))
+    expect(onChange).toHaveBeenCalledTimes(3)
+    expect(onChange.mock.lastCall?.[0]).toEqual(styled)
+    await flushDebounce()
+    expect(updateBlock).not.toHaveBeenCalled()
+    expect(updateBlocksOperations).toHaveBeenCalledExactlyOnceWith({
+      noteId,
+      operations: [
+        { operation: 'DELETE', ids: source.map(block => block.id) },
+        { operation: 'CREATE', blocks: styled, position: { before: null, after: null } },
+      ],
+    })
+
+    await act(async () => { editor.commands.selectAll() })
+    await act(async () => formatButton('Курсив').click())
+    expect(first.querySelector('em')).not.toBeNull()
+    expect(last.querySelector('em')).not.toBeNull()
+    expect(textbox.querySelector('table em, pre em')).toBeNull()
+  })
+
+  it('uses stored marks and stops creating inline code when the flag is turned off', async () => {
+    const source = [paragraph(firstId, 'ab')]
+    const onChange = vi.fn()
+    const renderNote = (allowCodeBlockCreation: boolean) => root.render(
+      <TextBlockRedactor noteId="style-cursor" blocks={source} {...{ allowCodeBlockCreation, onChange }} />,
+    )
+    prepareSelection()
+    await act(async () => renderNote(true))
+    const text = host.querySelector('p')!
+    const textbox = await selectTextRange(text, 1, text, 1)
+    const editor = (textbox as HTMLElement & { editor: Editor }).editor
+    await act(async () => formatButton('Курсив').click())
+    expect(onChange).not.toHaveBeenCalled()
+    await act(async () => editor.view.dispatch(editor.state.tr.insertText('i')))
+    expect(text.querySelector('em')?.textContent).toBe('i')
+    await act(async () => formatButton('Встроенный код').click())
+    expect(editor.state.storedMarks?.map(mark => mark.type.name)).toEqual(['code'])
+    expect(onChange).toHaveBeenCalledTimes(1)
+    await act(async () => renderNote(false))
+    expect(formatButton('Встроенный код').disabled).toBe(true)
+    expect(editor.state.storedMarks?.map(mark => mark.type.name)).not.toContain('code')
+    await act(async () => editor.view.dispatch(editor.state.tr.insertText('x')))
+    expect(text.querySelector('code')).toBeNull()
+
+    const paste = new Event('paste', { bubbles: true, cancelable: true })
+    Object.defineProperty(paste, 'clipboardData', { value: { getData: (type: string) => type === 'text/plain' ? 'P' : '' } })
+    await selectTextRange(text.querySelector('em')!, 0, text.querySelector('em')!, 1)
+    await act(async () => textbox.dispatchEvent(paste))
+    expect(text.textContent).toBe('aPxb')
+    expect(text.querySelector('em')).toBeNull()
+  })
+
+  it('roundtrips all five styles in the Notes block DTO with inline code creation disabled', async () => {
+    const source: ParagraphBlock = {
+      ...paragraph(firstId, ''),
+      content: [
+        { type: 'text', text: 'code', styles: { code: true } },
+        { type: 'text', text: 'txt', styles: { italic: true, underline: true, strike: true } },
+      ],
+    }
+    const noteId = '019a0000-0000-7000-8000-000000000010'
+    let serverBlock: NoteDocument[number] & { noteId: string; position: number; version: number } = {
+      ...source, noteId, position: 0, version: 1,
+    }
+    const drafts = createLocalDraftStore(memoryStorage())
+    const updateBlock = vi.fn(async (_id: string, block: NoteDocument[number] & { noteId: string }) => {
+      serverBlock = { ...block, position: serverBlock.position, version: serverBlock.version + 1 }
+      return serverBlock
+    })
+    const updateBlocksOperations = vi.fn(async () => undefined)
+    const deliver = createRestDelivery({ updateBlock, updateBlocksOperations })
+    const renderNote = (blocks: readonly unknown[]) => root.render(
+      <TextBlockRedactor blocks={blocks} {...{ noteId, drafts, deliver }} allowCodeBlockCreation={false} />,
+    )
+    const reopen = async (blocks: readonly unknown[]) => {
+      await act(async () => root.unmount())
+      root = createRoot(host)
+      await act(async () => renderNote(blocks))
+    }
+    prepareSelection()
+    vi.useFakeTimers()
+    await act(async () => renderNote([serverBlock]))
+    const code = host.querySelector<HTMLElement>('[role="textbox"] code')!
+    const textbox = await selectTextRange(code, 1, code, 1)
+    const editor = (textbox as HTMLElement & { editor: Editor }).editor
+    await act(async () => editor.view.dispatch(editor.state.tr.insertText('X')))
+    expect(code.textContent).toBe('cXode')
+    await selectTextRange(code, 5, code, 5)
+    await act(async () => editor.view.dispatch(editor.state.tr.insertText('!')))
+    expect(code.textContent).toBe('cXode')
+    await flushDebounce()
+    const confirmed: ParagraphBlock = {
+      ...source,
+      content: [
+        { type: 'text', text: 'cXode', styles: { code: true } },
+        { type: 'text', text: '!', styles: {} },
+        source.content[1],
+      ],
+    }
+    expect(updateBlock).toHaveBeenCalledExactlyOnceWith(firstId, { ...confirmed, noteId })
+    updateBlock.mockClear()
+
+    const struckText = host.querySelector('[role="textbox"] s')!
+    await selectTextRange(struckText, 0, struckText, 3)
+    expect(formatButton('Встроенный код').disabled).toBe(true)
+    await act(async () => formatButton('Жирный').click())
+    const formatted: ParagraphBlock = {
+      ...source,
+      content: [
+        ...confirmed.content.slice(0, 2),
+        { type: 'text', text: 'txt', styles: { ...source.content[1].styles, bold: true } },
+      ],
+    }
+    expect(drafts.read(noteId)[0].document).toEqual([formatted])
+    await reopen([serverBlock])
+    expect(host.querySelector('[role="textbox"] code')?.textContent).toBe('cXode')
+    expect(host.querySelector('[role="textbox"] strong')?.textContent).toBe('txt')
+    await flushDebounce()
+    expect(updateBlock).toHaveBeenCalledExactlyOnceWith(firstId, { ...formatted, noteId })
+    expect(updateBlocksOperations).not.toHaveBeenCalled()
+    await reopen([serverBlock])
+    expect(host.querySelector('[role="textbox"] code')?.textContent).toBe('cXode')
+    for (const tag of ['strong', 'em', 'u', 's']) {
+      expect(host.querySelector(`[role="textbox"] ${tag}`)?.textContent).toBe('txt')
+    }
+  })
+
   it.each([
     ['first', [divider(firstId), paragraph(secondId, 'После')]],
     ['last', [paragraph(firstId, 'До'), divider(secondId)]],
@@ -410,12 +616,14 @@ describe('TextBlockRedactor', () => {
     const first = host.querySelector(`p[data-block-id="${firstId}"]`)!
     const second = host.querySelector(`h2[data-block-id="${secondId}"]`)!
     const textbox = host.querySelector<HTMLElement>('[role="textbox"]')!
-    textbox.focus()
-    const selection = window.getSelection()!
-    selection.removeAllRanges()
-    selection.setBaseAndExtent(second.firstChild!, 3, first.firstChild!, 1)
-    document.dispatchEvent(new Event('selectionchange'))
-    await act(async () => { textbox.dispatchEvent(new Event('mouseup', { bubbles: true })) })
+    await act(async () => {
+      textbox.focus()
+      const selection = window.getSelection()!
+      selection.removeAllRanges()
+      selection.setBaseAndExtent(second.firstChild!, 3, first.firstChild!, 1)
+      document.dispatchEvent(new Event('selectionchange'))
+      textbox.dispatchEvent(new Event('mouseup', { bubbles: true }))
+    })
     expect(blockTypeSelect().value).toBe('mixed')
     await chooseBlockType('4')
     expect(onChange.mock.lastCall?.[0]).toEqual([

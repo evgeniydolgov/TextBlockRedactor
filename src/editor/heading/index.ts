@@ -1,6 +1,7 @@
 import { isRecord, type BlockDefinition } from '../model/blockModel'
+import { sameInlineText } from '../inlineText/model'
 import { paragraphBlock } from '../paragraph'
-import { paragraphText, type ParagraphBlock } from '../paragraph/model'
+import type { ParagraphBlock } from '../paragraph/model'
 
 export const headingLevels = [1, 2, 3, 4, 5, 6] as const
 export type HeadingLevel = typeof headingLevels[number]
@@ -24,7 +25,7 @@ export const headingBlock: BlockDefinition<HeadingBlock> = {
     return toHeading(paragraphBlock.normalize(block, id, invalid), level)
   },
   sameData(left, right) {
-    return left.props.level === right.props.level && paragraphText(left) === paragraphText(right)
+    return left.props.level === right.props.level && sameInlineText(left.content, right.content)
   },
   toNode(block) {
     const node = paragraphBlock.toNode({ ...block, type: 'paragraph' })

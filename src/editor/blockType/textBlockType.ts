@@ -57,7 +57,10 @@ export function setTextBlockType(
     const id: string = node.attrs.id
     const attrs: Record<string, unknown> = { id }
     if (typeof type === 'number') attrs.level = type
-    if (type === 'codeBlock') attrs.props = { language: defaultCodeLanguage }
+    if (type === 'codeBlock') {
+      attrs.props = { language: defaultCodeLanguage }
+      transaction.removeMark(position + 1, position + node.nodeSize - 1)
+    }
     if (isSimpleTextBlockType(type)) {
       const sourceProps = node.type.name === 'codeBlock' || isSimpleTextBlockType(node.type.name)
         ? node.attrs.props
