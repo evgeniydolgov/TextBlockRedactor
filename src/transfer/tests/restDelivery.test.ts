@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { createParagraph, type FileBlock, type HeadingBlock, type ImageBlock, type NoteDocument } from '../../editor/model/noteDocument'
+import { createParagraph, type DividerBlock, type FileBlock, type HeadingBlock, type ImageBlock, type NoteDocument } from '../../editor/model/noteDocument'
 import { createRestDelivery, diffBlocks } from '../index'
 
 const id = (n: number) => `019a0000-0000-7000-8000-${String(n).padStart(12, '0')}`
@@ -17,6 +17,7 @@ const file = (n: number): FileBlock => ({
   props: { url: 'file-123', name: 'Документ.pdf', caption: 'Подпись', metadata: { size: 12, tags: ['важно', null] } },
   children: [],
 })
+const divider = (n: number): DividerBlock => ({ id: id(n), type: 'divider', props: {}, children: [] })
 
 function client() {
   return { updateBlock: vi.fn(async () => undefined), updateBlocksOperations: vi.fn(async () => undefined) }
@@ -30,6 +31,28 @@ async function deliver(base: NoteDocument, latest: NoteDocument, api = client())
 }
 
 describe('REST delivery (1.2)', () => {
+  it('skips an equal divider and PUTs only the adjacent changed paragraph', async () => {
+    const base: NoteDocument = [block(1), divider(2), block(3)]
+    expect(diffBlocks(base, structuredClone(base))).toBeNull()
+    const latest: NoteDocument = [block(1, 'changed'), base[1], base[2]]
+    const api = await deliver(base, latest)
+    expect(api.updateBlock).toHaveBeenCalledExactlyOnceWith(id(1), { ...latest[0], noteId: 'note-1' })
+    expect(api.updateBlocksOperations).not.toHaveBeenCalled()
+  })
+
+  it('includes the unchanged divider in a single replacement POST for changes on both sides', async () => {
+    const base: NoteDocument = [block(1), block(2), divider(3), block(4), block(5)]
+    const latest: NoteDocument = [base[0], block(2, 'before'), divider(3), block(4, 'after'), base[4]]
+    const api = await deliver(base, latest)
+    expect(api.updateBlock).not.toHaveBeenCalled()
+    expect(api.updateBlocksOperations).toHaveBeenCalledExactlyOnceWith({
+      noteId: 'note-1', operations: [
+        { operation: 'DELETE', ids: [id(2), id(3), id(4)] },
+        { operation: 'CREATE', blocks: latest.slice(1, 4), position: { after: id(1), before: id(5) } },
+      ],
+    })
+    expect(latest[2]).toEqual({ id: id(3), type: 'divider', props: {}, children: [] })
+  })
   it('PUTs a complete block when its type or heading level changes at the same position', async () => {
     for (const [before, after] of [
       [block(2), heading(2, 2)],

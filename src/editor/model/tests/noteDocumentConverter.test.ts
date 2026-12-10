@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { version } from 'uuid'
-import { createParagraph, normalizeNoteDocument, type FileBlock, type ImageBlock } from '../noteDocument'
+import { createParagraph, normalizeNoteDocument, type DividerBlock, type FileBlock, type ImageBlock } from '../noteDocument'
 import { noteDocumentToTiptap, tiptapToNoteDocument } from '../noteDocumentConverter'
 
 const firstId = '019a0000-0000-7000-8000-000000000001'
@@ -17,7 +17,41 @@ const file = (id: string, url = 'file-123'): FileBlock => ({
   children: [],
 })
 
+const divider = (id: string): DividerBlock => ({ id, type: 'divider', props: {}, children: [] })
+
 describe('NoteDocument ↔ Tiptap JSON', () => {
+  it('normalizes both divider input forms to the same content-free block', () => {
+    for (const input of [divider(firstId), { ...divider(firstId), content: [] }]) {
+      const normalized = normalizeNoteDocument([input])
+      expect(normalized).toEqual([divider(firstId)])
+      expect(normalized[0]).not.toHaveProperty('content')
+    }
+  })
+
+  it.each([
+    ['extra prop', { ...divider(firstId), props: { color: 'red' } }, /props/i],
+    ['nonempty content', { ...divider(firstId), content: [{ type: 'text', text: 'x' }] }, /content/i],
+    ['null content', { ...divider(firstId), content: null }, /content/i],
+    ['nested child', { ...divider(firstId), children: [createParagraph(secondId)] }, /children|вложенные/i],
+    ['invalid ID', divider('invalid'), /UUID v7/i],
+  ])('rejects a divider with %s', (_case, input, reason) => {
+    expect(() => normalizeNoteDocument([input])).toThrow(reason)
+  })
+
+  it('rejects divider IDs duplicated by another block type', () => {
+    expect(() => normalizeNoteDocument([createParagraph(firstId), divider(firstId)])).toThrow(/повторяющийся id/i)
+  })
+
+  it.each([
+    ['between paragraphs', [createParagraph(firstId, 'До'), divider(secondId), createParagraph(thirdId, 'После')]],
+    ['first', [divider(firstId), createParagraph(secondId, 'После')]],
+    ['last', [createParagraph(firstId, 'До'), divider(secondId)]],
+    ['only', [divider(firstId)]],
+  ] as const)('roundtrips divider %s without inserting paragraphs', (_case, blocks) => {
+    const tiptap = noteDocumentToTiptap([...blocks])
+    expect(tiptap.content?.map(node => node.type)).toEqual(blocks.map(block => block.type))
+    expect(tiptapToNoteDocument(tiptap)).toEqual(blocks)
+  })
   it('roundtrips H1 through H6 with their levels, text, IDs and positions', () => {
     const headings = normalizeNoteDocument(Array.from({ length: 6 }, (_, index) => ({
       id: `019a0000-0000-7000-8000-${String(index + 1).padStart(12, '0')}`,

@@ -21,6 +21,17 @@ function paragraph(id: string, text = '') {
 }
 
 describe('blocks to note document boundary', () => {
+  it('normalizes a server divider and removes only its server fields and empty content', () => {
+    const source = [paragraph(firstId, 'До'), {
+      id: secondId, type: 'divider', props: {}, content: [], children: [],
+      noteId: 'note', position: 2, createdAt: 'yesterday', updatedAt: 'today',
+    }, paragraph(thirdId, 'После')]
+    const original = structuredClone(source)
+    expect(blocksToNoteDocument(source)).toEqual([
+      createParagraph(firstId, 'До'), { id: secondId, type: 'divider', props: {}, children: [] }, createParagraph(thirdId, 'После'),
+    ])
+    expect(source).toEqual(original)
+  })
   it('preserves order and IDs, joins text fragments, and excludes server fields without mutating input', () => {
     const blocks = [
       { ...paragraph(secondId), position: 99, noteId: 'other', createdAt: 'yesterday', updatedAt: 'today', content: [

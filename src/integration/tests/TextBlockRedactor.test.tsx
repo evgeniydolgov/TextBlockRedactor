@@ -5,7 +5,7 @@ import type { Editor } from '@tiptap/core'
 import { createRoot } from 'react-dom/client'
 import type { Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { FileBlock, HeadingBlock, ImageBlock, NoteDocument, ParagraphBlock } from '../../editor'
+import type { DividerBlock, FileBlock, HeadingBlock, ImageBlock, NoteDocument, ParagraphBlock } from '../../editor'
 import { createLocalDraftStore, createRestDelivery, DeliveryRejected, type DraftStore } from '../../transfer'
 import { memoryStorage } from '../../demo/memoryStorage'
 import { TextBlockRedactor } from '../TextBlockRedactor'
@@ -23,6 +23,8 @@ const image = (id: string, url = ''): ImageBlock => ({
 const file = (id: string, url: string, name?: string, caption?: string): FileBlock => ({
   id, type: 'file', props: { url, ...(name === undefined ? {} : { name }), ...(caption === undefined ? {} : { caption }), metadata: { reviewed: true, pages: [1, 2] } }, children: [],
 })
+
+const divider = (id: string): DividerBlock => ({ id, type: 'divider', props: {}, children: [] })
 
 function paragraph(id: string, text: string): ParagraphBlock {
   return {
@@ -132,6 +134,75 @@ async function flushDebounce() {
 }
 
 describe('TextBlockRedactor', () => {
+  it.each([
+    ['first', [divider(firstId), paragraph(secondId, 'После')]],
+    ['last', [paragraph(firstId, 'До'), divider(secondId)]],
+    ['only', [divider(firstId)]],
+  ] as const)('opens a divider %s without inserting a paragraph or publishing an edit', async (_case, source) => {
+    const onInitialDocument = vi.fn()
+    const onChange = vi.fn()
+    await act(async () => root.render(<TextBlockRedactor noteId={`divider-${_case}`} blocks={[...source]} onInitialDocument={onInitialDocument} onChange={onChange} />))
+    const textbox = host.querySelector<HTMLElement>('[role="textbox"]')!
+    expect([...textbox.children].map(element => element.tagName.toLowerCase())).toEqual(source.map(block => block.type === 'divider' ? 'hr' : 'p'))
+    expect(textbox.querySelector('hr')?.getAttribute('data-block-id')).toBe(source.find(block => block.type === 'divider')?.id)
+    expect(onInitialDocument).toHaveBeenCalledExactlyOnceWith(source)
+    expect(onChange).not.toHaveBeenCalled()
+  })
+
+  it('opens a server divider between paragraphs, edits adjacent text, and reopens the confirmed snapshot', async () => {
+    const source = [paragraph(firstId, 'До'), { ...divider(secondId), content: [], noteId: 'divider-server', position: 2 }, paragraph(thirdId, 'После')]
+    const normalized = [paragraph(firstId, 'До'), divider(secondId), paragraph(thirdId, 'После')]
+    const original = structuredClone(source)
+    const drafts = createLocalDraftStore(memoryStorage())
+    const deliver = vi.fn(async () => undefined)
+    const onInitialDocument = vi.fn()
+    const onChange = vi.fn()
+    prepareSelection()
+    await act(async () => root.render(<TextBlockRedactor noteId="divider-server" blocks={source} drafts={drafts} deliver={deliver} onInitialDocument={onInitialDocument} onChange={onChange} />))
+    const textbox = host.querySelector<HTMLElement>('[role="textbox"]')!
+    expect([...textbox.children].map(element => element.tagName.toLowerCase())).toEqual(['p', 'hr', 'p'])
+    expect(textbox.querySelector('hr')?.getAttribute('data-block-id')).toBe(secondId)
+    expect(onInitialDocument).toHaveBeenCalledExactlyOnceWith(normalized)
+    expect(onChange).not.toHaveBeenCalled()
+    vi.useFakeTimers()
+    await pasteIntoParagraph(0, 'Изменено')
+    const edited = [paragraph(firstId, 'Изменено'), divider(secondId), paragraph(thirdId, 'После')]
+    expect(onChange).toHaveBeenCalledExactlyOnceWith(edited)
+    expect(drafts.read('divider-server')[0].document).toEqual(edited)
+    await flushDebounce()
+    expect(deliver).toHaveBeenCalledExactlyOnceWith('divider-server', { kind: 'edit', block: edited[0] })
+    expect(drafts.read('divider-server')).toEqual([])
+    await act(async () => root.unmount())
+    root = createRoot(host)
+    onInitialDocument.mockClear()
+    onChange.mockClear()
+    await act(async () => root.render(<TextBlockRedactor noteId="divider-server" blocks={edited} onInitialDocument={onInitialDocument} onChange={onChange} />))
+    expect(onInitialDocument).toHaveBeenCalledExactlyOnceWith(edited)
+    expect(host.querySelector('hr')?.getAttribute('data-block-id')).toBe(secondId)
+    expect(renderedParagraphs()).toEqual([{ id: firstId, text: 'Изменено' }, { id: thirdId, text: 'После' }])
+    expect(onChange).not.toHaveBeenCalled()
+    expect(source).toEqual(original)
+  })
+
+  it('restores a divider and adjacent text from a draft against the server base', async () => {
+    const server = [paragraph(firstId, 'До'), divider(secondId), paragraph(thirdId, 'После')]
+    const restored = [paragraph(firstId, 'Правка'), divider(secondId), paragraph(thirdId, 'После')]
+    const drafts = createLocalDraftStore(memoryStorage())
+    const writeId = drafts.open('divider-draft').write(restored)
+    const deliver = vi.fn(async () => undefined)
+    const onInitialDocument = vi.fn()
+    const onChange = vi.fn()
+    vi.useFakeTimers()
+    await act(async () => root.render(<TextBlockRedactor noteId="divider-draft" blocks={server} drafts={drafts} deliver={deliver} onInitialDocument={onInitialDocument} onChange={onChange} />))
+    expect(renderedParagraphs()).toEqual([{ id: firstId, text: 'Правка' }, { id: thirdId, text: 'После' }])
+    expect(host.querySelector('hr')?.getAttribute('data-block-id')).toBe(secondId)
+    expect(onInitialDocument).toHaveBeenCalledExactlyOnceWith(restored)
+    expect(onChange).not.toHaveBeenCalled()
+    expect(drafts.read('divider-draft')[0]).toMatchObject({ writeId, document: restored })
+    await flushDebounce()
+    expect(deliver).toHaveBeenCalledExactlyOnceWith('divider-draft', { kind: 'edit', block: restored[0] })
+    expect(drafts.read('divider-draft')).toEqual([])
+  })
   it('shows an accessible native type selector with paragraph and six heading levels', async () => {
     await act(async () => root.render(<TextBlockRedactor noteId="selector" blocks={[paragraph(firstId, 'Текст')]} />))
     const select = blockTypeSelect()

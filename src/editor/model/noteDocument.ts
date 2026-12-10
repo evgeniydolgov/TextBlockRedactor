@@ -1,3 +1,4 @@
+import { dividerBlock } from '../divider'
 import { fileBlock } from '../file'
 import { headingBlock } from '../heading'
 import { isBlockId } from '../identity/blockIdentity'
@@ -7,6 +8,7 @@ import { tableBlock } from '../table'
 import { isRecord, type BlockDefinition } from './blockModel'
 
 export { createParagraph, type ParagraphBlock } from '../paragraph'
+export type { DividerBlock } from '../divider'
 export type { FileBlock } from '../file'
 export type { HeadingBlock, HeadingLevel } from '../heading'
 export type { ImageBlock } from '../image'
@@ -18,6 +20,7 @@ const definitions = {
   image: imageBlock,
   file: fileBlock,
   table: tableBlock,
+  divider: dividerBlock,
 }
 
 export type BlockType = keyof typeof definitions
