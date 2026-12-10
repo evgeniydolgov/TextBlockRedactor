@@ -5,6 +5,7 @@ import { isBlockId } from '../identity/blockIdentity'
 import { imageBlock } from '../image'
 import { paragraphBlock } from '../paragraph'
 import { tableBlock } from '../table'
+import { defineSimpleTextBlock } from '../textBlock/model'
 import { isRecord, type BlockDefinition } from './blockModel'
 
 export { createParagraph, type ParagraphBlock } from '../paragraph'
@@ -17,6 +18,10 @@ export type { TableBlock } from '../table'
 const definitions = {
   paragraph: paragraphBlock,
   heading: headingBlock,
+  quote: defineSimpleTextBlock('quote'),
+  bulletListItem: defineSimpleTextBlock('bulletListItem'),
+  numberedListItem: defineSimpleTextBlock('numberedListItem'),
+  checkListItem: defineSimpleTextBlock('checkListItem'),
   image: imageBlock,
   file: fileBlock,
   table: tableBlock,

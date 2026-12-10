@@ -1,0 +1,59 @@
+.quote {
+  margin: 0;
+  min-block-size: 1.6em;
+  border-inline-start: 3px solid currentColor;
+  padding-inline-start: 12px;
+}
+
+.bulletListItem,
+.numberedListItem {
+  position: relative;
+  min-block-size: 1.6em;
+  padding-inline-start: 3em;
+}
+
+.bulletListItem::before,
+.numberedListItem::before {
+  position: absolute;
+  inset-inline-start: 0;
+  inline-size: 2.5em;
+  text-align: end;
+}
+
+.bulletListItem::before {
+  content: '•';
+}
+
+.numberedListItem::before {
+  content: attr(data-list-number) '.';
+}
+
+.check {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.checkContent {
+  flex: 1;
+  min-inline-size: 0;
+  min-block-size: 1.6em;
+}
+
+.bulletListItem[data-text-alignment='center'],
+.numberedListItem[data-text-alignment='center'],
+.check[data-text-alignment='center'] {
+  text-align: center;
+}
+
+.bulletListItem[data-text-alignment='right'],
+.numberedListItem[data-text-alignment='right'],
+.check[data-text-alignment='right'] {
+  text-align: right;
+}
+
+.bulletListItem[data-text-alignment='justify'],
+.numberedListItem[data-text-alignment='justify'],
+.check[data-text-alignment='justify'] {
+  text-align: justify;
+}

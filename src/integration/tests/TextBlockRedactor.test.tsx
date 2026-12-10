@@ -207,16 +207,77 @@ describe('TextBlockRedactor', () => {
     expect(deliver).toHaveBeenCalledExactlyOnceWith('divider-draft', { kind: 'edit', block: restored[0] })
     expect(drafts.read('divider-draft')).toEqual([])
   })
-  it('shows an accessible native type selector with paragraph and six heading levels', async () => {
+  it('shows an accessible native type selector with all supported text types', async () => {
     await act(async () => root.render(<TextBlockRedactor noteId="selector" blocks={[paragraph(firstId, 'Текст')]} />))
     const select = blockTypeSelect()
-    expect(select.options.length).toBe(7)
     expect([...select.options].map(option => [option.value, option.textContent])).toEqual([
       ['paragraph', 'Абзац'],
       ...Array.from({ length: 6 }, (_, index) => [String(index + 1), `Заголовок ${index + 1}`]),
+      ['quote', 'Цитата'],
+      ['bulletListItem', 'Маркированный список'],
+      ['numberedListItem', 'Нумерованный список'],
+      ['checkListItem', 'Чек-лист'],
     ])
     expect(select.value).toBe('paragraph')
     expect(select.closest('header')?.nextElementSibling?.contains(host.querySelector('[role="textbox"]'))).toBe(true)
+  })
+
+  it('opens, edits and reopens a mixed note with optional text-block props', async () => {
+    const id = (n: number) => `019a0000-0000-7000-8000-${String(n).padStart(12, '0')}`
+    const make = (n: number, type: 'quote' | 'bulletListItem' | 'numberedListItem' | 'checkListItem') => ({
+      id: id(n), type, content: paragraph(id(n), `Блок ${n}`).content, children: [],
+    })
+    const input = [
+      { ...make(1, 'numberedListItem'), props: { start: 4 } },
+      make(2, 'numberedListItem'),
+      { ...make(3, 'quote'), props: { textColor: 'red' } },
+      make(4, 'numberedListItem'),
+      make(5, 'bulletListItem'),
+      make(6, 'checkListItem'),
+      make(7, 'quote'),
+    ]
+    const deliver = vi.fn(async () => {})
+    const onChange = vi.fn()
+    const initial = vi.fn()
+    const noteId = 'mixed-text-blocks'
+    prepareSelection()
+    vi.useFakeTimers()
+    await act(async () => root.render(<TextBlockRedactor
+      noteId={noteId} blocks={input} deliver={deliver} onChange={onChange} onInitialDocument={initial}
+    />))
+    expect(initial).toHaveBeenCalledExactlyOnceWith(input)
+    expect(onChange).not.toHaveBeenCalled()
+    expect([...host.querySelectorAll('[data-list-number]')].map(node => node.getAttribute('data-list-number')))
+      .toEqual(['4', '5', '1'])
+
+    const checkbox = host.querySelector<HTMLInputElement>('input[type=checkbox]')!
+    expect(checkbox.checked).toBe(false)
+    await act(async () => checkbox.click())
+    const updated = input.map(block => block.id === id(6) ? { ...block, props: { checked: true } } : block)
+    expect(onChange).toHaveBeenCalledExactlyOnceWith(updated)
+    await flushDebounce()
+    expect(deliver).toHaveBeenCalledExactlyOnceWith(noteId, { kind: 'edit', block: updated[5] })
+
+    await act(async () => root.unmount())
+    root = createRoot(host)
+    await act(async () => root.render(<TextBlockRedactor noteId={noteId} blocks={updated} onChange={onChange} />))
+    expect(host.querySelector<HTMLInputElement>('input[type=checkbox]')!.checked).toBe(true)
+    const first = host.querySelector(`[data-block-id="${id(2)}"]`)!
+    const last = host.querySelector(`[data-block-id="${id(4)}"]`)!
+    const textbox = await selectTextRange(first, 1, last, 3)
+    expect(blockTypeSelect().value).toBe('mixed')
+    await chooseBlockType('bulletListItem')
+    const converted = updated.map((block, index) => index >= 1 && index <= 3
+      ? { ...block, type: 'bulletListItem' }
+      : block)
+    expect(onChange).toHaveBeenCalledTimes(2)
+    expect(onChange).toHaveBeenLastCalledWith(converted)
+    await chooseBlockType('bulletListItem')
+    expect(onChange).toHaveBeenCalledTimes(2)
+    await act(async () => {
+      textbox.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', code: 'KeyZ', ctrlKey: true, bubbles: true }))
+    })
+    expect(onChange).toHaveBeenLastCalledWith(updated)
   })
 
   it('switches one block between paragraph and heading levels without changing its ID or text', async () => {

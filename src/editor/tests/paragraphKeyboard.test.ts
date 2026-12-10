@@ -28,6 +28,29 @@ function blocks(editor: Editor) {
 }
 
 describe('paragraph keyboard shortcuts', () => {
+  it.each([
+    ['bulletListItem', {}],
+    ['numberedListItem', { start: 5 }],
+    ['checkListItem', { checked: true }],
+  ])('continues %s and turns the new empty item into a paragraph', (type, props) => {
+    const source = normalizeNoteDocument([{ ...createParagraph(firstId, 'Пункт'), type, props }])
+    const editor = new Editor({ extensions: editorExtensions, content: noteDocumentToTiptap(source) })
+    try {
+      editor.commands.setTextSelection(editor.state.doc.firstChild!.nodeSize - 1)
+      expect(editor.commands.keyboardShortcut('Enter')).toBe(true)
+      const [original, next] = tiptapToNoteDocument(editor.getJSON())
+      expect(original).toEqual(source[0])
+      expect(next).toMatchObject({ type, content: [{ text: '' }] })
+      expect(next).not.toHaveProperty('props')
+      expect(next.id).not.toBe(firstId)
+      expect(validate(next.id) && version(next.id) === 7).toBe(true)
+      expect(editor.commands.keyboardShortcut('Enter')).toBe(true)
+      expect(tiptapToNoteDocument(editor.getJSON())).toEqual([source[0], createParagraph(next.id)])
+    } finally {
+      editor.destroy()
+    }
+  })
+
   it('creates a new paragraph with a fresh UUID after Enter at the end of a heading', () => {
     const heading = {
       id: firstId, type: 'heading',

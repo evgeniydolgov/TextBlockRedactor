@@ -1,10 +1,18 @@
 import { headingLevels, isHeadingLevel } from '../heading'
+import { isSimpleTextBlockType, simpleTextBlockTypes, type SimpleTextBlockType } from '../textBlock/model'
 import type { TextBlockType, TextBlockTypeStatus } from './textBlockType'
 import styles from './TextBlockTypeSelector.module.css'
 
 type Props = {
   value: TextBlockTypeStatus
   onSelect: (type: TextBlockType) => void
+}
+
+const labels: Record<SimpleTextBlockType, string> = {
+  quote: 'Цитата',
+  bulletListItem: 'Маркированный список',
+  numberedListItem: 'Нумерованный список',
+  checkListItem: 'Чек-лист',
 }
 
 export function TextBlockTypeSelector({ value, onSelect }: Props) {
@@ -18,7 +26,7 @@ export function TextBlockTypeSelector({ value, onSelect }: Props) {
           disabled={value === 'unavailable'}
           onChange={event => {
             const option = event.currentTarget.value
-            if (option === 'paragraph') {
+            if (option === 'paragraph' || isSimpleTextBlockType(option)) {
               onSelect(option)
             } else {
               const level = Number(option)
@@ -30,6 +38,7 @@ export function TextBlockTypeSelector({ value, onSelect }: Props) {
           {value === 'mixed' && <option value="mixed" disabled>Разные типы</option>}
           <option value="paragraph">Абзац</option>
           {headingLevels.map(level => <option key={level} value={level}>Заголовок {level}</option>)}
+          {simpleTextBlockTypes.map(type => <option key={type} value={type}>{labels[type]}</option>)}
         </select>
       </label>
     </header>
