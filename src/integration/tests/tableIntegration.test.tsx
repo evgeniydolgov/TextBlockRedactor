@@ -140,15 +140,16 @@ describe('TextBlockRedactor table integration', () => {
     expect(renderedTable()?.querySelectorAll('tr')[2].cells[0].textContent).toBe('Перенос\nстроки')
   })
 
-  it('pastes ordinary text and inserts a line break inside one cell without changing the grid', async () => {
+  it('pastes a URL as plain text and inserts a line break inside one cell without changing the grid', async () => {
     const source = [createParagraph(firstId, 'До'), table(), createParagraph(lastId, 'После')]
     const onChange = vi.fn<(document: NoteDocument) => void>()
     await act(async () => root.render(<TextBlockRedactor noteId="cell-lines" blocks={source} onChange={onChange} />))
     const from = cellTextPosition(2, 0)
-    await paste('', { from, to: from + 'Перенос\nстроки'.length })
+    const url = 'https://example.test'
+    await paste('', { from, to: from + 'Перенос\nстроки'.length }, [], url)
     const afterPaste = onChange.mock.lastCall?.[0]
     expect(afterPaste?.[1].type === 'table' && afterPaste[1].content.rows[2].cells[0].content).toEqual([
-      { type: 'text', text: 'plain fallback', styles: {} },
+      { type: 'text', text: url, styles: {} },
     ])
 
     await act(async () => {
@@ -157,7 +158,7 @@ describe('TextBlockRedactor table integration', () => {
     })
     const changed = onChange.mock.lastCall?.[0]
     expect(changed?.[1].type === 'table' && changed[1].content.rows[2].cells[0].content).toEqual([
-      { type: 'text', text: 'plain fallback\nnext', styles: {} },
+      { type: 'text', text: `${url}\nnext`, styles: {} },
     ])
     expect(changed?.[1].type === 'table' && changed[1].content.rows.map(row => row.cells.length)).toEqual([1, 3, 2])
     expect(changed?.[0]).toEqual(source[0])

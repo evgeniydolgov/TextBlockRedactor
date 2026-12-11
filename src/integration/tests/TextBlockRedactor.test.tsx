@@ -127,11 +127,14 @@ async function selectTextRange(start: Element, startOffset: number, end: Element
   return textbox
 }
 
-async function pasteIntoParagraph(index: number, text: string) {
-  const textbox = await selectParagraph(index)
+async function pasteText(textbox: HTMLElement, text: string) {
   const paste = new Event('paste', { bubbles: true, cancelable: true })
   Object.defineProperty(paste, 'clipboardData', { value: { getData: (type: string) => type === 'text/plain' ? text : '' } })
   await act(async () => { textbox.dispatchEvent(paste) })
+}
+
+async function pasteIntoParagraph(index: number, text: string) {
+  await pasteText(await selectParagraph(index), text)
 }
 
 async function flushDebounce() {
@@ -264,7 +267,7 @@ describe('TextBlockRedactor', () => {
     expect(onChange.mock.lastCall?.[0]).toEqual([before, edited])
   })
 
-  it('opens mixed inline links and preserves labels when the address cannot be opened', async () => {
+  it('opens a styled inline link on click, preserves drag selection and keeps invalid addresses inert', async () => {
     const long = 'https://example.test/'.padEnd(1001, 'a')
     const label = [{ type: 'text' as const, text: 'Подпись', styles: { bold: true as const } }]
     const before: ParagraphBlock = {
@@ -287,16 +290,134 @@ describe('TextBlockRedactor', () => {
     await act(async () => root.render(<TextBlockRedactor noteId="stored-links" blocks={[before, after]} onChange={onChange} />))
     const textbox = await selectParagraph(0)
     expect(textbox.querySelectorAll('a')).toHaveLength(1)
-    expect(textbox.querySelector('a strong')?.textContent).toBe('Подпись')
+    const caption = textbox.querySelector('a strong')!
+    expect(caption.textContent).toBe('Подпись')
     const longParagraph = textbox.querySelector(`[data-block-id="${secondId}"]`)!
     expect(longParagraph.textContent).toContain(`Подпись — ${long}`)
     expect(longParagraph.querySelector('a')).toBeNull()
+    const open = vi.spyOn(window, 'open').mockImplementation(() => null)
+    const mouse = (type: string, clientX = 0) =>
+      new MouseEvent(type, { bubbles: true, cancelable: true, detail: 1, clientX })
+    const click = mouse('click')
+    await act(async () => { caption.dispatchEvent(click) })
+    expect(click.defaultPrevented).toBe(true)
+    expect(open).toHaveBeenCalledExactlyOnceWith('https://example.test', '_blank', 'noopener,noreferrer')
+
+    await act(async () => { caption.dispatchEvent(mouse('pointerdown')) })
+    await selectTextRange(caption, 0, caption, 4)
+    const dragClick = mouse('click', 20)
+    await act(async () => {
+      caption.dispatchEvent(mouse('pointermove', 20))
+      caption.dispatchEvent(dragClick)
+      longParagraph.querySelector('span[data-tbr-link]')!.dispatchEvent(mouse('click'))
+    })
+    expect(dragClick.defaultPrevented).toBe(true)
+    expect(window.getSelection()?.toString()).toBe('Подп')
+    expect(open).toHaveBeenCalledTimes(1)
     expect(onChange).not.toHaveBeenCalled()
     for (const type of ['2', 'quote', 'paragraph']) {
       await chooseBlockType(type)
       expect(onChange.mock.lastCall?.[0][0]).toMatchObject({ id: firstId, content: before.content })
       expect(textbox.querySelector('a strong')?.textContent).toBe('Подпись')
     }
+  })
+
+  it('pastes a 1000-character URL, isolates undo and reopens the link from draft and delivery', async () => {
+    const noteId = 'paste-link'
+    const prefix = { type: 'text' as const, text: 'До ', styles: { bold: true as const } }
+    const suffix = { type: 'text' as const, text: ' после', styles: { italic: true as const } }
+    const original: ParagraphBlock = {
+      ...paragraph(secondId, ''), content: [prefix, { type: 'text', text: 'замена', styles: {} }, suffix],
+    }
+    const first = paragraph(firstId, 'Первый')
+    const href = 'https://www.youtube.com/watch?v='.padEnd(1000, 'a')
+    const edited: ParagraphBlock = {
+      ...original, content: [prefix, { type: 'link', href, content: [{ type: 'text', text: href, styles: {} }] }, suffix],
+    }
+    let server = { ...original, noteId, position: 1 }
+    const drafts = createLocalDraftStore(memoryStorage())
+    const onChange = vi.fn()
+    const updateBlock = vi.fn(async (_id: string, block: NoteDocument[number] & { noteId: string }) => {
+      if (block.type !== 'paragraph') throw new Error('Expected a paragraph')
+      server = { ...block, position: 1 }
+    })
+    const updateBlocksOperations = vi.fn(async () => undefined)
+    const deliver = createRestDelivery({ updateBlock, updateBlocksOperations })
+    const renderNote = () => root.render(<TextBlockRedactor blocks={[first, server]} {...{ noteId, onChange, deliver, drafts }} />)
+    const reopen = async () => {
+      await act(async () => root.unmount())
+      root = createRoot(host)
+      await act(async () => renderNote())
+      expect(renderedParagraphs().map(block => block.id)).toEqual([firstId, secondId])
+      expect(host.querySelector('p a')?.getAttribute('href')).toBe(href)
+      expect(host.querySelector('p a')?.textContent).toBe(href)
+    }
+    prepareSelection()
+    vi.useFakeTimers()
+    await act(async () => renderNote())
+    const textbox = host.querySelector<HTMLElement>('[role="textbox"]')!
+    const editor = (textbox as HTMLElement & { editor: Editor }).editor
+    const pasteURL = async () => {
+      const from = editor.state.doc.firstChild!.nodeSize + 1 + prefix.text.length
+      await act(async () => { editor.commands.setTextSelection({ from, to: from + 'замена'.length }) })
+      await pasteText(textbox, `  ${href}  `)
+    }
+    const undo = () => act(async () => {
+      textbox.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true }))
+    })
+    await pasteURL()
+    expect(onChange).toHaveBeenCalledExactlyOnceWith([first, edited])
+    await act(async () => editor.view.dispatch(editor.state.tr.insertText('!')))
+    expect(textbox.querySelector('p a')?.textContent).toBe(href)
+    expect(renderedParagraphs()[1].text).toBe(`До ${href}! после`)
+    await undo()
+    expect(onChange.mock.lastCall?.[0]).toEqual([first, edited])
+    await undo()
+    expect(onChange.mock.lastCall?.[0]).toEqual([first, original])
+
+    await pasteURL()
+    expect(drafts.read(noteId)[0].document).toEqual([first, edited])
+    await reopen()
+    await flushDebounce()
+    expect(updateBlock).toHaveBeenCalledExactlyOnceWith(secondId, { ...edited, noteId })
+    expect(updateBlocksOperations).not.toHaveBeenCalled()
+    expect(drafts.read(noteId)).toHaveLength(0)
+    await reopen()
+  })
+
+  it.each([
+    ['a 1001-character URL', 'https://example.test/'.padEnd(1001, 'a')],
+    ['an invalid URL', 'https://'],
+    ['an unsupported scheme', 'mailto:hi@example.test'],
+    ['text with an URL', 'See https://example.test'],
+    ['multiple URLs', 'https://example.test https://example.org'],
+  ])('pastes %s as the complete original text', async (_, text) => {
+    prepareSelection()
+    await act(async () => root.render(<TextBlockRedactor noteId="plain-link-paste" blocks={[paragraph(firstId, 'Текст')]} />))
+    await pasteIntoParagraph(0, text)
+    expect(renderedParagraphs()).toEqual([{ id: firstId, text }])
+    expect(host.querySelector('p a')).toBeNull()
+  })
+
+  it('keeps URL paste plain in code blocks and across block boundaries', async () => {
+    const href = 'https://example.test'
+    const code: CodeBlock = {
+      id: thirdId, type: 'codeBlock', props: { language: 'text' }, children: [],
+      content: [{ type: 'text', text: 'Код', styles: {} }],
+    }
+    prepareSelection()
+    await act(async () => root.render(<TextBlockRedactor
+      noteId="plain-link-contexts" blocks={[paragraph(firstId, 'Один'), paragraph(secondId, 'Два'), code]}
+    />))
+    const cell = host.querySelector('pre code')!
+    const textbox = await selectTextRange(cell, 0, cell, 3)
+    await pasteText(textbox, href)
+    expect(cell.textContent).toBe(href)
+    const [first, second] = textbox.querySelectorAll('p')
+    await selectTextRange(first, 1, second, 1)
+    await pasteText(textbox, href)
+    expect(renderedParagraphs()[0].text).toBe(`О${href}ва`)
+    expect(textbox.querySelector('a')).toBeNull()
   })
 
   it('resets one color across blocks from the keyboard, skips inline code and undoes the batch', async () => {

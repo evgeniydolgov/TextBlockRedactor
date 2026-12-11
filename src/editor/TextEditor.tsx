@@ -13,6 +13,7 @@ import { InlineColorControls } from './inlineText/InlineColorControls'
 import { useInlineColorSelection } from './inlineText/useInlineColorSelection'
 import { applyLinkFields, getLinkControls } from './link/commands'
 import { LinkControls } from './link/LinkControls'
+import { pasteLink } from './link/paste'
 import { noteDocumentToTiptap, tiptapToNoteDocument } from './model/noteDocumentConverter'
 import { normalizeNoteDocument, type NoteDocument } from './model/noteDocument'
 import { pastePlainText, stripExternalTextMarks } from './plainTextPaste'
@@ -51,7 +52,7 @@ export function TextEditor({ initialContent, allowCodeBlockCreation = true, onCh
             pasteTable(view, event, setTableNotice) || insertion.events.paste(view, event)
         },
       },
-      handlePaste: pastePlainText,
+      handlePaste: (view, event) => pasteLink(view, event) || pastePlainText(view, event),
       transformPasted: stripExternalTextMarks,
     },
     onTransaction: ({ transaction, appendedTransactions }) => {

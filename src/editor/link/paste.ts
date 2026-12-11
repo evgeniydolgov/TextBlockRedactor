@@ -1,0 +1,26 @@
+import { TextSelection } from '@tiptap/pm/state'
+import type { EditorView } from '@tiptap/pm/view'
+import { isolateHistory } from '../history'
+import { openableHref } from './url'
+
+export function pasteLink(view: EditorView, event: ClipboardEvent): boolean {
+  const { state } = view
+  const { selection, schema } = state
+  if (!(selection instanceof TextSelection)) return false
+
+  const { $from, $to } = selection
+  const link = schema.marks.link
+  if ($from.depth !== 1 || !$from.sameParent($to) || !$from.parent.type.allowsMarkType(link)) return false
+
+  const href = openableHref(event.clipboardData?.getData('text/plain') ?? '')
+  if (!href) return false
+
+  const text = schema.text(href, [link.create({ href })])
+  const transaction = isolateHistory(state.tr)
+    .replaceSelectionWith(text, false)
+    .setStoredMarks([])
+    .setMeta('paste', true)
+    .setMeta('uiEvent', 'paste')
+  view.dispatch(transaction.scrollIntoView())
+  return true
+}
