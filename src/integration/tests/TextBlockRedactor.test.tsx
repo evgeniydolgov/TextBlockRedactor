@@ -340,6 +340,8 @@ describe('formatted HTML clipboard paste', () => {
     ])
     expect(snapshot[3].id).not.toBe(firstId)
     expect(editor.state.selection.$from.parentOffset).toBe('Пункт'.length)
+    await act(async () => textbox.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'z', ctrlKey: true })))
+    expect(onChange.mock.lastCall?.[0]).toEqual([source])
   })
 
   it('uses the existing text fallback for HTML with an image and no upload handler', async () => {

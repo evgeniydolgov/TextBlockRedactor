@@ -67,7 +67,12 @@ export function insertBlockFragment(
       const attrs = useTailId ? tail.attrs : right.attrs
       inserted[last] = paragraph.create(attrs, tail.content.append(trailing))
     } else {
-      const attrs = keptLeftId && left === right ? { ...right.attrs, id: null } : right.attrs
+      let attrs = right.attrs
+      if (keptLeftId && left === right) {
+        // A later identity repair would be recorded after the isolated paste's history boundary.
+        const id = options.formattedText ? normalizeBlockIds([...currentIds, ...ids, null]).at(-1) : null
+        attrs = { ...attrs, id }
+      }
       inserted.push(right.type.create(attrs, trailing, right.marks))
     }
   }
