@@ -6,6 +6,7 @@ import { isolateHistory } from './history'
 
 export type FragmentPart = { type: 'text'; text: string } | { type: 'block'; create(id: string): Node }
 export type InsertionTarget = { event: 'paste'; selection: Selection } | { event: 'paste' | 'drop'; position: number }
+export type FormattedFragmentEdges = { openStart: boolean; openEnd: boolean; mergeEmptyLeading?: boolean }
 
 export function insertBlockFragment(
   view: EditorView,
@@ -14,7 +15,7 @@ export function insertBlockFragment(
   options: {
     stageSources?: (blockIds: readonly string[]) => () => void
     continueInParagraph?: boolean
-    formattedText?: true | { openStart: boolean; openEnd: boolean }
+    formattedText?: true | FormattedFragmentEdges
   } = {},
 ) {
   const { state } = view
@@ -46,7 +47,8 @@ export function insertBlockFragment(
   let keptLeftId = false
   const edges = typeof options.formattedText === 'object' ? options.formattedText : undefined
   if (left?.type === paragraph && inserted[0].type === paragraph &&
-      (!options.formattedText || inserted[0].content.size) && (!edges || (edges.openStart && leading?.size))) {
+      (!options.formattedText || inserted[0].content.size) &&
+      (!edges || (edges.openStart && (edges.mergeEmptyLeading || leading?.size)))) {
     inserted[0] = paragraph.create(left.attrs, leading?.append(inserted[0].content))
     keptLeftId = true
   } else if (left && leading?.size) {

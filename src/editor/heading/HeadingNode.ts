@@ -2,6 +2,7 @@ import { Node } from '@tiptap/core'
 import { TextSelection } from '@tiptap/pm/state'
 import { inlineFormattingGroup } from '../inlineText/marks'
 import { linkMarkName } from '../link/markModel'
+import { blockColorAttributes } from '../textBlock/blockColors'
 import { textAlignmentAttribute } from '../textAlignment/model'
 
 export const HeadingNode = Node.create({
@@ -12,6 +13,7 @@ export const HeadingNode = Node.create({
 
   addAttributes() {
     return {
+      ...blockColorAttributes,
       id: { default: null, rendered: false, parseHTML: () => null },
       level: { default: 1, rendered: false, parseHTML: element => Number(element.tagName.slice(1)) },
       textAlignment: textAlignmentAttribute,

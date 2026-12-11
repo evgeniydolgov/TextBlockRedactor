@@ -3,7 +3,7 @@ import { TextSelection } from '@tiptap/pm/state'
 import type { EditorView } from '@tiptap/pm/view'
 import { localFiles } from '../attachments/localFiles'
 import { isolateHistory } from '../history'
-import { insertBlockFragment } from '../insertBlockFragment'
+import { insertBlockFragment, type FormattedFragmentEdges } from '../insertBlockFragment'
 import { openableHref } from '../link/url'
 import { stripExternalTextMarks } from '../plainTextPaste'
 import { parseFormattedHtml } from '../htmlPaste/parseHtml'
@@ -38,7 +38,7 @@ function applyBlocks(
   view: EditorView,
   blocks: readonly Node[],
   allowCode: boolean,
-  edges: true | { openStart: boolean; openEnd: boolean },
+  edges: true | FormattedFragmentEdges,
 ) {
   const { schema, selection } = view.state
   return insertBlockFragment(view, blocks.map(block => ({
@@ -74,13 +74,14 @@ export function pasteFormattedClipboard(view: EditorView, event: ClipboardEvent,
 
   const html = clipboard.getData('text/html')
   if (!html) return false
-  const blocks = parseFormattedHtml(html, view.dom.ownerDocument, schema)
-  if (!blocks?.length) return false
+  const parsed = parseFormattedHtml(html, view.dom.ownerDocument, schema)
+  if (!parsed) return false
+  const { blocks, inline, edges } = parsed
   const [first] = blocks
-  if (blocks.length === 1 && first.type === schema.nodes.paragraph && first.content.size && canInsertInline) {
+  if (inline && canInsertInline) {
     if (isBareUrl(first, clipboard.getData('text/plain'))) return false
     return applyInline(view, first.content, allowCode)
   }
 
-  return applyBlocks(view, blocks, allowCode, true)
+  return applyBlocks(view, blocks, allowCode, edges)
 }

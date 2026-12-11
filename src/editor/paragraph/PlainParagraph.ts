@@ -1,6 +1,7 @@
 import Paragraph from '@tiptap/extension-paragraph'
 import { inlineFormattingGroup } from '../inlineText/marks'
 import { linkMarkName } from '../link/markModel'
+import { blockColorAttributes } from '../textBlock/blockColors'
 import { textAlignmentAttribute } from '../textAlignment/model'
 import { joinWithPreviousParagraph, splitParagraph } from './paragraphCommands'
 
@@ -9,6 +10,7 @@ export const PlainParagraph = Paragraph.extend({
 
   addAttributes() {
     return {
+      ...blockColorAttributes,
       textAlignment: textAlignmentAttribute,
       id: {
         default: null,

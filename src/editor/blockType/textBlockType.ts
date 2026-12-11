@@ -4,6 +4,7 @@ import type { EditorState, Transaction } from '@tiptap/pm/state'
 import { defaultCodeLanguage } from '../codeBlock/model'
 import { isHeadingLevel, type HeadingLevel } from '../heading'
 import { createParagraph } from '../paragraph'
+import { isBlockColor } from '../textBlock/blockColors'
 import { commonTextBlockProps, isSimpleTextBlockType, type SimpleTextBlockType } from '../textBlock/model'
 import { getTextAlignment, hasAlignmentAttribute, supportsTextAlignment } from '../textAlignment/model'
 import { selectedTopLevelBlocks } from './selectedTopLevelBlocks'
@@ -49,18 +50,24 @@ export function setTextBlockType(
     const id: string = node.attrs.id
     const attrs: Record<string, unknown> = { id }
     const alignment = getTextAlignment(node)
+    const sourceProps = hasAlignmentAttribute(node.type.name)
+      ? {
+          ...createParagraph(id, '', alignment ?? null).props,
+          textColor: node.attrs.textColor,
+          backgroundColor: node.attrs.backgroundColor,
+        }
+      : node.attrs.props
     if (typeof type === 'number') attrs.level = type
-    if (hasAlignmentAttribute(nodeType.name) && supportsTextAlignment(node.type.name)) {
-      attrs.textAlignment = alignment ?? null
+    if (hasAlignmentAttribute(nodeType.name)) {
+      if (supportsTextAlignment(node.type.name)) attrs.textAlignment = alignment ?? null
+      if (isBlockColor(sourceProps?.textColor)) attrs.textColor = sourceProps.textColor
+      if (isBlockColor(sourceProps?.backgroundColor)) attrs.backgroundColor = sourceProps.backgroundColor
     }
     if (type === 'codeBlock') {
       attrs.props = { language: defaultCodeLanguage }
       transaction.removeMark(position + 1, position + node.nodeSize - 1)
     }
     if (isSimpleTextBlockType(type)) {
-      const sourceProps = node.type.name === 'codeBlock' || isSimpleTextBlockType(node.type.name)
-        ? node.attrs.props
-        : createParagraph(id, '', alignment ?? null).props
       attrs.props = commonTextBlockProps(type, sourceProps)
     }
     transaction.setNodeMarkup(position, nodeType, attrs)
