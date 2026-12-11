@@ -12,10 +12,14 @@ export const HeadingNode = Node.create({
 
   addAttributes() {
     return {
-      id: { default: null, rendered: false },
-      level: { default: 1, rendered: false },
+      id: { default: null, rendered: false, parseHTML: () => null },
+      level: { default: 1, rendered: false, parseHTML: element => Number(element.tagName.slice(1)) },
       textAlignment: textAlignmentAttribute,
     }
+  },
+
+  parseHTML() {
+    return [1, 2, 3, 4, 5, 6].map(level => ({ tag: `h${level}` }))
   },
 
   renderHTML({ node, HTMLAttributes }) {

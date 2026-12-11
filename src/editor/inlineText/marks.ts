@@ -4,20 +4,20 @@ import { displayColor } from './colorPalette'
 
 export const inlineFormattingGroup = 'inlineFormatting'
 
-const tags: Record<InlineStyle, string> = {
-  bold: 'strong',
-  italic: 'em',
-  underline: 'u',
-  strike: 's',
-  code: 'code',
+const tags: Record<InlineStyle, readonly [string, ...string[]]> = {
+  bold: ['strong', 'b'],
+  italic: ['em', 'i'],
+  underline: ['u'],
+  strike: ['s', 'del', 'strike'],
+  code: ['code'],
 }
 
 const booleanMarks = inlineStyleNames.map(name => Mark.create({
   name,
   group: inlineFormattingGroup,
   ...(name === 'code' && { excludes: inlineFormattingGroup, inclusive: false, code: true }),
-  parseHTML: () => [{ tag: tags[name] }],
-  renderHTML: () => [tags[name], 0],
+  parseHTML: () => tags[name].map(tag => ({ tag })),
+  renderHTML: () => [tags[name][0], 0],
 }))
 
 const colorMarks = inlineColors.map(name => Mark.create({

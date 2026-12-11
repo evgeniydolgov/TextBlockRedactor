@@ -2,6 +2,7 @@ import { Node } from '@tiptap/core'
 import { TextSelection, Plugin } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import { ReactNodeViewRenderer } from '@tiptap/react'
+import { parsePreparedListItem } from '../htmlPaste/listStructure'
 import { inlineFormattingGroup } from '../inlineText/marks'
 import { linkMarkName } from '../link/markModel'
 import { CheckListItemView } from './CheckListItemView'
@@ -16,8 +17,8 @@ const SimpleTextNode = Node.create({
 
   addAttributes() {
     return {
-      id: { default: null, rendered: false },
-      props: { default: null, rendered: false },
+      id: { default: null, rendered: false, parseHTML: () => null },
+      props: { default: null, rendered: false, parseHTML: () => null },
     }
   },
 
@@ -38,6 +39,10 @@ const SimpleTextNode = Node.create({
 const QuoteNode = SimpleTextNode.extend({ name: 'quote' })
 
 const ListItemNode = SimpleTextNode.extend({
+  parseHTML() {
+    return [{ tag: 'div', getAttrs: element => parsePreparedListItem(element, this.name) }]
+  },
+
   addKeyboardShortcuts() {
     return {
       Enter: () => {

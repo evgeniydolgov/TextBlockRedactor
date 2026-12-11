@@ -1,7 +1,8 @@
-import type { Node } from '@tiptap/pm/model'
+import type { Node, ResolvedPos } from '@tiptap/pm/model'
 import { Selection } from '@tiptap/pm/state'
 import type { EditorView } from '@tiptap/pm/view'
 import { normalizeBlockIds } from './identity/blockIdentity'
+import { isolateHistory } from './history'
 
 export type FragmentPart = { type: 'text'; text: string } | { type: 'block'; create(id: string): Node }
 export type InsertionTarget = { event: 'paste'; selection: Selection } | { event: 'paste' | 'drop'; position: number }
@@ -13,15 +14,18 @@ export function insertBlockFragment(
   options: {
     stageSources?: (blockIds: readonly string[]) => () => void
     continueInParagraph?: boolean
+    formattedText?: boolean
   } = {},
 ) {
   const { state } = view
   const { paragraph } = state.schema.nodes
   const $from = 'position' in target ? state.doc.resolve(target.position) : target.selection.$from
   const $to = 'selection' in target ? target.selection.$to : $from
-  if ([$from, $to].some(position => position.depth > 0 && position.parent.type !== paragraph)) return false
-  const left = $from.parent.type === paragraph ? $from.parent : undefined
-  const right = $to.parent.type === paragraph ? $to.parent : undefined
+  const isTextEdge = ({ parent, depth }: ResolvedPos) => parent.type === paragraph ||
+    (options.formattedText && depth === 1 && parent.isTextblock && !parent.type.spec.code)
+  if (!parts.length || [$from, $to].some(position => position.depth > 0 && !isTextEdge(position))) return false
+  const left = isTextEdge($from) ? $from.parent : undefined
+  const right = isTextEdge($to) ? $to.parent : undefined
   const start = left ? $from.before() : $from.pos
   const end = right ? $to.after() : $to.pos
   const leading = left?.content.cut(0, $from.parentOffset)
@@ -40,11 +44,12 @@ export function insertBlockFragment(
   })
 
   let keptLeftId = false
-  if (left && inserted[0].type === paragraph) {
+  if (left?.type === paragraph && inserted[0].type === paragraph &&
+      (!options.formattedText || inserted[0].content.size)) {
     inserted[0] = paragraph.create(left.attrs, leading?.append(inserted[0].content))
     keptLeftId = true
   } else if (left && leading?.size) {
-    inserted.unshift(paragraph.create(left.attrs, leading))
+    inserted.unshift(left.copy(leading))
     keptLeftId = true
   }
 
@@ -52,12 +57,18 @@ export function insertBlockFragment(
   const afterInsertion = start + inserted.reduce((size, node) => size + node.nodeSize, 0)
   const cursor = afterInsertion - (inserted[last].isTextblock ? 1 : 0)
   if (right && trailing?.size) {
-    if (inserted[last].type === paragraph) {
+    if (right.type === paragraph && inserted[last].type === paragraph &&
+        (!options.formattedText || inserted[last].content.size)) {
       const tail = inserted[last]
-      const attrs = tail.attrs.id || (keptLeftId && left === right) ? tail.attrs : right.attrs
+      const leftMerge = last === 0 && keptLeftId
+      const useTailId = options.formattedText
+        ? leftMerge || (keptLeftId && left === right)
+        : tail.attrs.id || (keptLeftId && left === right)
+      const attrs = useTailId ? tail.attrs : right.attrs
       inserted[last] = paragraph.create(attrs, tail.content.append(trailing))
     } else {
-      inserted.push(paragraph.create(keptLeftId && left === right ? null : right.attrs, trailing))
+      const attrs = keptLeftId && left === right ? { ...right.attrs, id: null } : right.attrs
+      inserted.push(right.type.create(attrs, trailing, right.marks))
     }
   }
   if (options.continueInParagraph && end === state.doc.content.size && !inserted.at(-1)?.isTextblock) {
@@ -65,6 +76,7 @@ export function insertBlockFragment(
   }
 
   const transaction = state.tr.replaceWith(start, end, inserted)
+  if (options.formattedText) isolateHistory(transaction).setStoredMarks([])
   if (target.event === 'paste') {
     transaction.setMeta('paste', true)
     if ('selection' in target && state.selection.eq(target.selection)) {
@@ -80,7 +92,9 @@ export function insertBlockFragment(
   try {
     view.dispatch(transaction.setMeta('uiEvent', target.event))
   } finally {
-    accepted = view.state.doc.children.some(node => node.attrs.id === ids[0])
+    accepted = options.formattedText
+      ? view.state.doc !== state.doc
+      : view.state.doc.children.some(node => node.attrs.id === ids[0])
     if (!accepted) rollback?.()
   }
   return accepted

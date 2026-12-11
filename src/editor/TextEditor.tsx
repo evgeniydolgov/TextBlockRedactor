@@ -7,6 +7,7 @@ import { useAttachmentInsertion } from './attachments/useAttachmentInsertion'
 import { TextBlockTypeSelector } from './blockType/TextBlockTypeSelector'
 import { getTextBlockTypeStatus, setTextBlockType } from './blockType/textBlockType'
 import { pasteCodeBlockText } from './codeBlock/CodeBlockNode'
+import { pasteFormattedHtml, transformClipboardSlice } from './htmlPaste/paste'
 import { InlineFormattingControls } from './inlineText/InlineFormattingControls'
 import { getInlineColorsStatus, getInlineFormattingStatus, toggleInlineStyle } from './inlineText/formatting'
 import { InlineColorControls } from './inlineText/InlineColorControls'
@@ -16,7 +17,7 @@ import { LinkControls } from './link/LinkControls'
 import { pasteLink } from './link/paste'
 import { noteDocumentToTiptap, tiptapToNoteDocument } from './model/noteDocumentConverter'
 import { normalizeNoteDocument, type NoteDocument } from './model/noteDocument'
-import { pastePlainText, stripExternalTextMarks } from './plainTextPaste'
+import { pastePlainText } from './plainTextPaste'
 import { pasteTable } from './table'
 import { getTextAlignmentStatus, setTextAlignment } from './textAlignment/commands'
 import { TextAlignmentControls } from './textAlignment/TextAlignmentControls'
@@ -55,8 +56,9 @@ export function TextEditor({ initialContent, allowCodeBlockCreation = true, onCh
           )
         },
       },
-      handlePaste: (view, event) => pasteLink(view, event) || pastePlainText(view, event),
-      transformPasted: stripExternalTextMarks,
+      handlePaste: (view, event, slice) => pasteFormattedHtml(view, event, slice, allowCodeBlockCreation) ||
+        pasteLink(view, event) || pastePlainText(view, event),
+      transformPasted: transformClipboardSlice,
     },
     onTransaction: ({ transaction, appendedTransactions }) => {
       insertion.map(transaction)
