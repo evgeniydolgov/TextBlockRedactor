@@ -1,5 +1,6 @@
 import { isRecord, type BlockModel } from '../model/blockModel'
-import { normalizeInlineText, plainText, sameInlineText, type InlineText } from '../inlineText/model'
+import { inlineContentText, normalizeInlineContent, sameInlineContent, type InlineContent } from '../inlineText/content'
+import { plainText } from '../inlineText/model'
 import { isTextAlignment, type TextAlignment } from '../textAlignment/model'
 
 export type ParagraphBlock = {
@@ -10,7 +11,7 @@ export type ParagraphBlock = {
     backgroundColor: 'default'
     textAlignment?: TextAlignment
   }
-  content: InlineText[]
+  content: InlineContent[]
   children: []
 }
 
@@ -25,7 +26,7 @@ export function createParagraph(id: string, text = '', textAlignment: TextAlignm
 }
 
 export function paragraphText(block: Pick<ParagraphBlock, 'content'>): string {
-  return block.content.map(part => part.text).join('')
+  return inlineContentText(block.content)
 }
 
 export const paragraphModel: BlockModel<ParagraphBlock> = {
@@ -40,9 +41,9 @@ export const paragraphModel: BlockModel<ParagraphBlock> = {
     }
     return {
       ...createParagraph(id, '', isTextAlignment(textAlignment) ? textAlignment : null),
-      content: normalizeInlineText(content, invalid),
+      content: normalizeInlineContent(content, invalid),
     }
   },
   sameData: (left, right) => left.props.textAlignment === right.props.textAlignment &&
-    sameInlineText(left.content, right.content),
+    sameInlineContent(left.content, right.content),
 }

@@ -11,6 +11,8 @@ import { InlineFormattingControls } from './inlineText/InlineFormattingControls'
 import { getInlineColorsStatus, getInlineFormattingStatus, toggleInlineStyle } from './inlineText/formatting'
 import { InlineColorControls } from './inlineText/InlineColorControls'
 import { useInlineColorSelection } from './inlineText/useInlineColorSelection'
+import { applyLinkFields, getLinkControls } from './link/commands'
+import { LinkControls } from './link/LinkControls'
 import { noteDocumentToTiptap, tiptapToNoteDocument } from './model/noteDocumentConverter'
 import { normalizeNoteDocument, type NoteDocument } from './model/noteDocument'
 import { pastePlainText, stripExternalTextMarks } from './plainTextPaste'
@@ -80,6 +82,10 @@ export function TextEditor({ initialContent, allowCodeBlockCreation = true, onCh
     selector: ({ editor: currentEditor }) => currentEditor ? getInlineColorsStatus(currentEditor.state) : undefined,
   })
   const colorSelection = useInlineColorSelection(editor)
+  const links = useEditorState({
+    editor,
+    selector: ({ editor: currentEditor }) => currentEditor ? getLinkControls(currentEditor.state) : undefined,
+  })
 
   const alignment = useEditorState({
     editor,
@@ -135,6 +141,13 @@ export function TextEditor({ initialContent, allowCodeBlockCreation = true, onCh
             setTextAlignment(editor.state, editor.view.dispatch, value)
             editor.view.focus()
           }}
+        />
+        <LinkControls
+          state={links ?? undefined}
+          onSubmit={(target, fields) => editor
+            ? applyLinkFields(editor.state, editor.view.dispatch, target, fields)
+            : 'Редактор недоступен.'}
+          onClose={() => editor?.view.focus()}
         />
       </header>
       <div className={styles.document}>

@@ -4,7 +4,7 @@ import { textAlignmentAttribute } from '../textAlignment/model'
 import { joinWithPreviousParagraph, splitParagraph } from './paragraphCommands'
 
 export const PlainParagraph = Paragraph.extend({
-  marks: inlineFormattingGroup,
+  marks: `${inlineFormattingGroup} link`,
 
   addAttributes() {
     return {

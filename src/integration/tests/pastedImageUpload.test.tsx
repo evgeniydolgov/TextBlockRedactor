@@ -6,6 +6,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { validate, version } from 'uuid'
 import type { NoteDocument, ParagraphBlock } from '../../editor'
+import { paragraphText } from '../../editor/paragraph/model'
 import { createLocalDraftStore } from '../../transfer'
 import { TextBlockRedactor } from '../TextBlockRedactor'
 
@@ -95,8 +96,8 @@ describe('pasted image upload through TextBlockRedactor', () => {
     await paste(`<span>До</span><img src="${sourceA}" data-block-id="${foreignId}"><span>После</span>`, 'ignored plain', 3)
     const inserted = lastDocument(onChange)
     expect(inserted.map(block => block.type)).toEqual(['paragraph', 'image', 'paragraph'])
-    expect(inserted[0].type === 'paragraph' && inserted[0].content.map(part => part.text).join('')).toBe('НаДо')
-    expect(inserted[2].type === 'paragraph' && inserted[2].content.map(part => part.text).join('')).toBe('Послечало')
+    expect(inserted[0].type === 'paragraph' && paragraphText(inserted[0])).toBe('НаДо')
+    expect(inserted[2].type === 'paragraph' && paragraphText(inserted[2])).toBe('Послечало')
     expect(inserted[1]).toMatchObject({ type: 'image', props: { url: '' } })
     expect(inserted[1].id).not.toBe(foreignId)
     expect(new Set(inserted.map(block => block.id)).size).toBe(inserted.length)
@@ -149,7 +150,7 @@ describe('pasted image upload through TextBlockRedactor', () => {
     expect(onChange).toHaveBeenCalledTimes(1)
     const inserted = lastDocument(onChange)
     expect(inserted.map(block => block.type)).toEqual(['paragraph', 'paragraph', 'image', 'paragraph'])
-    expect(inserted.filter(block => block.type === 'paragraph').map(block => block.content.map(part => part.text).join(''))).toEqual(['НаА', 'Б', 'Вло'])
+    expect(inserted.filter(block => block.type === 'paragraph').map(paragraphText)).toEqual(['НаА', 'Б', 'Вло'])
     expect(JSON.stringify(inserted)).not.toContain('hidden')
     expect(JSON.stringify(inserted)).not.toContain('onerror')
   })

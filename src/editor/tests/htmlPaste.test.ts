@@ -9,6 +9,7 @@ import { createParagraph } from '../model/noteDocument'
 import { noteDocumentToTiptap, tiptapToNoteDocument } from '../model/noteDocumentConverter'
 import type { NoteDocument } from '../model/noteDocument'
 import { pastePlainText, stripExternalTextMarks } from '../plainTextPaste'
+import { paragraphText } from '../paragraph/model'
 
 const originalId = '019a0000-0000-7000-8000-000000000001'
 const foreignId = '019a0000-0000-7000-8000-000000000099'
@@ -59,8 +60,8 @@ describe('HTML paste paragraph IDs', () => {
     const ids = blocks.map(block => block.id)
     const texts = blocks.map(block => {
       if (block.type !== 'paragraph') throw new Error('HTML paste produced a non-paragraph')
-      expect(block.content.every(part => Object.keys(part.styles).length === 0)).toBe(true)
-      return block.content.map(part => part.text).join('')
+      expect(block.content.every(part => part.type === 'text' && Object.keys(part.styles).length === 0)).toBe(true)
+      return paragraphText(block)
     })
 
     expect(texts).toEqual(['НаА', 'Б', 'Вчало'])

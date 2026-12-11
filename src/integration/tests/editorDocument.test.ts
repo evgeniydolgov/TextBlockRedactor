@@ -49,7 +49,9 @@ describe('blocks to note document boundary', () => {
     expect(snapshot[0]).not.toBe(blocks[0])
     if (snapshot[0].type !== 'paragraph' || blocks[0].type !== 'paragraph') throw new Error('Expected a paragraph')
     expect(snapshot[0].content).not.toBe(blocks[0].content)
-    snapshot[0].content[0].text = 'локальная правка'
+    const first = snapshot[0].content[0]
+    if (first.type !== 'text') throw new Error('Expected text')
+    first.text = 'локальная правка'
     expect(blocks).toEqual(original)
   })
 

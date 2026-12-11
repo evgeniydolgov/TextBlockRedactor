@@ -4,16 +4,16 @@ import { Editor } from '@tiptap/core'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { validate, version } from 'uuid'
 import { editorExtensions } from '../../editor/extensions'
-import { createParagraph, type NoteDocument, type ParagraphBlock } from '../../editor/model/noteDocument'
+import { createParagraph, type NoteDocument } from '../../editor/model/noteDocument'
+import { paragraphText } from '../../editor/paragraph/model'
 import { noteDocumentToTiptap, tiptapToNoteDocument } from '../../editor/model/noteDocumentConverter'
 import { createDocumentTransfer, createRestDelivery, type BlockOperation, type BlocksClient } from '../index'
 
 const id = (n: number) => `019a0000-0000-7000-8000-${String(n).padStart(12, '0')}`
 const block = (n: number, value: string) => createParagraph(id(n), value)
-const value = (item: ParagraphBlock) => item.content.map(part => part.text).join('')
 const shape = (document: NoteDocument) => document.map(item => {
   if (item.type !== 'paragraph') throw new Error('Expected a paragraph in text selection test')
-  return { id: item.id, text: value(item) }
+  return { id: item.id, text: paragraphText(item) }
 })
 const tick = (ms: number) => vi.advanceTimersByTimeAsync(ms)
 type Body = { noteId: string; operations: BlockOperation[] }
@@ -108,7 +108,7 @@ function clearAll(editor: Editor, selection: 'ctrl+a' | 'text range') {
 function expectFreshEmpty(document: NoteDocument, oldIds: string[]) {
   expect(document).toHaveLength(1)
   if (document[0].type !== 'paragraph') throw new Error('Expected a paragraph after deletion')
-  expect(value(document[0])).toBe('')
+  expect(paragraphText(document[0])).toBe('')
   expect(oldIds).not.toContain(document[0].id)
   expect(validate(document[0].id) && version(document[0].id) === 7).toBe(true)
 }

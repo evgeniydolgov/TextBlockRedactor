@@ -7,7 +7,7 @@ export const HeadingNode = Node.create({
   name: 'heading',
   group: 'block',
   content: 'text*',
-  marks: inlineFormattingGroup,
+  marks: `${inlineFormattingGroup} link`,
 
   addAttributes() {
     return {

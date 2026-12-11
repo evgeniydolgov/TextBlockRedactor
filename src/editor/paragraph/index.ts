@@ -1,5 +1,5 @@
 import type { BlockDefinition } from '../model/blockModel'
-import { inlineTextFromNode, inlineTextToNodes } from '../inlineText/model'
+import { inlineContentFromNode, inlineContentToNodes } from '../inlineText/content'
 import { isTextAlignment } from '../textAlignment/model'
 import { createParagraph, paragraphModel, type ParagraphBlock } from './model'
 
@@ -12,14 +12,14 @@ export const paragraphBlock: BlockDefinition<ParagraphBlock> = {
     return {
       type: block.type,
       attrs: { id: block.id, ...(textAlignment !== 'left' && { textAlignment: textAlignment ?? null }) },
-      content: inlineTextToNodes(block.content),
+      content: inlineContentToNodes(block.content),
     }
   },
   fromNode(node, id) {
     const { textAlignment = 'left' } = node.attrs ?? {}
     return {
       ...createParagraph(id, '', isTextAlignment(textAlignment) ? textAlignment : null),
-      content: inlineTextFromNode(node),
+      content: inlineContentFromNode(node),
     }
   },
 }

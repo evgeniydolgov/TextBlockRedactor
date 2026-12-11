@@ -11,7 +11,7 @@ import styles from './textBlock.module.css'
 const SimpleTextNode = Node.create({
   group: 'block',
   content: 'text*',
-  marks: inlineFormattingGroup,
+  marks: `${inlineFormattingGroup} link`,
 
   addAttributes() {
     return {

@@ -6,6 +6,7 @@ import { validate, version } from 'uuid'
 import { editorExtensions } from '../extensions'
 import { createParagraph, normalizeNoteDocument, type ImageBlock } from '../model/noteDocument'
 import { noteDocumentToTiptap, tiptapToNoteDocument } from '../model/noteDocumentConverter'
+import { paragraphText } from '../paragraph/model'
 
 const firstId = '019a0000-0000-7000-8000-000000000001'
 const secondId = '019a0000-0000-7000-8000-000000000002'
@@ -23,7 +24,7 @@ function makeEditor(...paragraphs: Array<[string, string]>) {
 function blocks(editor: Editor) {
   return tiptapToNoteDocument(editor.getJSON()).map(block => {
     if (block.type !== 'paragraph') throw new Error('Expected a paragraph')
-    return { id: block.id, text: block.content.map(part => part.text).join('') }
+    return { id: block.id, text: paragraphText(block) }
   })
 }
 

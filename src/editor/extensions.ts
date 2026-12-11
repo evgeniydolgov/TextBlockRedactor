@@ -10,6 +10,7 @@ import { HeadingNode } from './heading/HeadingNode'
 import { BlockIdentityExtension } from './identity/BlockIdentityExtension'
 import { ImageNode } from './image/ImageNode'
 import { inlineFormattingMarks } from './inlineText/marks'
+import { LinkMark } from './link/mark'
 import { isolatedHistory } from './history'
 import { PlainParagraph } from './paragraph/PlainParagraph'
 import { tableExtensions } from './table'
@@ -36,5 +37,5 @@ const editorHistory = Extension.create({
 
 export const editorExtensions = [
   Document, PlainParagraph, HeadingNode, ImageNode, FileNode, ...tableExtensions, DividerNode, Text,
-  ...simpleTextExtensions, CodeBlockNode, ...inlineFormattingMarks, BlockIdentityExtension, editorHistory,
+  ...simpleTextExtensions, CodeBlockNode, LinkMark, ...inlineFormattingMarks, BlockIdentityExtension, editorHistory,
 ]

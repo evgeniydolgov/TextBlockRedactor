@@ -35,7 +35,7 @@ export function plainText(text = ''): PlainText {
   return { type: 'text', text, styles: {} }
 }
 
-function canonicalize(parts: InlineText[]): InlineText[] {
+export function canonicalizeText(parts: InlineText[]): InlineText[] {
   const result: InlineText[] = []
   for (const part of parts) {
     if (!part.text) continue
@@ -60,11 +60,7 @@ export function normalizeInlineText(content: unknown, invalid: (reason: string) 
     return { ...part, styles }
   })
   if (!parts.every(isTextPart)) return invalid('неподдерживаемый текстовый фрагмент или сочетание стилей')
-  return canonicalize(parts)
-}
-
-export function sameInlineText(left: InlineText[], right: InlineText[]): boolean {
-  return equalJson(left, right) || equalJson(canonicalize(left), canonicalize(right))
+  return canonicalizeText(parts)
 }
 
 export function inlineTextToNodes(parts: InlineText[]): JSONContent[] {
@@ -80,7 +76,7 @@ export function inlineTextToNodes(parts: InlineText[]): JSONContent[] {
 }
 
 export function inlineTextFromNode(node: JSONContent): InlineText[] {
-  return canonicalize((node.content ?? []).map(part => {
+  return canonicalizeText((node.content ?? []).map(part => {
     const styles: InlineStyles = {}
     for (const mark of part.marks ?? []) {
       if (isInlineStyle(mark.type)) styles[mark.type] = true

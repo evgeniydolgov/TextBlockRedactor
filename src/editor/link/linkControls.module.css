@@ -1,0 +1,79 @@
+.controls {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.add {
+  position: relative;
+}
+
+.action, .actions button {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 30px;
+  border: 1px solid #ccd2d8;
+  border-radius: 4px;
+  padding: 3px 8px;
+  background: #fff;
+  color: #1c2833;
+  font: inherit;
+}
+
+.action:hover, .actions button:hover {
+  background: #e9effa;
+}
+
+.menu {
+  position: absolute;
+  z-index: 1;
+  inset-block-start: calc(100% + 4px);
+  inset-inline-start: 0;
+  border-radius: 4px;
+  box-shadow: 0 4px 12px #1c283322;
+  background: #fff;
+}
+
+.dialog {
+  inline-size: min(420px, calc(100% - 32px));
+  border: 1px solid #ccd2d8;
+  border-radius: 8px;
+  padding: 16px;
+  background: #fff;
+  color: #1c2833;
+}
+
+.dialog::backdrop {
+  background: #1c283355;
+}
+
+.form, .form label {
+  display: grid;
+  gap: 8px;
+}
+
+.form {
+  gap: 12px;
+}
+
+.form h2, .error {
+  margin: 0;
+}
+
+.form input {
+  min-inline-size: 0;
+  border: 1px solid #ccd2d8;
+  border-radius: 4px;
+  padding: 6px 8px;
+  font: inherit;
+}
+
+.error {
+  color: #9c2525;
+}
+
+.actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}

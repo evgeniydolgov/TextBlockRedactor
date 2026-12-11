@@ -6,6 +6,7 @@ import { createRoot } from 'react-dom/client'
 import type { Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { CodeBlock, DividerBlock, FileBlock, HeadingBlock, ImageBlock, NoteDocument, ParagraphBlock } from '../../editor'
+import { inlineContentText } from '../../editor/inlineText/content'
 import { createLocalDraftStore, createRestDelivery, DeliveryRejected, type DraftStore } from '../../transfer'
 import { memoryStorage } from '../../demo/memoryStorage'
 import { TextBlockRedactor } from '../TextBlockRedactor'
@@ -141,7 +142,163 @@ function formatButton(label: string) {
   return host.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!
 }
 
+function linkAction(label: string) {
+  const action = [...host.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === label)
+  expect(action).toBeDefined()
+  return action!
+}
+
+async function submitLinkForm(url: string, caption: string) {
+  const dialog = host.querySelector<HTMLDialogElement>('dialog[open]')!
+  const [address, label] = dialog.querySelectorAll('input')
+  const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
+  await act(async () => {
+    for (const [input, text] of [[address, url], [label, caption]] as const) {
+      setValue.call(input, text)
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    }
+  })
+  await act(async () => dialog.querySelector<HTMLButtonElement>('button[type="submit"]')!.click())
+  return { dialog, address, label }
+}
+
 describe('TextBlockRedactor', () => {
+  it('creates a link paragraph after the selected block and keeps invalid form values', async () => {
+    const noteId = 'add-link'
+    const source = [paragraph(firstId, 'Первый'), paragraph(secondId, 'Второй')]
+    const onChange = vi.fn()
+    const updateBlock = vi.fn(async () => undefined)
+    const updateBlocksOperations = vi.fn(async () => undefined)
+    const deliver = createRestDelivery({ updateBlock, updateBlocksOperations })
+    prepareSelection()
+    vi.useFakeTimers()
+    await act(async () => root.render(<TextBlockRedactor blocks={source} {...{ noteId, onChange, deliver }} />))
+    const textbox = await selectParagraph(0)
+    await act(async () => linkAction('Добавить блок').click())
+    await act(async () => linkAction('Ссылка').click())
+    const href = 'https://example.test/'.padEnd(1001, 'a')
+    const form = await submitLinkForm(href, 'Подпись')
+    expect(form.dialog.querySelector('[role="alert"]')?.textContent).toContain('1000')
+    expect(form.address.value).toBe(href)
+    expect(form.label.value).toBe('Подпись')
+    expect(onChange).not.toHaveBeenCalled()
+    await act(async () => linkAction('Отмена').click())
+    expect(host.querySelector('dialog')).toBeNull()
+    expect(onChange).not.toHaveBeenCalled()
+
+    await act(async () => linkAction('Добавить блок').click())
+    await act(async () => linkAction('Ссылка').click())
+    const address = 'https://example.test/'.padEnd(1000, 'a')
+    await submitLinkForm(address, '')
+    const snapshot: NoteDocument = onChange.mock.lastCall?.[0]
+    const created = snapshot[1]
+    expect(snapshot).toEqual([source[0], {
+      ...paragraph(created.id, ''), content: [{ type: 'link', href: address, content: [{ type: 'text', text: address, styles: {} }] }],
+    }, source[1]])
+    expect(created.id).toMatch(/^[a-f0-9]{8}-[a-f0-9]{4}-7[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i)
+    expect(onChange).toHaveBeenCalledTimes(1)
+    expect(textbox.querySelector('a')?.textContent).toBe(address)
+    await flushDebounce()
+    expect(updateBlock).not.toHaveBeenCalled()
+    expect(updateBlocksOperations).toHaveBeenCalledExactlyOnceWith({
+      noteId,
+      operations: [{ operation: 'CREATE', blocks: [created], position: { after: firstId, before: secondId } }],
+    })
+    await act(async () => textbox.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true })))
+    expect(onChange.mock.lastCall?.[0]).toEqual(source)
+  })
+
+  it('saves an address-only edit with its UUID, position and styled caption and reopens it', async () => {
+    const noteId = 'edit-link'
+    const label = [
+      { type: 'text' as const, text: 'Док', styles: { bold: true as const } },
+      { type: 'text' as const, text: 'умент', styles: { textColor: 'red' } },
+    ]
+    const before = paragraph(firstId, 'До')
+    const link: ParagraphBlock = {
+      ...paragraph(secondId, ''), content: [{ type: 'link', href: 'https://example.test/old', content: label }],
+    }
+    let server = { ...link, noteId, position: 1 }
+    const drafts = createLocalDraftStore(memoryStorage())
+    const onChange = vi.fn()
+    const updateBlock = vi.fn(async (_id: string, block: NoteDocument[number] & { noteId: string }) => {
+      if (block.type !== 'paragraph') throw new Error('Expected a paragraph')
+      server = { ...block, position: 1 }
+    })
+    const updateBlocksOperations = vi.fn(async () => undefined)
+    const deliver = createRestDelivery({ updateBlock, updateBlocksOperations })
+    const renderNote = () => root.render(<TextBlockRedactor blocks={[before, server]} {...{ noteId, onChange, deliver, drafts }} />)
+    const reopen = async () => {
+      await act(async () => root.unmount())
+      root = createRoot(host)
+      await act(async () => renderNote())
+    }
+    prepareSelection()
+    vi.useFakeTimers()
+    await act(async () => renderNote())
+    const textbox = await selectParagraph(1)
+    const open = [...host.querySelectorAll('a')].find(anchor => anchor.textContent === 'Открыть ссылку')
+    expect(open?.getAttribute('href')).toBe('https://example.test/old')
+    expect(open?.rel).toBe('noopener noreferrer')
+    open?.addEventListener('click', event => event.preventDefault(), { once: true })
+    await act(async () => open?.click())
+    expect(onChange).not.toHaveBeenCalled()
+    await act(async () => linkAction('Редактировать ссылку').click())
+    await submitLinkForm('https://example.test/new', 'Документ')
+    const edited: ParagraphBlock = { ...link, content: [{ type: 'link', href: 'https://example.test/new', content: label }] }
+    expect(onChange).toHaveBeenCalledExactlyOnceWith([before, edited])
+    expect(document.activeElement).toBe(textbox)
+    expect(drafts.read(noteId)[0].document).toEqual([before, edited])
+    await reopen()
+    expect(host.querySelector('p a[href="https://example.test/new"] strong')?.textContent).toBe('Док')
+    await flushDebounce()
+    expect(updateBlock).toHaveBeenCalledExactlyOnceWith(secondId, { ...edited, noteId })
+    expect(updateBlocksOperations).not.toHaveBeenCalled()
+    await reopen()
+    const reopenedEditor = await selectParagraph(1)
+    expect(reopenedEditor.querySelector('p a[href="https://example.test/new"]')?.textContent).toBe('Документ')
+    await act(async () => linkAction('Редактировать ссылку').click())
+    await submitLinkForm('https://example.test/new', 'Новая подпись')
+    expect(reopenedEditor.querySelector('p a')?.textContent).toBe('Новая подпись')
+    await act(async () => reopenedEditor.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true })))
+    expect(onChange.mock.lastCall?.[0]).toEqual([before, edited])
+  })
+
+  it('opens mixed inline links and preserves labels when the address cannot be opened', async () => {
+    const long = 'https://example.test/'.padEnd(1001, 'a')
+    const label = [{ type: 'text' as const, text: 'Подпись', styles: { bold: true as const } }]
+    const before: ParagraphBlock = {
+      ...paragraph(firstId, ''),
+      content: [
+        { type: 'text', text: 'До ', styles: {} },
+        { type: 'link', href: 'https://example.test', content: label },
+        { type: 'text', text: ' после', styles: {} },
+      ],
+    }
+    const after: ParagraphBlock = {
+      ...paragraph(secondId, ''),
+      content: [
+        { type: 'link', href: long, content: label },
+        { type: 'link', href: 'mailto:hi@example.test', content: label },
+      ],
+    }
+    const onChange = vi.fn()
+    prepareSelection()
+    await act(async () => root.render(<TextBlockRedactor noteId="stored-links" blocks={[before, after]} onChange={onChange} />))
+    const textbox = await selectParagraph(0)
+    expect(textbox.querySelectorAll('a')).toHaveLength(1)
+    expect(textbox.querySelector('a strong')?.textContent).toBe('Подпись')
+    const longParagraph = textbox.querySelector(`[data-block-id="${secondId}"]`)!
+    expect(longParagraph.textContent).toContain(`Подпись — ${long}`)
+    expect(longParagraph.querySelector('a')).toBeNull()
+    expect(onChange).not.toHaveBeenCalled()
+    for (const type of ['2', 'quote', 'paragraph']) {
+      await chooseBlockType(type)
+      expect(onChange.mock.lastCall?.[0][0]).toMatchObject({ id: firstId, content: before.content })
+      expect(textbox.querySelector('a strong')?.textContent).toBe('Подпись')
+    }
+  })
+
   it('resets one color across blocks from the keyboard, skips inline code and undoes the batch', async () => {
     const first: ParagraphBlock = {
       ...paragraph(firstId, ''),
@@ -244,7 +401,7 @@ describe('TextBlockRedactor', () => {
       .find(button => button.textContent?.includes('Красный'))!
     await act(async () => red.click())
     const saved: ParagraphBlock = {
-      ...source, content: [{ ...source.content[0], styles: { textColor: 'red', backgroundColor: '#112233' } }],
+      ...source, content: [{ type: 'text', text: 'Текст', styles: { textColor: 'red', backgroundColor: '#112233' } }],
     }
     expect(drafts.read(noteId)[0].document).toEqual([saved])
     await reopen()
@@ -425,7 +582,7 @@ describe('TextBlockRedactor', () => {
     for (const block of source) {
       const after = textbox.querySelector(`[data-block-id="${block.id}"]`)!
       expect(after.getAttribute('data-text-alignment')).toBe('right')
-      expect(after.textContent).toBe(block.content[0].text)
+      expect(after.textContent).toBe(inlineContentText(block.content))
     }
     expect(textbox.querySelector('[data-list-number]')?.getAttribute('data-list-number')).toBe('5')
     expect(textbox.querySelector<HTMLInputElement>('input[type=checkbox]')?.checked).toBe(true)
@@ -619,7 +776,7 @@ describe('TextBlockRedactor', () => {
       ...source,
       content: [
         ...confirmed.content.slice(0, 2),
-        { type: 'text', text: 'txt', styles: { ...source.content[1].styles, bold: true } },
+        { type: 'text', text: 'txt', styles: { italic: true, underline: true, strike: true, bold: true } },
       ],
     }
     expect(drafts.read(noteId)[0].document).toEqual([formatted])
@@ -1200,7 +1357,7 @@ describe('TextBlockRedactor', () => {
     expect(scrollRegion()).toBe(scroll)
     expect(host.querySelector('[role="textbox"]')).toBe(textbox)
     expect((host.querySelector<HTMLElement>('.tiptap') as HTMLElement & { editor?: Editor }).editor).toBe(editor)
-    expect(renderedParagraphs()).toEqual(edited.map(block => ({ id: block.id, text: block.content[0]?.text ?? '' })))
+    expect(renderedParagraphs()).toEqual(edited.map(block => ({ id: block.id, text: inlineContentText(block.content) })))
     expect(onInitialDocument).toHaveBeenCalledTimes(1)
     expect(onChange).toHaveBeenCalledTimes(1)
     expect(write).toHaveBeenCalledTimes(withDelivery ? 1 : 0)
@@ -1244,7 +1401,9 @@ describe('TextBlockRedactor', () => {
     const onInitialDocument = vi.fn((document: NoteDocument) => {
       if (document[0].type !== 'paragraph') throw new Error('Expected a paragraph')
       document[0].id = secondId
-      document[0].content[0].text = 'Изменено наблюдателем'
+      const first = document[0].content[0]
+      if (first.type !== 'text') throw new Error('Expected text')
+      first.text = 'Изменено наблюдателем'
     })
     const onChange = vi.fn()
     const updateBlock = vi.fn(async () => {})
@@ -1335,7 +1494,9 @@ describe('TextBlockRedactor', () => {
     const onInitialDocument = vi.fn((document: NoteDocument) => {
       published = structuredClone(document)
       if (document[0].type !== 'paragraph') throw new Error('Expected a paragraph')
-      document[0].content[0].text = 'Изменено наблюдателем'
+      const first = document[0].content[0]
+      if (first.type !== 'text') throw new Error('Expected text')
+      first.text = 'Изменено наблюдателем'
     })
     const onChange = vi.fn()
     vi.useFakeTimers()

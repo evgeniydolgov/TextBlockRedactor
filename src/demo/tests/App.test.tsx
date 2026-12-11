@@ -5,6 +5,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { validate, version } from 'uuid'
 import type { NoteDocument, ParagraphBlock } from '../../editor'
+import { paragraphText } from '../../editor/paragraph/model'
 import { exampleNotes } from '../../exampleNotes'
 import type { BlocksClient } from '../../transfer/restDelivery'
 import App from '../../App'
@@ -154,7 +155,7 @@ describe('unified editor demo', () => {
     ]
     expect(host.querySelectorAll('[role="textbox"][aria-label="Текст заметки"]')).toHaveLength(1)
     expect(preview()).toEqual(initial)
-    expect(paragraphs()).toEqual(initial.map(block => ({ id: block.id, text: asParagraph(block).content.map(part => part.text).join('') })))
+    expect(paragraphs()).toEqual(initial.map(block => ({ id: block.id, text: paragraphText(asParagraph(block)) })))
     expectNoRequest()
     await pasteIntoParagraph(0, 'Изменённый абзац')
     expect(asParagraph(preview()[0]).content).toEqual([{ type: 'text', text: 'Изменённый абзац', styles: {} }])
@@ -166,10 +167,10 @@ describe('unified editor demo', () => {
   it('waits 1000 ms after the latest edit before showing PUT with the complete current block', async () => {
     await renderApp()
     await pasteIntoParagraph(0, 'Первая правка')
-    expect(asParagraph(preview()[0]).content[0].text).toBe('Первая правка')
+    expect(paragraphText(asParagraph(preview()[0]))).toBe('Первая правка')
     await advance(600)
     await pasteIntoParagraph(0, 'Последняя правка')
-    expect(asParagraph(preview()[0]).content[0].text).toBe('Последняя правка')
+    expect(paragraphText(asParagraph(preview()[0]))).toBe('Последняя правка')
     await advance(999)
     expectNoRequest()
     await advance(1)
@@ -198,7 +199,7 @@ describe('unified editor demo', () => {
     const current = preview()
     expect(current).toHaveLength(1)
     expect(current[0].id).toBe(emptyParagraphId)
-    expect(asParagraph(current[0]).content[0].text).toBe('Новый абзац')
+    expect(paragraphText(asParagraph(current[0]))).toBe('Новый абзац')
     await advance(999)
     expectNoRequest()
     await advance(1)
@@ -244,7 +245,7 @@ describe('unified editor demo', () => {
     await advance(1000)
     expect(request()).toEqual({ methodAndPath: `PUT /blocks/${another[0].id}`, body: { ...preview()[0], noteId: 'another' } })
     await selectNote('paragraphs')
-    expect(preview().map(block => asParagraph(block).content[0].text)).toEqual([
+    expect(preview().map(block => paragraphText(asParagraph(block)))).toEqual([
       'Неотправленная правка', '', 'Enter разделяет абзац, Backspace объединяет.',
     ])
     expectNoRequest()

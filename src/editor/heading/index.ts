@@ -1,5 +1,5 @@
 import { isRecord, type BlockDefinition } from '../model/blockModel'
-import { sameInlineText } from '../inlineText/model'
+import { sameInlineContent } from '../inlineText/content'
 import { paragraphBlock } from '../paragraph'
 import type { ParagraphBlock } from '../paragraph/model'
 
@@ -26,7 +26,7 @@ export const headingBlock: BlockDefinition<HeadingBlock> = {
   },
   sameData(left, right) {
     return left.props.level === right.props.level && left.props.textAlignment === right.props.textAlignment &&
-      sameInlineText(left.content, right.content)
+      sameInlineContent(left.content, right.content)
   },
   toNode(block) {
     const node = paragraphBlock.toNode({ ...block, type: 'paragraph' })

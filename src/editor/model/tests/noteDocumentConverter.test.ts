@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { version } from 'uuid'
 import { createParagraph, normalizeNoteDocument, sameBlock, type DividerBlock, type FileBlock, type ImageBlock } from '../noteDocument'
 import { noteDocumentToTiptap, tiptapToNoteDocument } from '../noteDocumentConverter'
+import { linkAddressError } from '../../link/url'
 
 const firstId = '019a0000-0000-7000-8000-000000000001'
 const secondId = '019a0000-0000-7000-8000-000000000002'
@@ -58,6 +59,11 @@ describe('NoteDocument ↔ Tiptap JSON', () => {
         { type: 'text', text: 'c', styles: { backgroundColor: 'yellow', italic: true, textColor: 'red', bold: true } },
         { type: 'text', text: 'd', styles: { underline: true, strike: true, textColor: 'custom-token', backgroundColor: '#123456' } },
         { type: 'text', text: 'e', styles: { code: true } },
+        { type: 'link', href: 'https://example.test', content: [
+          { type: 'text', text: 'f', styles: { bold: true } },
+          { type: 'text', text: 'g', styles: { textColor: 'red' } },
+        ] },
+        { type: 'text', text: 'h', styles: {} },
       ],
     }
     const normalized = normalizeNoteDocument([raw])
@@ -65,7 +71,7 @@ describe('NoteDocument ↔ Tiptap JSON', () => {
       ...raw,
       content: [{ ...raw.content[0], styles: {} }, { ...raw.content[1], text: 'bc' }, ...raw.content.slice(4)],
     }])
-    expect(raw.content[1].text).toBe('b')
+    expect(raw.content[1]).toMatchObject({ text: 'b' })
   })
 
   it.each([{ code: true, bold: true }, { italic: false }, { textColor: 12 }, { backgroundColor: '' }, { code: true, textColor: 'red' }])(
@@ -86,6 +92,30 @@ describe('NoteDocument ↔ Tiptap JSON', () => {
     const split = { ...block, content: ['a', 'b'].map(text => ({ ...block.content[0], text })) }
     expect(sameBlock(block, split)).toBe(true)
     expect(sameBlock(block, createParagraph(firstId, 'ab'))).toBe(false)
+  })
+
+  it('distinguishes an address-only edit and preserves long and non-openable addresses on input', () => {
+    const prefix = 'https://example.test/'
+    const atLimit = prefix.padEnd(1000, 'a')
+    const overLimit = atLimit + 'b'
+    const link = { type: 'link', href: atLimit, content: [{ type: 'text', text: 'Подпись', styles: { italic: true } }] }
+    const block = createParagraph(firstId)
+    const original = normalizeNoteDocument([{ ...block, content: [link] }])
+    const revised = normalizeNoteDocument([{ ...block, content: [{ ...link, href: 'http://example.test' }] }])
+    expect(sameBlock(original[0], revised[0])).toBe(false)
+    expect(linkAddressError(atLimit)).toBeUndefined()
+    expect(linkAddressError('http://example.test')).toBeUndefined()
+    for (const address of [overLimit, '', 'https://', 'https:///example.test', 'mailto:hi@example.test']) {
+      expect(linkAddressError(address)).toBeDefined()
+    }
+
+    const source = normalizeNoteDocument([{ ...block, content: [
+      { ...link, href: overLimit }, { ...link, href: '' }, { ...link, href: 'mailto:hi@example.test' },
+    ] }])
+    expect(tiptapToNoteDocument(noteDocumentToTiptap(source))).toEqual([{ ...block, content: [
+      link.content[0], { type: 'text', text: ` — ${overLimit}`, styles: {} }, link.content[0],
+      { ...link, href: 'mailto:hi@example.test' },
+    ] }])
   })
 
   it('roundtrips code whitespace and preserves absent and explicit properties', () => {

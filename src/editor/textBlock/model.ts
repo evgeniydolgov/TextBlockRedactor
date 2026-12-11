@@ -1,6 +1,6 @@
 import type { BlockDefinition } from '../model/blockModel'
 import { equalJson, isJsonObject, type JsonObject } from '../model/jsonValue'
-import { inlineTextFromNode, inlineTextToNodes, normalizeInlineText, sameInlineText, type InlineText } from '../inlineText/model'
+import { inlineContentFromNode, inlineContentToNodes, normalizeInlineContent, sameInlineContent, type InlineContent } from '../inlineText/content'
 import type { ParagraphBlock } from '../paragraph/model'
 import { isTextAlignment } from '../textAlignment/model'
 
@@ -40,7 +40,7 @@ export function commonTextBlockProps(type: SimpleTextBlockType, props: JsonObjec
 function createTextBlock<Type extends SimpleTextBlockType>(
   type: Type,
   id: string,
-  content: InlineText[],
+  content: InlineContent[],
   props?: JsonObject | null,
 ): SimpleTextBlock<Type> {
   return { id, type, content, children: [], ...(props && { props: structuredClone(props) }) }
@@ -55,17 +55,17 @@ export function defineSimpleTextBlock<Type extends SimpleTextBlockType>(type: Ty
           if (Object.hasOwn(props, name) && !validate(props[name])) return invalid(`неверное значение props.${name}`)
         }
       }
-      return createTextBlock(type, id, normalizeInlineText(content, invalid), props)
+      return createTextBlock(type, id, normalizeInlineContent(content, invalid), props)
     },
-    sameData: (left, right) => sameInlineText(left.content, right.content) &&
+    sameData: (left, right) => sameInlineContent(left.content, right.content) &&
       equalJson(left.props ?? null, right.props ?? null),
     toNode(block) {
       return {
         type,
         attrs: { id: block.id, props: block.props ?? null },
-        content: inlineTextToNodes(block.content),
+        content: inlineContentToNodes(block.content),
       }
     },
-    fromNode: (node, id) => createTextBlock(type, id, inlineTextFromNode(node), node.attrs?.props),
+    fromNode: (node, id) => createTextBlock(type, id, inlineContentFromNode(node), node.attrs?.props),
   }
 }
