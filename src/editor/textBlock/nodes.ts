@@ -36,7 +36,10 @@ const SimpleTextNode = Node.create({
   },
 })
 
-const QuoteNode = SimpleTextNode.extend({ name: 'quote' })
+const QuoteNode = SimpleTextNode.extend({
+  name: 'quote',
+  parseHTML: () => [{ tag: 'blockquote' }],
+})
 
 const ListItemNode = SimpleTextNode.extend({
   parseHTML() {

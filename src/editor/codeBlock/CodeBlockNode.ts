@@ -29,9 +29,21 @@ export const CodeBlockNode = Node.create({
 
   addAttributes() {
     return {
-      id: { default: null, rendered: false },
-      props: { default: null, rendered: false },
+      id: { default: null, rendered: false, parseHTML: () => null },
+      props: { default: null, rendered: false, parseHTML: () => null },
     }
+  },
+
+  parseHTML() {
+    return [{
+      tag: 'pre',
+      preserveWhitespace: 'full',
+      getAttrs(element) {
+        const code = element.firstElementChild
+        const language = code?.tagName === 'CODE' ? code.getAttribute('data-language') : null
+        return language ? { props: { language } } : {}
+      },
+    }]
   },
 
   renderHTML({ node }) {

@@ -14,7 +14,7 @@ export function insertBlockFragment(
   options: {
     stageSources?: (blockIds: readonly string[]) => () => void
     continueInParagraph?: boolean
-    formattedText?: boolean
+    formattedText?: true | { openStart: boolean; openEnd: boolean }
   } = {},
 ) {
   const { state } = view
@@ -44,8 +44,9 @@ export function insertBlockFragment(
   })
 
   let keptLeftId = false
+  const edges = typeof options.formattedText === 'object' ? options.formattedText : undefined
   if (left?.type === paragraph && inserted[0].type === paragraph &&
-      (!options.formattedText || inserted[0].content.size)) {
+      (!options.formattedText || inserted[0].content.size) && (!edges || (edges.openStart && leading?.size))) {
     inserted[0] = paragraph.create(left.attrs, leading?.append(inserted[0].content))
     keptLeftId = true
   } else if (left && leading?.size) {
@@ -57,7 +58,7 @@ export function insertBlockFragment(
   const afterInsertion = start + inserted.reduce((size, node) => size + node.nodeSize, 0)
   const cursor = afterInsertion - (inserted[last].isTextblock ? 1 : 0)
   if (right && trailing?.size) {
-    if (right.type === paragraph && inserted[last].type === paragraph &&
+    if ((!edges || edges.openEnd) && right.type === paragraph && inserted[last].type === paragraph &&
         (!options.formattedText || inserted[last].content.size)) {
       const tail = inserted[last]
       const leftMerge = last === 0 && keptLeftId

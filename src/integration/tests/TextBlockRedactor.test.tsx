@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { validate, version } from 'uuid'
 import type { CodeBlock, DividerBlock, FileBlock, HeadingBlock, ImageBlock, NoteDocument, ParagraphBlock } from '../../editor'
 import { inlineContentText } from '../../editor/inlineText/content'
+import { editorClipboardType } from '../../editor/clipboard/nativeFormat'
 import { createLocalDraftStore, createRestDelivery, DeliveryRejected, type DraftStore } from '../../transfer'
 import { memoryStorage } from '../../demo/memoryStorage'
 import { TextBlockRedactor } from '../TextBlockRedactor'
@@ -128,10 +129,10 @@ async function selectTextRange(start: Element, startOffset: number, end: Element
   return textbox
 }
 
-async function pasteText(textbox: HTMLElement, text: string, html = '') {
+async function pasteText(textbox: HTMLElement, text: string, html = '', native = '') {
   const paste = new Event('paste', { bubbles: true, cancelable: true })
   Object.defineProperty(paste, 'clipboardData', { value: {
-    getData: (type: string) => type === 'text/plain' ? text : type === 'text/html' ? html : '',
+    getData: (type: string) => type === 'text/plain' ? text : type === 'text/html' ? html : type === editorClipboardType ? native : '',
   } })
   await act(async () => { textbox.dispatchEvent(paste) })
 }
@@ -160,7 +161,213 @@ const blockNoteClipboard = {
   text: '## Заголовок\n\nПервый **жирный** и *курсив*\n\nВторой `код` и ~~стили~~\n\n\n\n5. Родитель\n   * *Вложенный*\n   * [x] Готово\n6. Следующий\n',
 }
 
+async function copyFrom(textbox: HTMLElement) {
+  const clipboard = new Map<string, string>()
+  const event = new Event('copy', { bubbles: true, cancelable: true })
+  Object.defineProperty(event, 'clipboardData', { value: {
+    clearData: () => clipboard.clear(),
+    setData: (type: string, value: string) => clipboard.set(type, value),
+  } })
+  await act(async () => { textbox.dispatchEvent(event) })
+  expect(event.defaultPrevented).toBe(true)
+  return clipboard
+}
+
+describe('editor clipboard format', () => {
+  const note: NoteDocument = [
+    { ...paragraph(firstId, ''), content: [
+      { type: 'text', text: 'Стиль', styles: { bold: true, italic: true, underline: true, strike: true, textColor: 'red' } },
+      { type: 'text', text: 'код', styles: { code: true } },
+      { type: 'link', href: 'https://example.test/guide', content: [{ type: 'text', text: 'Ссылка', styles: { backgroundColor: 'yellow' } }] },
+    ] },
+    { ...paragraph(secondId, ''), content: [{ type: 'text', text: '', styles: {} }] },
+    heading(thirdId, 'Уровень', 3),
+    ...([
+      ['quote', 'Цитата', { textColor: 'green' }],
+      ['bulletListItem', 'Пункт', {}],
+      ['numberedListItem', 'Номер', { start: 5 }],
+      ['checkListItem', 'Готово', { checked: true }],
+      ['checkListItem', 'В очереди', { checked: false }],
+    ] as const).map(([type, text, props], index) => ({
+      ...paragraph(`019a0000-0000-7000-8000-00000000001${index}`, ''),
+      type, props, content: [{ type: 'text' as const, text, styles: { italic: true as const } }],
+    })),
+    {
+      id: '019a0000-0000-7000-8000-000000000020', type: 'codeBlock', props: { language: 'js' }, children: [],
+      content: [{ type: 'text', text: '  const a = 1\n\n  a\n', styles: {} }],
+    },
+  ]
+
+  it.each(['confirmed', 'draft', 'code-disabled'] as const)('copies all supported text blocks and verifies %s', async mode => {
+    prepareSelection()
+    vi.useFakeTimers()
+    const noteId = 'ready-to-paste'
+    const drafts = createLocalDraftStore(memoryStorage())
+    const deliver = vi.fn(async () => {})
+    const onChange = vi.fn<(document: NoteDocument) => void>()
+    const onInitialDocument = vi.fn()
+    const original = [paragraph(firstId, 'ДоПосле')]
+    await act(async () => root.render(<TextBlockRedactor noteId="copy-source" blocks={note} />))
+    const source = host.querySelector<HTMLElement>('.tiptap') as HTMLElement & { editor: Editor }
+    await act(async () => { source.editor.commands.selectAll() })
+    const clipboard = await copyFrom(source)
+    const native = clipboard.get(editorClipboardType)
+    expect(clipboard.get('text/html')).toContain('<strong>')
+    expect(clipboard.get('text/plain')).toContain('\n\n')
+    expect(native).not.toContain(firstId)
+    expect(JSON.parse(native!)).toMatchObject({ version: 1, kind: 'blocks', openStart: false, openEnd: false })
+
+    await act(async () => root.render(<TextBlockRedactor {...{ noteId, drafts, deliver, onChange }}
+      blocks={original} allowCodeBlockCreation={mode !== 'code-disabled'} />))
+    const target = host.querySelector<HTMLElement>('.tiptap') as HTMLElement & { editor: Editor }
+    async function pasteAtCursor() {
+      await act(async () => { target.editor.commands.setTextSelection(3) })
+      await pasteText(target, 'PLAINTEXT', '<p><em>HTML</em></p>', native)
+    }
+    await pasteAtCursor()
+    expect(onChange).toHaveBeenCalledTimes(1)
+    const [snapshot] = onChange.mock.lastCall!
+    const [, ...rest] = snapshot
+    const { content: ending } = rest.at(-1) as ParagraphBlock
+    expect(ending).toEqual([{ type: 'text', text: 'После', styles: {} }])
+    expect(snapshot[0]).toEqual(paragraph(firstId, 'До'))
+    const inserted = rest.slice(0, -1)
+    expect(inserted.map(block => block.children)).toEqual(note.map(() => []))
+    expect(inserted.every(block => validate(block.id) && version(block.id) === 7 && note.every(item => block.id !== item.id))).toBe(true)
+    expect(new Set(snapshot.map(block => block.id)).size).toBe(snapshot.length)
+
+    const contentOnly = (blocks: NoteDocument) => blocks.map(({ type, props, ...block }) => ({
+      type, props, content: 'content' in block ? block.content : undefined,
+    }))
+    if (mode === 'code-disabled') {
+      const last = inserted.at(-1)
+      expect(last).toMatchObject({ type: 'paragraph', content: [{ text: '  const a = 1\n\n  a\n', styles: {} }] })
+      expect(inserted[0]).toMatchObject({ content: [{}, { text: 'код', styles: {} }, {}] })
+      return
+    }
+
+    expect(contentOnly(inserted)).toEqual(contentOnly(note))
+    await act(async () => target.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'z', ctrlKey: true })))
+    expect(onChange.mock.lastCall?.[0]).toEqual(original)
+    await pasteAtCursor()
+    const [saved] = onChange.mock.lastCall!
+    if (mode === 'confirmed') {
+      await flushDebounce()
+      expect(deliver).toHaveBeenCalledExactlyOnceWith(noteId, { kind: 'range', deletedIds: [firstId], blocks: saved, after: null, before: null })
+      expect(drafts.read(noteId)).toEqual([])
+    } else {
+      expect(drafts.read(noteId)[0]?.document).toEqual(saved)
+      expect(deliver).not.toHaveBeenCalled()
+    }
+    await act(async () => root.render(<TextBlockRedactor noteId="other" blocks={[]} />))
+    const blocks = mode === 'confirmed' ? saved : original
+    await act(async () => root.render(<TextBlockRedactor {...{ noteId, drafts, deliver, onInitialDocument, blocks }} />))
+    expect(onInitialDocument).toHaveBeenCalledExactlyOnceWith(saved)
+  })
+
+  it.each([{ from: 1, to: 7 }, { from: 2, to: 5 }])('copies an inline selection without its parent type (%o)', async range => {
+    prepareSelection()
+    const styled = { ...heading(firstId, '', 4), content: [{ type: 'text', text: 'Начало', styles: { bold: true } }] }
+    const destination = heading(secondId, 'ДоПосле', 2)
+    const onChange = vi.fn()
+    await act(async () => root.render(<TextBlockRedactor noteId="only-text-source" blocks={[styled]} />))
+    const source = host.querySelector<HTMLElement>('.tiptap') as HTMLElement & { editor: Editor }
+    await act(async () => { source.editor.commands.setTextSelection(range) })
+    const clipboard = await copyFrom(source)
+    const native = clipboard.get(editorClipboardType)!
+    expect(JSON.parse(native)).toMatchObject({ kind: 'inline' })
+
+    await act(async () => root.render(<TextBlockRedactor noteId="only-text-target" blocks={[destination]} onChange={onChange} />))
+    const target = host.querySelector<HTMLElement>('.tiptap') as HTMLElement & { editor: Editor }
+    await act(async () => { target.editor.commands.setTextSelection(3) })
+    await pasteText(target, clipboard.get('text/plain')!, clipboard.get('text/html'), native)
+    expect(onChange).toHaveBeenCalledExactlyOnceWith([{
+      ...destination, content: [
+        { type: 'text', text: 'До', styles: {} },
+        { type: 'text', text: 'Начало'.slice(range.from - 1, range.to - 1), styles: { bold: true } },
+        { type: 'text', text: 'После', styles: {} },
+      ],
+    }])
+  })
+
+  it('copies a node-selected heading with its level and formatting', async () => {
+    prepareSelection()
+    const styled = { ...heading(firstId, '', 4), content: [{ type: 'text', text: 'Уровень', styles: { bold: true } }] }
+    const onChange = vi.fn()
+    await act(async () => root.render(<TextBlockRedactor noteId="selected-heading" blocks={[styled]} />))
+    const source = host.querySelector<HTMLElement>('.tiptap') as HTMLElement & { editor: Editor }
+    await act(async () => { source.editor.commands.setNodeSelection(0) })
+    const native = (await copyFrom(source)).get(editorClipboardType)!
+    expect(JSON.parse(native)).toMatchObject({ kind: 'blocks', openStart: false, openEnd: false })
+    await act(async () => root.render(<TextBlockRedactor noteId="selected-heading-target" blocks={[]} onChange={onChange} />))
+    await pasteText(await selectParagraph(0), 'plain', '', native)
+    expect(onChange.mock.lastCall?.[0]).toMatchObject([{ type: 'heading', props: { level: 4 }, content: styled.content }])
+    expect(onChange.mock.lastCall?.[0][0].id).not.toBe(firstId)
+  })
+
+  it('only merges open source edges and keeps the selected portion of each block', async () => {
+    prepareSelection()
+    const onChange = vi.fn()
+    const blocks = [paragraph(firstId, 'Убрать Лево'), paragraph(secondId, 'Право убрать')]
+    await act(async () => root.render(<TextBlockRedactor noteId="open-source" blocks={blocks} />))
+    const source = host.querySelector<HTMLElement>('.tiptap') as HTMLElement & { editor: Editor }
+    const second = source.editor.state.doc.child(0).nodeSize + 1
+    await act(async () => { source.editor.commands.setTextSelection({ from: 1 + 'Убрать '.length, to: second + 'Право'.length }) })
+    const native = (await copyFrom(source)).get(editorClipboardType)!
+    expect(JSON.parse(native)).toMatchObject({ openStart: true, openEnd: true })
+    await act(async () => root.render(<TextBlockRedactor noteId="open-target" blocks={[paragraph(thirdId, 'ДоПосле')]} onChange={onChange} />))
+    const target = host.querySelector<HTMLElement>('.tiptap') as HTMLElement & { editor: Editor }
+    await act(async () => { target.editor.commands.setTextSelection(3) })
+    await pasteText(target, 'fallback', '', native)
+    expect(onChange.mock.lastCall?.[0]).toMatchObject([
+      { id: thirdId, content: [{ text: 'ДоЛево' }] },
+      { content: [{ text: 'ПравоПосле' }] },
+    ])
+  })
+
+  it.each(['', '{broken', '{"version":99,"kind":"inline"}', '{"version":1,"kind":"inline","content":[null]}'])('falls through invalid or absent native data (%j)', async native => {
+    prepareSelection()
+    const onChange = vi.fn()
+    await act(async () => root.render(<TextBlockRedactor noteId="clipboard-fallback" blocks={[]} onChange={onChange} />))
+    const textbox = await selectParagraph(0)
+    await pasteText(textbox, 'PLAINTEXT', '<p><em>HTML</em></p>', native)
+    expect(onChange.mock.lastCall?.[0][0].content).toEqual([{ type: 'text', text: 'HTML', styles: { italic: true } }])
+    await selectParagraph(0)
+    await pasteText(textbox, 'PLAINTEXT', '', native)
+    expect(onChange.mock.lastCall?.[0][0].content).toEqual([{ type: 'text', text: 'PLAINTEXT', styles: {} }])
+  })
+})
+
 describe('formatted HTML clipboard paste', () => {
+  it.each([true, false])('keeps styled neighbors and code whitespace with allowCodeBlockCreation=%s', async allowCodeBlockCreation => {
+    prepareSelection()
+    const onChange = vi.fn()
+    await act(async () => root.render(<TextBlockRedactor noteId="clipboard-code" blocks={[]} {...{ allowCodeBlockCreation, onChange }} />))
+    const textbox = await selectParagraph(0)
+    await pasteText(textbox, 'plain\n\nplain\n\nplain', '<p><strong>До</strong></p><pre><code data-language="js">  a\n\n  b\n</code></pre><blockquote>Начало <em>цитата</em></blockquote><p><u>После</u></p>')
+    expect(onChange.mock.lastCall?.[0]).toMatchObject([
+      { type: 'paragraph', content: [{ text: 'До', styles: { bold: true } }] },
+      { type: allowCodeBlockCreation ? 'codeBlock' : 'paragraph', content: [{ text: '  a\n\n  b\n', styles: {} }],
+        ...(allowCodeBlockCreation && { props: { language: 'js' } }) },
+      { type: 'quote', content: [{ text: 'Начало ' }, { text: 'цитата', styles: { italic: true } }] },
+      { type: 'paragraph', content: [{ text: 'После', styles: { underline: true } }] },
+    ])
+  })
+
+  it('retains the styled label of invalid and oversized external links', async () => {
+    prepareSelection()
+    const onChange = vi.fn()
+    await act(async () => root.render(<TextBlockRedactor noteId="clipboard-links" blocks={[]} onChange={onChange} />))
+    const textbox = await selectParagraph(0)
+    const long = 'https://example.test/'.padEnd(1001, 'a')
+    await pasteText(textbox, 'fallback', `<blockquote><a href="/relative"><strong>минимум</strong></a> <a href="${long}"><em>максимум</em></a></blockquote>`)
+    expect(onChange.mock.lastCall?.[0]).toMatchObject([{ type: 'quote', content: [
+      { type: 'text', text: 'минимум', styles: { bold: true } },
+      { type: 'text', text: ' ', styles: {} },
+      { type: 'text', text: 'максимум', styles: { italic: true } },
+    ] }])
+  })
+
   it.each(['confirmed', 'draft'] as const)('pastes real BlockNote clipboard data and reopens the %s snapshot', async mode => {
     prepareSelection()
     vi.useFakeTimers()
@@ -227,7 +434,7 @@ describe('formatted HTML clipboard paste', () => {
     expect(snapshot[6]).toMatchObject({ content: [
       { type: 'text', text: 'аб', styles: { bold: true, italic: true, underline: true, strike: true } },
       { type: 'text', text: ' ', styles: {} },
-      { type: 'text', text: 'метка', styles: { italic: true } },
+      { type: 'link', href: 'https://example.test', content: [{ type: 'text', text: 'метка', styles: { italic: true } }] },
       { type: 'text', text: '\n', styles: {} },
       { type: 'text', text: 'вг', styles: { code: true } },
       { type: 'text', text: 'д', styles: {} },
@@ -258,13 +465,18 @@ describe('formatted HTML clipboard paste', () => {
     await act(async () => textbox.dispatchEvent(new KeyboardEvent('keydown', {
       bubbles: true, key: 'V', keyCode: 86, ctrlKey: true, shiftKey: true,
     })))
-    await pasteText(textbox, 'неформатированный', '<p><strong>оформленный</strong></p>')
-    expect(onChange.mock.lastCall?.[0][0].content).toEqual([{ type: 'text', text: 'неформатированный', styles: {} }])
+    const native = JSON.stringify({ version: 1, kind: 'inline', content: [{ type: 'text', text: 'наш формат', styles: { bold: true } }] })
+    await pasteText(textbox, 'без\n\nоформления', '<p><strong>оформленный</strong></p>', native)
+    expect(onChange.mock.lastCall?.[0].map((block: ParagraphBlock) => block.content)).toEqual([
+      [{ type: 'text', text: 'без', styles: {} }],
+      [{ type: 'text', text: '', styles: {} }],
+      [{ type: 'text', text: 'оформления', styles: {} }],
+    ])
     await act(async () => textbox.dispatchEvent(new KeyboardEvent('keyup', { bubbles: true, key: 'Shift', keyCode: 16 })))
-    await selectParagraph(0)
+    await selectParagraph(2)
     const href = 'https://example.test/'
     await pasteText(textbox, href, `<p><a href="${href}">${href}</a></p>`)
-    expect(onChange.mock.lastCall?.[0][0].content[0]).toMatchObject({ type: 'link', href })
+    expect(onChange.mock.lastCall?.[0][2].content[0]).toMatchObject({ type: 'link', href })
   })
 
   it('preserves styled edges and isolates the paste from previous typing', async () => {

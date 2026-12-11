@@ -7,7 +7,7 @@ import { useAttachmentInsertion } from './attachments/useAttachmentInsertion'
 import { TextBlockTypeSelector } from './blockType/TextBlockTypeSelector'
 import { getTextBlockTypeStatus, setTextBlockType } from './blockType/textBlockType'
 import { pasteCodeBlockText } from './codeBlock/CodeBlockNode'
-import { pasteFormattedHtml, transformClipboardSlice } from './htmlPaste/paste'
+import { copyEditorFragment, pasteFormattedClipboard, transformClipboardSlice } from './clipboard'
 import { InlineFormattingControls } from './inlineText/InlineFormattingControls'
 import { getInlineColorsStatus, getInlineFormattingStatus, toggleInlineStyle } from './inlineText/formatting'
 import { InlineColorControls } from './inlineText/InlineColorControls'
@@ -47,6 +47,7 @@ export function TextEditor({ initialContent, allowCodeBlockCreation = true, onCh
       },
       handleDOMEvents: {
         ...insertion.events,
+        copy: copyEditorFragment,
         paste(view, event) {
           setTableNotice(undefined)
           const pasteCode = () => pasteCodeBlockText(view, event)
@@ -56,7 +57,7 @@ export function TextEditor({ initialContent, allowCodeBlockCreation = true, onCh
           )
         },
       },
-      handlePaste: (view, event, slice) => pasteFormattedHtml(view, event, slice, allowCodeBlockCreation) ||
+      handlePaste: (view, event, slice) => pasteFormattedClipboard(view, event, slice, allowCodeBlockCreation) ||
         pasteLink(view, event) || pastePlainText(view, event),
       transformPasted: transformClipboardSlice,
     },
