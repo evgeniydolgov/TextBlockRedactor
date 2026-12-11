@@ -5,7 +5,7 @@ import type { Editor } from '@tiptap/core'
 import { Plugin } from '@tiptap/pm/state'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { FileBlock, ImageBlock, NoteDocument, ParagraphBlock } from '../../editor'
+import type { CodeBlock, FileBlock, ImageBlock, NoteBlock, NoteDocument, ParagraphBlock } from '../../editor'
 import { createLocalDraftStore, type DeliverBlocks } from '../../transfer'
 import { TextBlockRedactor, type EditorFileService } from '../index'
 
@@ -19,6 +19,13 @@ function paragraph(text = ''): ParagraphBlock {
     id: firstId, type: 'paragraph',
     props: { textColor: 'default', backgroundColor: 'default', textAlignment: 'left' },
     content: text ? [{ type: 'text', text, styles: {} }] : [], children: [],
+  }
+}
+
+function codeBlock(id = firstId): CodeBlock {
+  return {
+    id, type: 'codeBlock', props: { language: 'typescript' }, children: [],
+    content: [{ type: 'text', text: 'const x = 1', styles: {} }],
   }
 }
 
@@ -246,6 +253,34 @@ describe('EditorFileService through TextBlockRedactor', () => {
     expect(imagesIn(result)[0].id).not.toBe(firstId)
   })
 
+  it.each<NoteBlock>([
+    { ...paragraph('target'), type: 'heading', props: { ...paragraph().props, level: 2 } },
+    { ...paragraph('target'), type: 'quote', props: { textColor: 'red' } },
+    { ...paragraph('target'), type: 'bulletListItem', props: { textAlignment: 'right' } },
+    { ...paragraph('target'), type: 'numberedListItem', props: { start: 5 } },
+    { ...paragraph('target'), type: 'checkListItem', props: { checked: true } },
+    codeBlock(),
+  ])('inserts files after a $type target on drop and paste', async target => {
+    const neighbor = { ...paragraph('after'), id: secondId }
+    const { fileService } = service()
+    const deliver = vi.fn<DeliverBlocks>(async () => undefined)
+    const onChange = vi.fn()
+    for (const event of ['drop', 'paste'] as const) {
+      const last = target.type === 'codeBlock'
+      const source = last ? [target] : [target, neighbor]
+      onChange.mockClear()
+      await act(async () => root.render(<TextBlockRedactor noteId={event} blocks={source} {...{ fileService, deliver, onChange }} />))
+      const file = clipboardFile('photo.png')
+      if (event === 'drop') await dropFiles([file], { pos: 2, inside: 0 })
+      else await pasteFiles([file], { from: 2, to: 4 })
+      await act(async () => { await vi.waitFor(() => expect(onChange).toHaveBeenCalledOnce()) })
+      const result = onChange.mock.lastCall![0] as NoteDocument
+      expect(result.map(block => block.type)).toEqual(last ? [target.type, 'image'] : [target.type, 'image', 'paragraph'])
+      expect(result.filter(block => block.type !== 'image')).toEqual(source)
+      expect(result[1].id).not.toBe(target.id)
+    }
+  })
+
   it('drops supported files in order between blocks as one change and uploads after confirmation', async () => {
     const second = { ...paragraph('after'), id: secondId }
     const pending = deferred<{ id: string }>()
@@ -300,20 +335,21 @@ describe('EditorFileService through TextBlockRedactor', () => {
     expect(imagesIn(onChange.mock.lastCall?.[0] ?? [])).toHaveLength(0)
   })
 
-  it('places a dropped file on the nearest side of an existing image without replacing it', async () => {
+  it.each([image(secondId, 'saved'), attachment(secondId, 'saved')])('places a dropped image on the nearest side of an existing $type without replacing it', async target => {
     for (const [side, y] of [['before', 120], ['after', 180]] as const) {
       const onChange = vi.fn()
       const third = { ...paragraph('after'), id: '019a0000-0000-7000-8000-000000000003' }
-      await act(async () => root.render(<TextBlockRedactor noteId={`drop-image-${side}`} blocks={[paragraph('before'), image(secondId, 'saved'), third]} fileService={service().fileService} deliver={vi.fn<DeliverBlocks>(async () => undefined)} onChange={onChange} />))
+      await act(async () => root.render(<TextBlockRedactor noteId={`drop-${target.type}-${side}`} blocks={[paragraph('before'), target, third]} fileService={service().fileService} deliver={vi.fn<DeliverBlocks>(async () => undefined)} onChange={onChange} />))
       const inside = editor().state.doc.child(0).nodeSize
       const node = editor().view.nodeDOM(inside) as HTMLElement
       expect(node).not.toBeNull()
       vi.spyOn(node, 'getBoundingClientRect').mockReturnValue({ ...rect, top: 100, bottom: 200, height: 100 })
       await dropFiles([clipboardFile(`${side}.png`)], { pos: inside, inside, y, target: node })
-      await vi.waitFor(() => expect(imagesIn(onChange.mock.lastCall?.[0] ?? [])).toHaveLength(2))
+      await act(async () => { await vi.waitFor(() => expect(onChange).toHaveBeenCalledOnce()) })
       const result = onChange.mock.lastCall![0] as NoteDocument
-      expect(imagesIn(result).map(block => block.props.url)).toEqual(side === 'before' ? ['', 'saved'] : ['saved', ''])
-      expect(result.find(block => block.id === secondId)).toMatchObject({ type: 'image', props: { url: 'saved' } })
+      const targetIndex = side === 'before' ? 2 : 1
+      expect(result[targetIndex]).toEqual(target)
+      expect(result[3 - targetIndex]).toMatchObject({ type: 'image', props: { url: '' } })
       expect([result[0].id, result.at(-1)?.id]).toEqual([firstId, third.id])
     }
   })
@@ -351,6 +387,44 @@ describe('EditorFileService through TextBlockRedactor', () => {
     expect(imagesIn(onChange.mock.lastCall![0] as NoteDocument)).toHaveLength(0)
     expect(host.textContent).toContain('kept')
     expect(Array.from({ length: window.localStorage.length }, (_, index) => window.localStorage.key(index)).some(key => key?.includes('image-files:deleted-drop:'))).toBe(false)
+  })
+
+  it.each(['move', 'delete'] as const)('handles a %s of the target block during file preparation', async action => {
+    const original = FileReader.prototype.readAsDataURL
+    const pending: Array<() => void> = []
+    vi.spyOn(FileReader.prototype, 'readAsDataURL').mockImplementation(function (this: FileReader, blob: Blob) {
+      pending.push(() => original.call(this, blob))
+    })
+    const noteId = `target-${action}`
+    const { fileService, upload } = service()
+    const deliver = vi.fn<DeliverBlocks>(async () => undefined)
+    const onChange = vi.fn()
+    const target: NoteBlock = { ...paragraph('target'), type: 'quote', props: { textColor: 'red' } }
+    const neighbor = { ...paragraph('neighbor'), id: secondId }
+    await act(async () => root.render(<TextBlockRedactor blocks={[target, neighbor]} {...{ noteId, fileService, deliver, onChange }} />))
+    if (action === 'move') await dropFiles([clipboardFile('delayed.png')], { pos: 2 })
+    else await pasteFiles([clipboardFile('cancelled.png')], { from: 2, to: 4 })
+    expect(pending).toHaveLength(1)
+    await act(async () => {
+      const { state, view } = editor()
+      const [first, second] = state.doc.children
+      view.dispatch(action === 'move'
+        ? state.tr.replaceWith(0, state.doc.content.size, [second, first])
+        : state.tr.delete(0, first.nodeSize))
+    })
+    await act(async () => { pending[0](); await new Promise(resolve => setTimeout(resolve, 0)) })
+
+    if (action === 'move') {
+      await vi.waitFor(() => expect(onChange).toHaveBeenCalledTimes(2))
+      const snapshot = onChange.mock.lastCall![0] as NoteDocument
+      expect(snapshot.slice(0, 2)).toEqual([neighbor, target])
+      expect(snapshot.map(block => block.type)).toEqual(['paragraph', 'quote', 'image'])
+    } else {
+      await vi.waitFor(() => expect(host.querySelector('[role="alert"]')?.textContent).toContain('после исходного блока'))
+      expect(onChange).toHaveBeenCalledExactlyOnceWith([neighbor])
+      expect(Object.keys(window.localStorage).some(key => key.includes(`image-files:${noteId}:`))).toBe(false)
+      expect(upload).not.toHaveBeenCalled()
+    }
   })
 
   it('ignores a delayed drop after switching notes', async () => {
@@ -435,6 +509,87 @@ describe('EditorFileService through TextBlockRedactor', () => {
     await waitForDelivery()
     expect(upload.mock.calls.map(([file]) => file.name)).toEqual(['first.png', 'second.pdf'])
     expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('pastes files after selected code despite the text fallback, then uploads after confirmation', async () => {
+    const noteId = 'files-after-code'
+    const code = codeBlock()
+    const onChange = vi.fn<(document: NoteDocument) => void>()
+    const confirmation = deferred<void>()
+    const pending = deferred<{ id: string }>()
+    const { fileService, upload } = service(vi.fn(() => pending.promise))
+    const deliver = vi.fn<DeliverBlocks>(() => confirmation.promise)
+    await act(async () => root.render(<TextBlockRedactor blocks={[code]} {...{ noteId, fileService, deliver, onChange }} />))
+    await pasteFiles([clipboardFile('first.png'), pdfFile('second.pdf')], {
+      plain: 'first.png\nsecond.pdf', from: 2, to: 5,
+    })
+    await act(async () => { await vi.waitFor(() => expect(onChange).toHaveBeenCalledOnce()) })
+    const [original, ...inserted] = onChange.mock.lastCall![0]
+    expect(original).toEqual(code)
+    expect(inserted.map(block => block.type)).toEqual(['image', 'file'])
+    expect(filesIn(inserted)[0].props.name).toBe('second.pdf')
+    expect(editor().state.selection.from).toBe(2)
+    expect(editor().state.selection.to).toBe(5)
+    await waitForDelivery()
+    expect(deliver).toHaveBeenCalledExactlyOnceWith(noteId, {
+      kind: 'range', deletedIds: [], blocks: inserted, after: code.id, before: null,
+    })
+    expect(upload).not.toHaveBeenCalled()
+    await act(async () => { confirmation.resolve(undefined) })
+    expect(upload.mock.calls.map(([file]) => file.name)).toEqual(['first.png', 'second.pdf'])
+  })
+
+  it('keeps multiline text and the plain representation of a standalone table inside code', async () => {
+    const code = codeBlock()
+    const onChange = vi.fn()
+    const { fileService, upload } = service()
+    const deliver = vi.fn<DeliverBlocks>(async () => undefined)
+    await act(async () => root.render(<TextBlockRedactor noteId="code-text-paste" blocks={[code]} {...{ fileService, deliver, onChange }} />))
+    await pasteFiles([], { plain: 'a\r\nb', from: 1, to: 1 + code.content[0].text.length })
+    expect(onChange).toHaveBeenCalledExactlyOnceWith([{ ...code, content: [{ type: 'text', text: 'a\nb', styles: {} }] }])
+
+    await pasteFiles([clipboardFile('preview.png')], {
+      plain: 'cell', html: '<table><tr><td>cell</td></tr></table>', from: 1, to: 4,
+    })
+    expect(onChange.mock.lastCall?.[0]).toEqual([{ ...code, content: [{ type: 'text', text: 'cell', styles: {} }] }])
+    expect(upload).not.toHaveBeenCalled()
+  })
+
+  it.each([undefined, 6])('starts a new numbered group after a dropped file with start %s', async start => {
+    const items: NoteDocument = [firstId, secondId].map((id, index) => ({
+      id, type: 'numberedListItem', children: [],
+      content: [{ type: 'text', text: `item ${index + 1}`, styles: {} }],
+      ...(index === 1 && start !== undefined && { props: { start } }),
+    }))
+    const { fileService } = service()
+    const deliver = vi.fn<DeliverBlocks>(async () => undefined)
+    const onChange = vi.fn()
+    await act(async () => root.render(<TextBlockRedactor noteId="list-after-file" blocks={items} {...{ fileService, deliver, onChange }} />))
+    const numbers = () => [...host.querySelectorAll('[data-list-number]')].map(node => node.getAttribute('data-list-number'))
+    expect(numbers()).toEqual(['1', '2'])
+    await dropFiles([clipboardFile('between.png')], { pos: 2 })
+    await act(async () => { await vi.waitFor(() => expect(onChange).toHaveBeenCalledOnce()) })
+    const result = onChange.mock.lastCall![0] as NoteDocument
+    expect(result.map(block => block.type)).toEqual(['numberedListItem', 'image', 'numberedListItem'])
+    expect([result[0], result[2]]).toEqual(items)
+    expect(numbers()).toEqual(['1', String(start ?? 1)])
+  })
+
+  it('keeps the existing multi-block file paste through ordinary paragraphs', async () => {
+    const before = paragraph('left selected')
+    const after = { ...paragraph('selected right'), id: secondId }
+    const { fileService } = service()
+    const deliver = vi.fn<DeliverBlocks>(async () => undefined)
+    const onChange = vi.fn()
+    await act(async () => root.render(<TextBlockRedactor noteId="multi-block-file-paste" blocks={[before, after]} {...{ fileService, deliver, onChange }} />))
+    const end = editor().state.doc.child(0).nodeSize + 1 + 'selected'.length
+    await pasteFiles([clipboardFile('between.png')], { from: 1 + 'left '.length, to: end })
+    await act(async () => { await vi.waitFor(() => expect(onChange).toHaveBeenCalledOnce()) })
+    expect(onChange.mock.lastCall?.[0]).toEqual([
+      paragraph('left '),
+      expect.objectContaining({ type: 'image' }),
+      { ...paragraph(' right'), id: secondId },
+    ])
   })
 
   it('limits concurrent PNG and PDF uploads to three shared tasks', async () => {

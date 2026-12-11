@@ -4,7 +4,7 @@ import type { EditorView } from '@tiptap/pm/view'
 import { normalizeBlockIds } from './identity/blockIdentity'
 
 export type FragmentPart = { type: 'text'; text: string } | { type: 'block'; create(id: string): Node }
-export type InsertionTarget = { event: 'paste'; selection: Selection } | { event: 'drop'; position: number }
+export type InsertionTarget = { event: 'paste'; selection: Selection } | { event: 'paste' | 'drop'; position: number }
 
 export function insertBlockFragment(
   view: EditorView,
@@ -17,8 +17,8 @@ export function insertBlockFragment(
 ) {
   const { state } = view
   const { paragraph } = state.schema.nodes
-  const $from = target.event === 'paste' ? target.selection.$from : state.doc.resolve(target.position)
-  const $to = target.event === 'paste' ? target.selection.$to : $from
+  const $from = 'position' in target ? state.doc.resolve(target.position) : target.selection.$from
+  const $to = 'selection' in target ? target.selection.$to : $from
   if ([$from, $to].some(position => position.depth > 0 && position.parent.type !== paragraph)) return false
   const left = $from.parent.type === paragraph ? $from.parent : undefined
   const right = $to.parent.type === paragraph ? $to.parent : undefined
@@ -67,7 +67,7 @@ export function insertBlockFragment(
   const transaction = state.tr.replaceWith(start, end, inserted)
   if (target.event === 'paste') {
     transaction.setMeta('paste', true)
-    if (state.selection.eq(target.selection)) {
+    if ('selection' in target && state.selection.eq(target.selection)) {
       const position = transaction.doc.resolve(cursor)
       const textSelection = options.continueInParagraph
         ? Selection.findFrom(position, 1, true) ?? Selection.findFrom(position, -1, true)

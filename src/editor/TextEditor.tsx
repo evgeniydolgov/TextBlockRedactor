@@ -48,8 +48,11 @@ export function TextEditor({ initialContent, allowCodeBlockCreation = true, onCh
         ...insertion.events,
         paste(view, event) {
           setTableNotice(undefined)
-          return pasteCodeBlockText(view, event) ||
-            pasteTable(view, event, setTableNotice) || insertion.events.paste(view, event)
+          const pasteCode = () => pasteCodeBlockText(view, event)
+          return insertion.paste(view, event, hasFilesAfterBlock =>
+            (!hasFilesAfterBlock && pasteCode()) ||
+            pasteTable(view, event, setTableNotice, hasFilesAfterBlock ? pasteCode : undefined),
+          )
         },
       },
       handlePaste: (view, event) => pasteLink(view, event) || pastePlainText(view, event),

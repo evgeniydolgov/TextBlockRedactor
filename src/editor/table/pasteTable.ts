@@ -6,7 +6,12 @@ import { pasteCellText } from './cellEditing'
 import { createTableBlock } from './model'
 import { parseTablePaste } from './parseTablePaste'
 
-export function pasteTable(view: EditorView, event: ClipboardEvent, reportTruncation: (message: string) => void) {
+export function pasteTable(
+  view: EditorView,
+  event: ClipboardEvent,
+  reportTruncation: (message: string) => void,
+  beforeTable?: () => boolean,
+) {
   const clipboard = event.clipboardData
   if (!view.editable || view.composing || !clipboard) return false
   if (pasteCellText(view, event, clipboard)) return true
@@ -14,6 +19,8 @@ export function pasteTable(view: EditorView, event: ClipboardEvent, reportTrunca
   if (!/<table[\s/>]/i.test(html)) return false
   const parsed = parseTablePaste(html, view.dom.ownerDocument)
   if (!parsed || localFiles(clipboard).some(part => part.type === 'file')) return false
+  // Keep the text representation of an accepted table when pasting into code.
+  if (beforeTable?.()) return true
 
   event.preventDefault()
   const { original, inserted, content } = parsed

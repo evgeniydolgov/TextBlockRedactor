@@ -1,9 +1,10 @@
 import type { Slice } from '@tiptap/pm/model'
-import type { SelectionBookmark, Transaction } from '@tiptap/pm/state'
+import { TextSelection, type SelectionBookmark, type Transaction } from '@tiptap/pm/state'
 import type { EditorView } from '@tiptap/pm/view'
 import { useLayoutEffect, useState } from 'react'
 import { parseHtmlPaste } from '../image/parseHtmlPaste'
-import { getAttachmentDropPosition, isExternalFileDrag } from './attachmentDrop'
+import { getAttachmentDropTarget, isExternalFileDrag } from './attachmentDrop'
+import { afterBlockTarget, resolveAfterBlock, type AfterBlockTarget } from './attachmentTarget'
 import { insertAttachments, type InsertionPart, type InsertionTarget } from './insertAttachments'
 import { localFiles } from './localFiles'
 import type { PastedImageSource, UploadFeature } from './uploadFeature'
@@ -11,6 +12,7 @@ import type { PastedImageSource, UploadFeature } from './uploadFeature'
 type PendingTarget =
   | { event: 'paste'; bookmark: SelectionBookmark; selected: Slice }
   | { event: 'drop'; position: number }
+  | ({ event: 'paste' | 'drop' } & AfterBlockTarget)
 
 type PendingInsertion = {
   target: PendingTarget
@@ -19,6 +21,16 @@ type PendingInsertion = {
 }
 
 type PrepareFiles = NonNullable<UploadFeature['prepareFiles']>
+type PasteBeforeAttachments = (hasFilesAfterBlock: boolean) => boolean
+
+function resolveTarget(view: EditorView, target: PendingTarget): InsertionTarget | undefined {
+  if ('afterBlockId' in target) {
+    const position = resolveAfterBlock(view.state.doc, target)
+    if (position !== undefined) return { event: target.event, position }
+    return
+  }
+  return target.event === 'drop' ? target : { event: 'paste', selection: target.bookmark.resolve(view.state.doc) }
+}
 
 function createInsertionHandler(reportError: (message?: string) => void) {
   const pending = new Set<PendingInsertion>()
@@ -32,6 +44,7 @@ function createInsertionHandler(reportError: (message?: string) => void) {
     if (!transaction.docChanged) return
     for (const insertion of pending) {
       const { target } = insertion
+      if ('afterBlockId' in target) continue
       if (target.event === 'drop') {
         const mapped = transaction.mapping.mapResult(target.position)
         target.position = mapped.pos
@@ -54,16 +67,16 @@ function createInsertionHandler(reportError: (message?: string) => void) {
     try {
       const stage = await prepare(files, signal)
       if (signal.aborted || view.isDestroyed || !view.editable) return
-      if (insertion.invalidated) {
+      const resolved = insertion.invalidated ? undefined : resolveTarget(view, target)
+      if (!resolved) {
         reportError(target.event === 'drop'
           ? 'Не удалось вставить файлы в точке сброса.'
-          : 'Не удалось вставить файлы в исходное выделение.')
+          : 'afterBlockId' in target
+            ? 'Не удалось вставить файлы после исходного блока.'
+            : 'Не удалось вставить файлы в исходное выделение.')
         return
       }
       pending.delete(insertion)
-      const resolved: InsertionTarget = target.event === 'drop'
-        ? target
-        : { event: 'paste', selection: target.bookmark.resolve(view.state.doc) }
       insertAttachments(view, parts, resolved, ids => {
         const fileIds: string[] = []
         const urls: PastedImageSource[] = []
@@ -84,22 +97,27 @@ function createInsertionHandler(reportError: (message?: string) => void) {
     }
   }
 
-  function paste(view: EditorView, event: ClipboardEvent, feature?: UploadFeature) {
-    if (!feature || !view.editable || view.composing || !event.clipboardData) return false
+  function paste(view: EditorView, event: ClipboardEvent, beforeAttachments: PasteBeforeAttachments, feature?: UploadFeature) {
+    if (!feature || !view.editable || view.composing || !event.clipboardData) return beforeAttachments(false)
     const clipboard = event.clipboardData
     const html = clipboard.getData('text/html')
     const parts = html ? parseHtmlPaste(html, view.dom.ownerDocument) : []
     const urls = parts.flatMap(part => part.type === 'image' ? [part.sourceUrl] : [])
     const mixedHtml = urls.length > 0 && parts.some(part => part.type === 'text' && part.text.trim())
     const files = feature.prepareFiles ? localFiles(clipboard).filter(part => !mixedHtml || part.type === 'file') : []
+    const { selection } = view.state
+    const target = files.length && !mixedHtml && selection instanceof TextSelection && selection.$from.sameParent(selection.$to)
+      ? afterBlockTarget(selection.$from)
+      : undefined
+    if (beforeAttachments(target !== undefined)) return true
 
     if (files.length && feature.prepareFiles) {
       event.preventDefault()
       reportError()
-      const { selection } = view.state
-      void insertFiles(view, mixedHtml ? [...parts, ...files] : files, feature.prepareFiles, {
+      const pendingTarget: PendingTarget = target ? { event: 'paste', ...target } : {
         event: 'paste', bookmark: selection.getBookmark(), selected: selection.content(),
-      })
+      }
+      void insertFiles(view, mixedHtml ? [...parts, ...files] : files, feature.prepareFiles, pendingTarget)
       return true
     }
     if (!urls.length) return false
@@ -126,10 +144,10 @@ function createInsertionHandler(reportError: (message?: string) => void) {
     if (!view.editable || !feature?.prepareFiles) return true
     const files = localFiles(transfer)
     if (!files.length) return true
-    const position = getAttachmentDropPosition(view, event)
-    if (position === undefined) return true
+    const target = getAttachmentDropTarget(view, event)
+    if (!target) return true
     reportError()
-    void insertFiles(view, files, feature.prepareFiles, { event: 'drop', position })
+    void insertFiles(view, files, feature.prepareFiles, { event: 'drop', ...target })
     return true
   }
 
@@ -141,8 +159,9 @@ export function useAttachmentInsertion(feature?: UploadFeature) {
   const [handler] = useState(() => createInsertionHandler(setError))
   useLayoutEffect(() => handler.cancel, [handler, feature])
   return {
+    paste: (view: EditorView, event: ClipboardEvent, beforeAttachments: PasteBeforeAttachments) =>
+      handler.paste(view, event, beforeAttachments, feature),
     events: {
-      paste: (view: EditorView, event: ClipboardEvent) => handler.paste(view, event, feature),
       dragover: (view: EditorView, event: DragEvent) => handler.dragover(view, event, feature),
       drop: (view: EditorView, event: DragEvent) => handler.drop(view, event, feature),
     },
