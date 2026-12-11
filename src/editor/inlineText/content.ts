@@ -1,4 +1,5 @@
 import type { JSONContent } from '@tiptap/core'
+import { linkHrefFromTextNode, withLinkMark } from '../link/markModel'
 import { isLinkRecord, normalizeLink, type InlineLink } from '../link/model'
 import { equalJson } from '../model/jsonValue'
 import { canonicalizeText, inlineTextFromNode, inlineTextToNodes, normalizeInlineText, plainText, type InlineText } from './model'
@@ -39,18 +40,15 @@ export function sameInlineContent(left: InlineContent[], right: InlineContent[])
 export function inlineContentToNodes(parts: InlineContent[]): JSONContent[] {
   return parts.flatMap(part => part.type === 'text'
     ? inlineTextToNodes([part])
-    : inlineTextToNodes(part.content).map(node => ({
-      ...node,
-      marks: [{ type: 'link', attrs: { href: part.href } }, ...(node.marks ?? [])],
-    })),
+    : inlineTextToNodes(part.content).map(node => withLinkMark(node, part.href)),
   )
 }
 
 export function inlineContentFromNode(node: JSONContent): InlineContent[] {
   return canonicalizeContent((node.content ?? []).flatMap<InlineContent>(part => {
     const content = inlineTextFromNode({ content: [part] })
-    const href: unknown = part.marks?.find(mark => mark.type === 'link')?.attrs?.href
-    return typeof href === 'string'
+    const href = linkHrefFromTextNode(part)
+    return href !== undefined
       ? normalizeLink({ href, content }, reason => { throw new Error(reason) })
       : content
   }))

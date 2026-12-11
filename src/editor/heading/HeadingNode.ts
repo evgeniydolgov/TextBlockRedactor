@@ -1,13 +1,14 @@
 import { Node } from '@tiptap/core'
 import { TextSelection } from '@tiptap/pm/state'
 import { inlineFormattingGroup } from '../inlineText/marks'
+import { linkMarkName } from '../link/markModel'
 import { textAlignmentAttribute } from '../textAlignment/model'
 
 export const HeadingNode = Node.create({
   name: 'heading',
   group: 'block',
   content: 'text*',
-  marks: `${inlineFormattingGroup} link`,
+  marks: `${inlineFormattingGroup} ${linkMarkName}`,
 
   addAttributes() {
     return {

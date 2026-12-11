@@ -1,10 +1,11 @@
 import Paragraph from '@tiptap/extension-paragraph'
 import { inlineFormattingGroup } from '../inlineText/marks'
+import { linkMarkName } from '../link/markModel'
 import { textAlignmentAttribute } from '../textAlignment/model'
 import { joinWithPreviousParagraph, splitParagraph } from './paragraphCommands'
 
 export const PlainParagraph = Paragraph.extend({
-  marks: `${inlineFormattingGroup} link`,
+  marks: `${inlineFormattingGroup} ${linkMarkName}`,
 
   addAttributes() {
     return {

@@ -1,10 +1,11 @@
 import { Mark } from '@tiptap/core'
 import { Plugin } from '@tiptap/pm/state'
+import { linkMarkName } from './markModel'
 import { openableHref } from './url'
 import styles from './linkMark.module.css'
 
 export const LinkMark = Mark.create({
-  name: 'link',
+  name: linkMarkName,
   priority: 110,
   inclusive: false,
   addAttributes() {

@@ -1,6 +1,7 @@
 import { TextSelection } from '@tiptap/pm/state'
 import type { EditorView } from '@tiptap/pm/view'
 import { isolateHistory } from '../history'
+import { linkMarkAttributes, linkMarkName } from './markModel'
 import { openableHref } from './url'
 
 export function pasteLink(view: EditorView, event: ClipboardEvent): boolean {
@@ -9,13 +10,13 @@ export function pasteLink(view: EditorView, event: ClipboardEvent): boolean {
   if (!(selection instanceof TextSelection)) return false
 
   const { $from, $to } = selection
-  const link = schema.marks.link
+  const link = schema.marks[linkMarkName]
   if ($from.depth !== 1 || !$from.sameParent($to) || !$from.parent.type.allowsMarkType(link)) return false
 
   const href = openableHref(event.clipboardData?.getData('text/plain') ?? '')
   if (!href) return false
 
-  const text = schema.text(href, [link.create({ href })])
+  const text = schema.text(href, [link.create(linkMarkAttributes(href))])
   const transaction = isolateHistory(state.tr)
     .replaceSelectionWith(text, false)
     .setStoredMarks([])

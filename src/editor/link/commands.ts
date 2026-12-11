@@ -3,6 +3,7 @@ import { NodeSelection, TextSelection, type EditorState, type Transaction } from
 import { selectedTopLevelBlocks } from '../blockType/selectedTopLevelBlocks'
 import { isolateHistory } from '../history'
 import { normalizeBlockIds } from '../identity/blockIdentity'
+import { linkHrefFromMark, linkMarkAttributes, linkMarkName } from './markModel'
 import { linkAddressError } from './url'
 
 export type LinkFields = { url: string; caption: string }
@@ -14,11 +15,11 @@ const missingBlock = 'Блок изменился или был удалён. О
 function linkRow(node: Node): LinkRow | undefined {
   const first = node.firstChild
   if (node.type.name !== 'paragraph' || !first) return
-  const mark = node.type.schema.marks.link
-  const href: unknown = mark.isInSet(first.marks)?.attrs.href
-  if (typeof href !== 'string') return
+  const mark = node.type.schema.marks[linkMarkName]
+  const href = linkHrefFromMark(mark.isInSet(first.marks))
+  if (href === undefined) return
   for (let index = 1; index < node.childCount; index++) {
-    if (mark.isInSet(node.child(index).marks)?.attrs.href !== href) return
+    if (linkHrefFromMark(mark.isInSet(node.child(index).marks)) !== href) return
   }
   return { id: node.attrs.id, href, text: node.textContent }
 }
@@ -52,7 +53,7 @@ export function applyLinkFields(
   const block = findBlock(state, target.kind === 'new' ? target.anchor : target.row.id)
   if (!block) return missingBlock
 
-  const mark = state.schema.marks.link.create({ href })
+  const mark = state.schema.marks[linkMarkName].create(linkMarkAttributes(href))
   const transaction = isolateHistory(state.tr)
   if (target.kind === 'new') {
     const position = block.position + block.node.nodeSize
