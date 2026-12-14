@@ -3,6 +3,7 @@
   --tbr-column-actions: clamp(2.75rem, 8cqi, 3.5rem);
 
   container-type: inline-size;
+  position: relative;
   display: flex;
   flex-direction: column;
   block-size: 100%;

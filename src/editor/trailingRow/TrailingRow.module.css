@@ -1,0 +1,15 @@
+.row {
+  display: block;
+  inline-size: 100%;
+  min-block-size: 1.6em;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  font: inherit;
+  cursor: text;
+}
+
+.row:focus-visible {
+  outline: 2px solid var(--tbr-focus);
+  outline-offset: -2px;
+}

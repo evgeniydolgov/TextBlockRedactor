@@ -13,7 +13,8 @@
   user-select: none;
 }
 
-.icon {
+.icon,
+.add {
   display: grid;
   place-items: center;
   inline-size: 1.375rem;
@@ -22,11 +23,26 @@
   border-radius: 0.25rem;
 }
 
-.icon:hover {
+.add {
+  color: inherit;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+}
+
+.icon:hover,
+.add:is(:hover, [aria-expanded='true']) {
   background-color: var(--tbr-interaction);
 }
 
-.icon > svg {
+.add:focus-visible {
+  outline: 2px solid var(--tbr-focus);
+  outline-offset: -2px;
+}
+
+.icon > svg,
+.add > svg {
   display: block;
   inline-size: 1.25rem;
   max-inline-size: 100%;

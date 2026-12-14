@@ -9,6 +9,7 @@ import { confirmedAttachment, EditorEditabilityContext } from './editability'
 import { useAttachmentInsertion } from './attachments/useAttachmentInsertion'
 import { TextBlockTypeSelector } from './blockType/TextBlockTypeSelector'
 import { getTextBlockTypeStatus, setTextBlockType } from './blockType/textBlockType'
+import { insertBlock } from './blockType/insertBlock'
 import { pasteCodeBlockText } from './codeBlock/CodeBlockNode'
 import { copyEditorFragment, pasteFormattedClipboard, transformClipboardSlice } from './clipboard'
 import { InlineFormattingControls } from './inlineText/InlineFormattingControls'
@@ -192,7 +193,11 @@ export function TextEditor({
         <EditorEditabilityContext.Provider value={editable}>
           <div className={styles.canvas}>
             <EditorContent editor={editor} ref={content} className={styles.content} />
-            {editable && editor && <BlockHandles contentRef={content} />}
+            {editable && editor && <BlockHandles
+              contentRef={content}
+              allowCodeBlockCreation={allowCodeBlockCreation}
+              onInsert={(type, blockId) => insertBlock(editor.view, type, blockId, allowCodeBlockCreation)}
+            />}
           </div>
         </EditorEditabilityContext.Provider>
         {insertion.error && <p role="alert">{insertion.error}</p>}

@@ -1,0 +1,73 @@
+.menu {
+  position: absolute;
+  z-index: 20;
+  box-sizing: border-box;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 2px;
+  border: 1px solid var(--tbr-border);
+  border-radius: 6px;
+  background: var(--tbr-surface);
+  box-shadow: 0 4px 16px var(--tbr-shadow);
+}
+
+.item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  inline-size: 100%;
+  min-block-size: 52px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--tbr-text);
+  text-align: start;
+  cursor: pointer;
+}
+
+.item:enabled:is(:hover, :focus) {
+  background: var(--tbr-interaction);
+}
+
+.item:focus-visible {
+  outline: 2px solid var(--tbr-focus);
+  outline-offset: -2px;
+}
+
+.item:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  padding: 8px;
+  border-radius: 4px;
+  background: var(--tbr-surface-muted);
+}
+
+.icon svg {
+  inline-size: 18px;
+  block-size: 18px;
+}
+
+.title,
+.description {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.title {
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+}
+
+.description {
+  color: var(--tbr-text-muted);
+  font-size: 10px;
+  line-height: 16px;
+}

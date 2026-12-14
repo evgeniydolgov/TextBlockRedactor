@@ -9,6 +9,7 @@ import { validate, version } from 'uuid'
 import type { CodeBlock, DividerBlock, FileBlock, HeadingBlock, ImageBlock, NoteDocument, ParagraphBlock } from '../../editor'
 import { inlineContentText } from '../../editor/inlineText/content'
 import { editorClipboardType } from '../../editor/clipboard/nativeFormat'
+import { createParagraph } from '../../editor/paragraph'
 import { createLocalDraftStore, createRestDelivery, DeliveryRejected, type DraftStore } from '../../transfer'
 import { memoryStorage } from '../../demo/memoryStorage'
 import { TextBlockRedactor } from '../TextBlockRedactor'
@@ -394,7 +395,7 @@ describe('editor appearance and read-only mode', () => {
     expect(host.querySelector('[data-tbr-background="surface"]')).not.toBeNull()
   })
 
-  it('anchors one passive pair to top-level blocks without changing the selection or clipboard', async () => {
+  it('anchors one pair to top-level blocks without changing the selection or clipboard on hover', async () => {
     prepareSelection()
     const headingId = '019a0000-0000-7000-8000-000000000004'
     let updateSize: (() => void) | undefined
@@ -481,9 +482,10 @@ describe('editor appearance and read-only mode', () => {
     expect(canvas.querySelectorAll('[data-tbr-block-handles]')).toHaveLength(1)
     expect(handle()?.dataset.tbrBlockHandles).toBe(thirdId)
     expect(handle()?.querySelectorAll('svg')).toHaveLength(2)
-    expect(handle()?.querySelector('[tabindex], button, [draggable]')).toBeNull()
+    expect(handle()?.querySelector('button')?.getAttribute('aria-label')).toBe('Добавить блок')
+    expect(handle()?.querySelector('[tabindex], [draggable]')).toBeNull()
     expect(textbox.contains(handle())).toBe(false)
-    expect(rail.getAttribute('aria-hidden')).toBe('true')
+    expect(handle()?.querySelector('span')?.getAttribute('aria-hidden')).toBe('true')
 
     await render('dark')
     expect(canvas.closest('[data-tbr-theme]')?.getAttribute('data-tbr-theme')).toBe('dark')
@@ -624,6 +626,219 @@ describe('editor appearance and read-only mode', () => {
       bubbles: true, cancelable: true, key: 'z', ctrlKey: true,
     })))
     expect(onChange).toHaveBeenLastCalledWith(source)
+  })
+})
+
+describe('block insertion menu and trailing row', () => {
+  const textbox = () => host.querySelector<HTMLElement & { editor: Editor }>('[role="textbox"]')!
+  const trailing = () => textbox().querySelector<HTMLButtonElement>('[data-tbr-trailing-row]')
+  const menu = () => host.querySelector<HTMLElement>('[role="menu"][aria-label="Добавить блок"]')
+  const item = (label: string) => menu()!.querySelector<HTMLButtonElement>(`[role="menuitem"][aria-label="${label}"]`)!
+  const click = (element: HTMLElement) => act(async () => { element.click() })
+  const key = (element: Element, value: string, ctrlKey = false) => act(async () => {
+    element.dispatchEvent(new KeyboardEvent('keydown', { key: value, ctrlKey, bubbles: true, cancelable: true }))
+  })
+
+  async function openAt(target: HTMLElement) {
+    const rail = host.getElementsByClassName(handlesStyles.rail)[0]
+    const viewport = rail.parentElement!.parentElement!
+    const size = { ...rect, width: 280, right: 280, height: 240, bottom: 240 }
+    vi.spyOn(viewport, 'getBoundingClientRect').mockReturnValue(size)
+    vi.spyOn(viewport.parentElement!, 'getBoundingClientRect').mockReturnValue(size)
+    vi.spyOn(target, 'getBoundingClientRect').mockReturnValue({
+      ...size, top: 190, bottom: 220, y: 190, height: 30,
+    })
+    await act(async () => target.dispatchEvent(new MouseEvent('mousemove', { bubbles: true })))
+    const trigger = rail.querySelector<HTMLButtonElement>('button[aria-label="Добавить блок"]')!
+    vi.spyOn(trigger, 'getBoundingClientRect').mockReturnValue({
+      ...rect, top: 190, bottom: 212, left: 20, right: 42, height: 22, width: 22,
+    })
+    await click(trigger)
+    expect(menu()).not.toBeNull()
+    return trigger
+  }
+
+  it('keeps one ordered menu at the hovered block, skips unavailable items, and cancels without edits', async () => {
+    prepareSelection()
+    const blocks = [paragraph(firstId, 'Текст'), paragraph(secondId, 'Целевой блок')]
+    const onChange = vi.fn()
+    const render = (editable = true) => act(async () => root.render(
+      <TextBlockRedactor noteId="block-menu" blocks={blocks} onChange={onChange} allowCodeBlockCreation={false}
+        theme="dark" background="transparent" editable={editable} />,
+    ))
+    await render()
+    vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(400)
+    const { editor } = textbox()
+    await act(async () => editor.commands.setTextSelection({ from: 1, to: 4 }))
+    const original = editor.state.selection
+    const target = textbox().querySelector<HTMLElement>(`[data-block-id="${secondId}"]`)!
+    const trigger = await openAt(target)
+    expect(trigger.getAttribute('aria-expanded')).toBe('true')
+    expect(menu()!.closest('[data-tbr-theme="dark"][data-tbr-background="transparent"]')).not.toBeNull()
+    expect(menu()!.style.width).toBe('264px')
+    expect(menu()!.style.bottom).toBe('54px')
+    expect(menu()!.style.maxHeight).toBe('178px')
+    expect([...menu()!.querySelectorAll('[role="menuitem"]')].map(button => button.getAttribute('aria-label'))).toEqual([
+      'Заголовок 1 уровня', 'Заголовок 2 уровня', 'Заголовок 3 уровня', 'Цитата', 'Нумерованный список',
+      'Маркированный список', 'Чек-лист', 'Абзац', 'Разделитель', 'Таблица', 'Изображение', 'Файл',
+      'Заголовок 4 уровня', 'Заголовок 5 уровня', 'Заголовок 6 уровня',
+    ])
+    for (const label of ['Изображение', 'Файл']) {
+      expect(item(label).disabled).toBe(true)
+      await click(item(label))
+    }
+    await key(item('Таблица'), 'ArrowDown')
+    expect(document.activeElement).toBe(item('Заголовок 4 уровня'))
+    await key(item('Заголовок 4 уровня'), 'Escape')
+    expect(document.activeElement).toBe(trigger)
+    expect(menu()).toBeNull()
+    expect(editor.state.selection.eq(original)).toBe(true)
+    expect(onChange).not.toHaveBeenCalled()
+
+    await openAt(target)
+    await act(async () => host.dispatchEvent(new Event('pointerdown', { bubbles: true })))
+    expect(menu()).toBeNull()
+    await openAt(target)
+    await act(async () => editor.commands.deleteRange({ from: editor.state.doc.firstChild!.nodeSize, to: editor.state.doc.content.size }))
+    expect(menu()).toBeNull()
+    await openAt(textbox().querySelector<HTMLElement>(`[data-block-id="${firstId}"]`)!)
+    await render(false)
+    expect(menu()).toBeNull()
+    expect(trailing()).toBeNull()
+  })
+
+  it.each([
+    ['Абзац', 'paragraph', undefined],
+    ['Заголовок 1 уровня', 'heading', { level: 1 }],
+    ['Заголовок 2 уровня', 'heading', { level: 2 }],
+    ['Заголовок 3 уровня', 'heading', { level: 3 }],
+    ['Заголовок 4 уровня', 'heading', { level: 4 }],
+    ['Заголовок 5 уровня', 'heading', { level: 5 }],
+    ['Заголовок 6 уровня', 'heading', { level: 6 }],
+    ['Цитата', 'quote', undefined],
+    ['Нумерованный список', 'numberedListItem', undefined],
+    ['Маркированный список', 'bulletListItem', undefined],
+    ['Чек-лист', 'checkListItem', { checked: false }],
+    ['Блок кода', 'codeBlock', { language: 'text' }],
+    ['Разделитель', 'divider', {}],
+    ['Таблица', 'table', { textColor: 'default' }],
+  ] as const)('inserts %s after the hovered block and undoes it once', async (label, type, props) => {
+    prepareSelection()
+    const blocks = [paragraph(firstId, 'Курсор здесь'), paragraph(secondId, 'После этого блока'), paragraph(thirdId, 'Дальше')]
+    const onChange = vi.fn<(document: NoteDocument) => void>()
+    await act(async () => root.render(<TextBlockRedactor noteId="insert" blocks={blocks} onChange={onChange} />))
+    const { editor } = textbox()
+    await openAt(textbox().querySelector<HTMLElement>(`[data-block-id="${secondId}"]`)!)
+    await key(item(label), 'Enter')
+    expect(menu()).toBeNull()
+    expect(onChange).toHaveBeenCalledTimes(1)
+    const [first, second, inserted, last] = onChange.mock.lastCall![0]
+    expect([first, second, last]).toEqual(blocks)
+    expect(inserted).toMatchObject({ type, children: [], ...(props && { props }) })
+    expect(version(inserted.id)).toBe(7)
+    expect(blocks.every(block => block.id !== inserted.id)).toBe(true)
+    expect(editor.state.selection.$from.parent.type.name).toBe(type === 'table' ? 'tableCellText' : type === 'divider' ? 'paragraph' : type)
+    if (type === 'table') {
+      expect(editor.state.selection.$from.pos).toBe(editor.state.doc.child(0).nodeSize + editor.state.doc.child(1).nodeSize + 4)
+    }
+    await key(textbox(), 'z', true)
+    expect(onChange).toHaveBeenLastCalledWith(blocks)
+  })
+
+  it('reuses an empty last paragraph and restores it once on undo', async () => {
+    prepareSelection()
+    const blocks = [createParagraph(firstId)]
+    const onChange = vi.fn()
+    await act(async () => root.render(<TextBlockRedactor noteId="reuse" blocks={blocks} onChange={onChange} />))
+    const empty = textbox().querySelector('p')!
+    expect(trailing()).toBeNull()
+    await openAt(empty)
+    await click(item('Абзац'))
+    expect(onChange).not.toHaveBeenCalled()
+    await openAt(empty)
+    await click(item('Таблица'))
+    expect(onChange).toHaveBeenCalledTimes(1)
+    expect(onChange.mock.lastCall![0]).toMatchObject([{ id: firstId, type: 'table' }])
+    const rows = [...textbox().querySelectorAll('tr')]
+    expect(rows.map(row => row.children.length)).toEqual([3, 3])
+    expect(textbox().editor.state.selection.$from.pos).toBe(4)
+    expect(trailing()).not.toBeNull()
+    await key(textbox(), 'z', true)
+    expect(onChange).toHaveBeenLastCalledWith(blocks)
+    expect(trailing()).toBeNull()
+  })
+
+  it.each([table(firstId), image(firstId), file(firstId, ''), divider(firstId)])(
+    'offers a trailing row after $type and only materializes it on click',
+    async block => {
+      prepareSelection()
+      const onChange = vi.fn<(document: NoteDocument) => void>()
+      const blocks = [block]
+      const render = (editable: boolean) => act(async () => root.render(
+        <TextBlockRedactor noteId="trailing-after-atomic" blocks={blocks} onChange={onChange} editable={editable} />,
+      ))
+      await render(true)
+      expect(trailing()).not.toBeNull()
+      expect(textbox().editor.state.doc.childCount).toBe(1)
+      await render(false)
+      expect(trailing()).toBeNull()
+      expect(onChange).not.toHaveBeenCalled()
+      await render(true)
+      await click(trailing()!)
+      expect(textbox().editor.state.selection.$from.parent.type.name).toBe('paragraph')
+      expect(onChange).toHaveBeenCalledTimes(1)
+      expect(onChange.mock.lastCall![0]).toMatchObject([block, { type: 'paragraph', children: [] }])
+      expect(trailing()).toBeNull()
+      await act(async () => { textbox().editor.commands.insertContent('Продолжение') })
+      expect(trailing()).not.toBeNull()
+      await key(textbox(), 'z', true)
+      expect(trailing()).toBeNull()
+    },
+  )
+
+  it.each(['paragraph', 'divider'] as const)('saves only the real %s created from the trailing row', async type => {
+    prepareSelection()
+    vi.useFakeTimers()
+    const noteId = 'trailing-row'
+    const blocks = [paragraph(firstId, 'Содержимое')]
+    const drafts = createLocalDraftStore(memoryStorage())
+    const deliver = vi.fn(async () => undefined)
+    const onInitialDocument = vi.fn()
+    const onChange = vi.fn<(document: NoteDocument) => void>()
+    await act(async () => root.render(<TextBlockRedactor {...{ noteId, blocks, drafts, deliver, onInitialDocument, onChange }} />))
+    expect(onInitialDocument).toHaveBeenCalledExactlyOnceWith(blocks)
+    const row = trailing()!
+    expect(row).not.toBeNull()
+    await selectParagraph(0)
+    const clipboard = await copyFrom(textbox())
+    expect(clipboard.get('text/html')).not.toContain('data-tbr-trailing-row')
+    const trigger = await openAt(row)
+    expect(trigger.closest('[data-tbr-block-handles]')?.querySelectorAll('svg')).toHaveLength(1)
+    await key(item('Заголовок 1 уровня'), 'Escape')
+    await flushDebounce()
+    expect(drafts.read(noteId)).toEqual([])
+    expect(deliver).not.toHaveBeenCalled()
+    expect(onChange).not.toHaveBeenCalled()
+
+    if (type === 'paragraph') {
+      await click(row)
+      expect(textbox().editor.state.selection.$from.parent.type.name).toBe('paragraph')
+    } else {
+      await openAt(row)
+      await click(item('Разделитель'))
+    }
+    expect(onChange).toHaveBeenCalledTimes(1)
+    const saved = onChange.mock.lastCall![0]
+    expect(saved).toMatchObject([blocks[0], { type, children: [] }])
+    expect(drafts.read(noteId)[0].document).toEqual(saved)
+    await flushDebounce()
+    expect(deliver).toHaveBeenCalledExactlyOnceWith(noteId, { kind: 'range', after: firstId, before: null, deletedIds: [], blocks: saved.slice(1) })
+
+    await act(async () => root.unmount())
+    root = createRoot(host)
+    await act(async () => root.render(<TextBlockRedactor noteId={noteId} blocks={saved} />))
+    expect(textbox().editor.state.doc.lastChild?.attrs.id).toBe(saved[1].id)
+    expect(Boolean(trailing())).toBe(type === 'divider')
   })
 })
 
@@ -1998,7 +2213,8 @@ describe('TextBlockRedactor', () => {
     const onChange = vi.fn()
     await act(async () => root.render(<TextBlockRedactor noteId={`divider-${_case}`} blocks={[...source]} onInitialDocument={onInitialDocument} onChange={onChange} />))
     const textbox = host.querySelector<HTMLElement>('[role="textbox"]')!
-    expect([...textbox.children].map(element => element.tagName.toLowerCase())).toEqual(source.map(block => block.type === 'divider' ? 'hr' : 'p'))
+    expect([...textbox.querySelectorAll(':scope > [data-block-id]')].map(element => element.tagName.toLowerCase()))
+      .toEqual(source.map(block => block.type === 'divider' ? 'hr' : 'p'))
     expect(textbox.querySelector('hr')?.getAttribute('data-block-id')).toBe(source.find(block => block.type === 'divider')?.id)
     expect(onInitialDocument).toHaveBeenCalledExactlyOnceWith(source)
     expect(onChange).not.toHaveBeenCalled()
@@ -2019,7 +2235,8 @@ describe('TextBlockRedactor', () => {
     prepareSelection()
     await act(async () => root.render(<TextBlockRedactor noteId="divider-server" blocks={source} drafts={drafts} deliver={deliver} onInitialDocument={onInitialDocument} onChange={onChange} />))
     const textbox = host.querySelector<HTMLElement>('[role="textbox"]')!
-    expect([...textbox.children].map(element => element.tagName.toLowerCase())).toEqual(['p', 'hr', 'p'])
+    expect([...textbox.querySelectorAll(':scope > [data-block-id]')].map(element => element.tagName.toLowerCase()))
+      .toEqual(['p', 'hr', 'p'])
     expect(textbox.querySelector('hr')?.getAttribute('data-block-id')).toBe(secondId)
     expect(onInitialDocument).toHaveBeenCalledExactlyOnceWith(normalized)
     expect(onChange).not.toHaveBeenCalled()
