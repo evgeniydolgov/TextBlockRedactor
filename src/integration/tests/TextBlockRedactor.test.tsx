@@ -341,6 +341,215 @@ describe('editor clipboard format', () => {
   })
 })
 
+describe('Markdown clipboard paste', () => {
+  const codexSample = [
+    "Да. Вот рыба для копирования. Цветные метки обозначают места, где можно задать цвет в исходном редакторе. Реальный цвет текста и сворачиваемые блоки зависят от того, как чат отображает и копирует форматирование.",
+    "",
+    "# План запуска проекта",
+    "",
+    "Первый абзац: **жирный текст**, *курсив*, ***жирный курсив*** и ~~зачёркнутый текст~~.",
+    "",
+    "",
+    "Второй абзац: 🟥 красный текст, 🟦 синий текст, 🟨 текст на жёлтой подложке.",
+    "",
+    "",
+    "Третий абзац: строчный код `status = \"ready\"` и [ссылка на документацию](https://example.com/).",
+    "",
+    "## Порядок работы",
+    "",
+    "1. **Подготовить материалы**",
+    "   - Собрать исходники.",
+    "   - Проверить *оформление*.",
+    "2. **Проверить результат**",
+    "   - Сверить заголовки.",
+    "   - Проверить порядок вложенных пунктов.",
+    "",
+    "## Чек-лист",
+    "",
+    "- [x] Создать черновик.",
+    "- [ ] Проверить цвета текста и подложки.",
+    "  - [x] Проверить жирный и курсив.",
+    "  - [ ] Проверить ссылку и строчный код.",
+    "- [ ] Сохранить и заново открыть документ.",
+    "",
+    "## Сворачиваемый раздел",
+    "",
+    "<details>",
+    "<summary>Показать детали запуска</summary>",
+    "",
+    "Внутри сворачиваемого блока есть **важное замечание** и *дополнительный текст*.",
+    "",
+    "- Первый вложенный пункт.",
+    "- Второй вложенный пункт.",
+    "",
+    "</details>",
+  ].join('\n')
+
+  it.each(['confirmed', 'draft'] as const)('pastes the Codex sample and reopens its %s snapshot', async mode => {
+    prepareSelection()
+    vi.useFakeTimers()
+    const noteId = 'codex-markdown'
+    const source = [paragraph(firstId, '')]
+    const drafts = createLocalDraftStore(memoryStorage())
+    const deliver = vi.fn(async () => {})
+    const onChange = vi.fn<(document: NoteDocument) => void>()
+    const onInitialDocument = vi.fn()
+    await act(async () => root.render(<TextBlockRedactor {...{ noteId, drafts, deliver, onChange }} blocks={source} />))
+    const textbox = await selectParagraph(0)
+    await pasteText(textbox, codexSample)
+    const snapshot = onChange.mock.lastCall![0]
+    expect(onChange).toHaveBeenCalledTimes(1)
+    expect(snapshot.map(block => block.type)).toEqual([
+      'paragraph', 'heading', 'paragraph', 'paragraph', 'paragraph', 'heading',
+      'numberedListItem', 'bulletListItem', 'bulletListItem', 'numberedListItem', 'bulletListItem', 'bulletListItem',
+      'heading', 'checkListItem', 'checkListItem', 'checkListItem', 'checkListItem', 'checkListItem',
+      'heading', 'paragraph', 'paragraph', 'bulletListItem', 'bulletListItem', 'paragraph',
+    ])
+    expect(snapshot.every(block => validate(block.id) && version(block.id) === 7 && !block.children.length)).toBe(true)
+    expect(new Set(snapshot.map(({ id }) => id)).size).toBe(snapshot.length)
+    expect(Array.from(textbox.querySelectorAll('h1,h2'), element => element.textContent)).toEqual([
+      'План запуска проекта', 'Порядок работы', 'Чек-лист', 'Сворачиваемый раздел',
+    ])
+    expect(Array.from(textbox.querySelectorAll('[data-list-number]'), item => item.getAttribute('data-list-number')))
+      .toEqual(['1', '1'])
+    expect(Array.from(textbox.querySelectorAll<HTMLInputElement>('input[type=checkbox]'), input => input.checked))
+      .toEqual([true, false, true, false, false])
+    expect(snapshot[2]).toMatchObject({ content: [
+      { text: 'Первый абзац: ', styles: {} },
+      { text: 'жирный текст', styles: { bold: true } },
+      { text: ', ', styles: {} },
+      { text: 'курсив', styles: { italic: true } },
+      { text: ', ', styles: {} },
+      { text: 'жирный курсив', styles: { bold: true, italic: true } },
+      { text: ' и ', styles: {} },
+      { text: 'зачёркнутый текст', styles: { strike: true } },
+      { text: '.', styles: {} },
+    ] })
+    expect(textbox.querySelector('code')?.textContent).toBe('status = "ready"')
+    expect(textbox.querySelector('a')?.getAttribute('href')).toBe('https://example.com/')
+    expect(textbox.querySelector('details')).toBeNull()
+    expect(textbox.textContent).toContain('<summary>Показать детали запуска</summary>')
+    expect(renderedParagraphs().every(({ text }) => text)).toBe(true)
+
+    if (mode === 'confirmed') {
+      await flushDebounce()
+      expect(deliver).toHaveBeenCalledExactlyOnceWith(noteId, expect.objectContaining({ blocks: snapshot }))
+      expect(drafts.read(noteId)).toEqual([])
+    } else {
+      expect(drafts.read(noteId)[0]?.document).toEqual(snapshot)
+      expect(deliver).not.toHaveBeenCalled()
+    }
+    await act(async () => root.render(<TextBlockRedactor noteId="other" blocks={[]} />))
+    const blocks = mode === 'confirmed' ? snapshot : source
+    await act(async () => root.render(<TextBlockRedactor {...{ noteId, drafts, deliver, onInitialDocument, blocks }} />))
+    expect(onInitialDocument).toHaveBeenCalledExactlyOnceWith(snapshot)
+  })
+
+  it('uses native data, HTML, Markdown and plain text in order and honors paste without formatting', async () => {
+    prepareSelection()
+    const onChange = vi.fn<(document: NoteDocument) => void>()
+    await act(async () => root.render(<TextBlockRedactor noteId="markdown-priority" blocks={[]} onChange={onChange} />))
+    const textbox = await selectParagraph(0)
+    const native = JSON.stringify({ version: 1, kind: 'inline', content: [{ type: 'text', text: 'Свой', styles: { bold: true } }] })
+    await pasteText(textbox, '# Markdown', '<p><em>HTML</em></p>', native)
+    expect(textbox.querySelector('strong')?.textContent).toBe('Свой')
+    await pasteText(await selectParagraph(0), '# Markdown', '<p><em>HTML</em></p>', 'broken json')
+    expect(textbox.querySelector('em')?.textContent).toBe('HTML')
+    await pasteText(await selectParagraph(0), '# Markdown', '', 'broken json')
+    expect(textbox.querySelector('h1')?.textContent).toBe('Markdown')
+
+    const editor = (textbox as HTMLElement & { editor: Editor }).editor
+    await act(async () => { editor.commands.setTextSelection({ from: 1, to: 9 }) })
+    await act(async () => textbox.dispatchEvent(new KeyboardEvent('keydown', {
+      bubbles: true, key: 'V', keyCode: 86, ctrlKey: true, shiftKey: true,
+    })))
+    await pasteText(textbox, '# Дословно\n\n- [x] Текст')
+    expect(onChange.mock.lastCall![0].map(block => 'content' in block && Array.isArray(block.content) &&
+      inlineContentText(block.content)))
+      .toEqual(['# Дословно', '', '- [x] Текст'])
+  })
+
+  it('replaces selections without changing surviving edges and isolates Markdown from adjacent history', async () => {
+    prepareSelection()
+    const source: NoteDocument = [
+      { ...paragraph(firstId, ''), content: [{ type: 'text', text: 'До', styles: { italic: true } }, { type: 'text', text: ' убрать', styles: {} }] },
+      { ...paragraph(secondId, ''), content: [{ type: 'text', text: 'убрать ', styles: {} }, { type: 'text', text: 'После', styles: { bold: true } }] },
+      paragraph(thirdId, 'Сосед'),
+    ]
+    const onChange = vi.fn<(document: NoteDocument) => void>()
+    await act(async () => root.render(<TextBlockRedactor noteId="markdown-edges" blocks={source} onChange={onChange} />))
+    const textbox = host.querySelector<HTMLElement>('[role="textbox"]')!
+    const editor = (textbox as HTMLElement & { editor: Editor }).editor
+    const undo = async () => {
+      await act(async () => textbox.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'z', ctrlKey: true })))
+    }
+    await act(async () => { editor.commands.setTextSelection({ from: 3, to: 10 }) })
+    await pasteText(textbox, '~~X~~')
+    expect(onChange.mock.lastCall![0][0]).toMatchObject({
+      id: firstId, type: 'paragraph',
+      content: [{ text: 'До', styles: { italic: true } }, { text: 'X', styles: { strike: true } }],
+    })
+    await undo()
+    expect(onChange.mock.lastCall![0]).toEqual(source)
+
+    const to = editor.state.doc.child(0).nodeSize + 1 + 'убрать '.length
+    await act(async () => { editor.commands.setTextSelection({ from: 3, to }) })
+    await pasteText(textbox, '## Заголовок\n- [x] **Пункт**')
+    expect(onChange.mock.lastCall![0]).toMatchObject([
+      { id: firstId, content: [{ text: 'До', styles: { italic: true } }] },
+      { type: 'heading', props: { level: 2 } },
+      { type: 'checkListItem', props: { checked: true }, content: [{ text: 'Пункт', styles: { bold: true } }] },
+      { id: secondId, content: [{ text: 'После', styles: { bold: true } }] },
+      source[2],
+    ])
+    await undo()
+    expect(onChange.mock.lastCall![0]).toEqual(source)
+  })
+
+  it('keeps both paragraph properties when inline Markdown replaces an across-block selection', async () => {
+    prepareSelection()
+    const source = [
+      { ...paragraph(firstId, 'До убрать'), props: { textColor: '#112233', backgroundColor: 'default', textAlignment: 'right' as const } },
+      { ...paragraph(secondId, 'убрать После'), props: { textColor: 'default', backgroundColor: '#ffeecc', textAlignment: 'center' as const } },
+    ]
+    const onChange = vi.fn<(document: NoteDocument) => void>()
+    await act(async () => root.render(<TextBlockRedactor noteId="markdown-appearance" blocks={source} onChange={onChange} />))
+    const textbox = host.querySelector<HTMLElement>('[role="textbox"]')!
+    const editor = (textbox as HTMLElement & { editor: Editor }).editor
+    const to = editor.state.doc.child(0).nodeSize + 1 + 'убрать '.length
+    await act(async () => { editor.commands.setTextSelection({ from: 3, to }) })
+    await pasteText(textbox, '**Между**')
+    expect(onChange.mock.lastCall![0]).toMatchObject([
+      { id: firstId, props: source[0].props, content: [{ text: 'До' }] },
+      { type: 'paragraph', content: [{ text: 'Между', styles: { bold: true } }] },
+      { id: secondId, props: source[1].props, content: [{ text: 'После' }] },
+    ])
+  })
+
+  it('keeps Markdown literal in a code block and removes the inline code style when disabled', async () => {
+    prepareSelection()
+    const source: NoteDocument = [{
+      id: firstId, type: 'codeBlock', props: { language: 'text' }, children: [],
+      content: [{ type: 'text', text: 'code', styles: {} }],
+    }, paragraph(secondId, '')]
+    const onChange = vi.fn<(document: NoteDocument) => void>()
+    await act(async () => root.render(<TextBlockRedactor noteId="markdown-code" blocks={source}
+      allowCodeBlockCreation={false} onChange={onChange} />))
+    const textbox = host.querySelector<HTMLElement>('[role="textbox"]')!
+    const editor = (textbox as HTMLElement & { editor: Editor }).editor
+    await act(async () => { editor.commands.setTextSelection({ from: 1, to: 5 }) })
+    await pasteText(textbox, '# H\n- [x] задача')
+    expect(onChange.mock.lastCall![0][0]).toMatchObject({
+      id: firstId, type: 'codeBlock', content: [{ text: '# H\n- [x] задача', styles: {} }],
+    })
+    await pasteText(await selectParagraph(0), '`строчный`')
+    expect(onChange.mock.lastCall![0][1]).toMatchObject({
+      id: secondId, type: 'paragraph', content: [{ text: 'строчный', styles: {} }],
+    })
+  })
+})
+
+
 describe('formatted HTML clipboard paste', () => {
   it('keeps literal colors and alignment separated from inline marks and source CSS', async () => {
     prepareSelection()

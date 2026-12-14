@@ -7,6 +7,7 @@ import { insertBlockFragment, type FormattedFragmentEdges } from '../insertBlock
 import { openableHref } from '../link/url'
 import { stripExternalTextMarks } from '../plainTextPaste'
 import { parseFormattedHtml } from '../htmlPaste/parseHtml'
+import { parseFormattedMarkdown } from '../markdownPaste/parseMarkdown'
 import { editorClipboardType, readEditorFragment } from './nativeFormat'
 
 // ProseMirror passes the paste preference here, but not to handlePaste.
@@ -72,16 +73,21 @@ export function pasteFormattedClipboard(view: EditorView, event: ClipboardEvent,
     if (applyBlocks(view, blocks, allowCode, edges)) return true
   }
 
+  const plain = clipboard.getData('text/plain')
   const html = clipboard.getData('text/html')
-  if (!html) return false
-  const parsed = parseFormattedHtml(html, view.dom.ownerDocument, schema)
-  if (!parsed) return false
-  const { blocks, inline, edges } = parsed
-  const [first] = blocks
-  if (inline && canInsertInline) {
-    if (isBareUrl(first, clipboard.getData('text/plain'))) return false
-    return applyInline(view, first.content, allowCode)
+  const parsedHtml = html && parseFormattedHtml(html, view.dom.ownerDocument, schema)
+  if (parsedHtml) {
+    const { blocks, inline, edges } = parsedHtml
+    if (inline && canInsertInline) {
+      if (isBareUrl(blocks[0], plain)) return false
+      return applyInline(view, blocks[0].content, allowCode)
+    }
+    return applyBlocks(view, blocks, allowCode, edges)
   }
 
-  return applyBlocks(view, blocks, allowCode, edges)
+  const markdown = parseFormattedMarkdown(plain, schema)
+  if (!markdown) return false
+  if (markdown.inline && canInsertInline) return applyInline(view, markdown.blocks[0].content, allowCode)
+  // Markdown block boundaries are explicit. Keep the two surrounding blocks' properties.
+  return applyBlocks(view, markdown.blocks, allowCode, { openStart: false, openEnd: false })
 }

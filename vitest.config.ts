@@ -8,6 +8,7 @@ export default defineConfig({
       'src/editor/inlineText/colorPalette.test.ts',
       'src/editor/identity/tests/paragraphIdentity.test.ts',
       'src/editor/tests/htmlPaste.test.ts',
+      'src/editor/markdownPaste/tests/parser.test.ts',
       'src/editor/tests/imageCommand.test.ts',
       'src/editor/tests/paragraphKeyboard.test.ts',
       'src/editor/table/tests/*.test.ts',
