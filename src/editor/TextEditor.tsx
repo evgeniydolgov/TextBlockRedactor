@@ -4,6 +4,7 @@ import { useEditorTheme, type EditorAppearanceProps } from './appearance'
 import { editorExtensions } from './extensions'
 import { UploadContext } from './attachments/uploadFeature'
 import { updateFileId } from './attachments/updateFileId'
+import { BlockHandles } from './blockHandles/BlockHandles'
 import { confirmedAttachment, EditorEditabilityContext } from './editability'
 import { useAttachmentInsertion } from './attachments/useAttachmentInsertion'
 import { TextBlockTypeSelector } from './blockType/TextBlockTypeSelector'
@@ -33,10 +34,11 @@ export type TextEditorProps = EditorAppearanceProps & {
 }
 
 export function TextEditor({
-  initialContent, allowCodeBlockCreation = true, theme, background = 'surface', editable = true, onChange,
+  initialContent, allowCodeBlockCreation = true, theme, background = 'surface', fontFamily, editable = true, onChange,
 }: TextEditorProps) {
   const [initialDocument] = useState(() => noteDocumentToTiptap(normalizeNoteDocument(initialContent)))
   const root = useRef<HTMLDivElement>(null)
+  const content = useRef<HTMLDivElement>(null)
   const resolvedTheme = useEditorTheme(root, theme)
   const uploads = useContext(UploadContext)
   const insertion = useAttachmentInsertion(uploads, editable)
@@ -142,6 +144,7 @@ export function TextEditor({
     <div
       ref={root}
       className={`${styles.editor} ${appearanceStyles.palette}`}
+      style={{ fontFamily }}
       data-tbr-theme={resolvedTheme}
       data-tbr-background={background}
     >
@@ -187,7 +190,10 @@ export function TextEditor({
       </header>}
       <div className={styles.document}>
         <EditorEditabilityContext.Provider value={editable}>
-          <EditorContent editor={editor} className={styles.canvas} />
+          <div className={styles.canvas}>
+            <EditorContent editor={editor} ref={content} className={styles.content} />
+            {editable && editor && <BlockHandles contentRef={content} />}
+          </div>
         </EditorEditabilityContext.Provider>
         {insertion.error && <p role="alert">{insertion.error}</p>}
         {tableNotice && <p role="status">{tableNotice}</p>}

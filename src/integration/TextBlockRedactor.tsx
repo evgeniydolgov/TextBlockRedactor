@@ -37,6 +37,7 @@ function NoteEditor(props: TextBlockRedactorProps) {
               allowCodeBlockCreation={props.allowCodeBlockCreation}
               theme={props.theme}
               background={props.background}
+              fontFamily={props.fontFamily}
               editable={props.editable}
               onChange={onChange}
             />

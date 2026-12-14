@@ -31,6 +31,7 @@ const appearanceBlocks: NoteDocument = [
     content: [{ type: 'text', text: 'Нумерованный пункт с многозначным номером.', styles: {} }] },
   { id: '019f0000-0000-7000-8000-000000000104', type: 'checkListItem', props: { checked: true }, children: [],
     content: [{ type: 'text', text: 'Отмеченный пункт чек-листа с текстом, который переносится на узком экране.', styles: {} }] },
+  { id: '019f0000-0000-7000-8000-000000000108', type: 'divider', props: {}, children: [] },
   { id: '019f0000-0000-7000-8000-000000000105', type: 'codeBlock', props: { language: 'text' }, children: [],
     content: [{ type: 'text', text: 'Широкая строка кода для проверки горизонтальной прокрутки внутри блока.', styles: {} }] },
   { id: '019f0000-0000-7000-8000-000000000106', type: 'table', props: { textColor: 'default' }, children: [],

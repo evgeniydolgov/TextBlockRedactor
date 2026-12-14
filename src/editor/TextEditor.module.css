@@ -36,8 +36,12 @@
   background: var(--tbr-surface);
 }
 
+.content {
+  grid-area: 1 / 2;
+  min-inline-size: 0;
+}
+
 .editable {
-  grid-column: 2;
   min-block-size: 240px;
   caret-color: currentColor;
   overflow-wrap: anywhere;

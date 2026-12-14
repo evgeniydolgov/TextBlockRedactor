@@ -13,6 +13,7 @@ import { createLocalDraftStore, createRestDelivery, DeliveryRejected, type Draft
 import { memoryStorage } from '../../demo/memoryStorage'
 import { TextBlockRedactor } from '../TextBlockRedactor'
 import styles from '../noteScroll.module.css'
+import handlesStyles from '../../editor/blockHandles/BlockHandles.module.css'
 import { table } from '../../editor/table/tests/tableFixture'
 
 const firstId = '019a0000-0000-7000-8000-000000000001'
@@ -75,9 +76,11 @@ afterEach(async () => {
   await act(async () => root.unmount())
   host.remove()
   vi.restoreAllMocks()
+  vi.unstubAllGlobals()
   vi.useRealTimers()
   delete (Range.prototype as Partial<Range>).getClientRects
   delete (Range.prototype as Partial<Range>).getBoundingClientRect
+  delete (document as Partial<Document>).elementFromPoint
 })
 
 function renderedParagraphs() {
@@ -344,6 +347,27 @@ describe('editor clipboard format', () => {
 })
 
 describe('editor appearance and read-only mode', () => {
+  it('applies an explicit font to a single editor and returns to inheritance when it is cleared', async () => {
+    const blocks = [paragraph(firstId, 'Текст')]
+    const render = (fontFamily?: string) => act(async () => root.render(
+      <div style={{ fontFamily: 'Georgia, serif' }}>
+        <TextBlockRedactor noteId="custom-font" blocks={blocks} fontFamily={fontFamily} />
+        <TextBlockRedactor noteId="inherited-font" blocks={blocks} />
+      </div>,
+    ))
+    const editors = () => [...host.querySelectorAll<HTMLElement>('[data-tbr-theme]')]
+    const font = 'Roboto, -apple-system, sans-serif'
+    await render(font)
+    const [custom, inherited] = editors()
+    expect(custom.style.fontFamily).toBe(font)
+    expect(inherited.style.fontFamily).toBe('')
+    expect(getComputedStyle(inherited.parentElement!.parentElement!).fontFamily).toBe('Georgia, serif')
+
+    await render()
+    expect(editors()).toEqual([custom, inherited])
+    expect(custom.style.fontFamily).toBe('')
+  })
+
   it('resolves an explicit theme, the nearest valid ancestor and the light default per instance', async () => {
     host.dataset.colorScheme = 'dark'
     const blocks = [paragraph(firstId, 'Текст')]
@@ -368,6 +392,143 @@ describe('editor appearance and read-only mode', () => {
     await act(async () => { delete host.dataset.colorScheme })
     expect(schemes()).toEqual(['light', 'dark'])
     expect(host.querySelector('[data-tbr-background="surface"]')).not.toBeNull()
+  })
+
+  it('anchors one passive pair to top-level blocks without changing the selection or clipboard', async () => {
+    prepareSelection()
+    const headingId = '019a0000-0000-7000-8000-000000000004'
+    let updateSize: (() => void) | undefined
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(update: () => void) { updateSize = update }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    })
+    const source: NoteDocument = [
+      { ...paragraph(firstId, ''), content: [
+        { type: 'text', text: 'Текст ', styles: {} },
+        { type: 'link', href: 'https://example.test/', content: [{ type: 'text', text: 'Ссылка', styles: {} }] },
+      ] },
+      heading(headingId, 'Заголовок', 1),
+      { id: secondId, type: 'checkListItem', children: [], props: { checked: true },
+        content: [{ type: 'text', text: 'Пункт', styles: {} }] },
+      table(thirdId),
+    ]
+    const onChange = vi.fn()
+    const render = (theme: 'light' | 'dark', editable = true, fontFamily?: string) => act(async () => root.render(
+      <TextBlockRedactor noteId="block-handles" blocks={source} background="transparent" {...{ theme, editable, fontFamily, onChange }} />,
+    ))
+    await render('light')
+    const textbox = host.querySelector<HTMLElement & { editor: Editor }>('[role="textbox"]')!
+    const rail = host.getElementsByClassName(handlesStyles.rail)[0]
+    const canvas = rail.parentElement!
+    const viewport = canvas.parentElement!
+    const handle = () => canvas.querySelector<HTMLElement>('[data-tbr-block-handles]')
+    const bounds = (top: number, height: number, width: number) => ({
+      ...rect, top, bottom: top + height, y: top, height, width, right: width,
+    })
+    const railBounds = vi.spyOn(rail, 'getBoundingClientRect').mockReturnValue(bounds(50, 500, 56))
+    const viewportBounds = vi.spyOn(viewport, 'getBoundingClientRect').mockReturnValue(bounds(50, 350, 680))
+    const p = textbox.querySelector<HTMLElement>(`[data-block-id="${firstId}"]`)!
+    const title = textbox.querySelector<HTMLElement>(`[data-block-id="${headingId}"]`)!
+    const item = textbox.querySelector<HTMLElement>(`[data-block-id="${secondId}"]`)!
+    const tableBlock = textbox.querySelector<HTMLElement>(`[data-block-id="${thirdId}"]`)!
+    const lineStyles = document.createElement('style')
+    lineStyles.textContent = `
+      [data-block-id="${firstId}"] { line-height: 26px; }
+      [data-block-id="${headingId}"] { line-height: 48px; }
+      [data-block-id="${secondId}"] { line-height: 24px; }
+      [data-block-id="${thirdId}"] { line-height: 20px; padding-top: 2px; }
+    `
+    host.append(lineStyles)
+    vi.spyOn(p, 'getBoundingClientRect').mockReturnValue(bounds(50, 26, 590))
+    vi.spyOn(title, 'getBoundingClientRect').mockReturnValue(bounds(80, 48, 590))
+    vi.spyOn(item, 'getBoundingClientRect').mockReturnValue(bounds(136, 80, 590))
+    const tableBounds = vi.spyOn(tableBlock, 'getBoundingClientRect').mockReturnValue(bounds(216, 100, 590))
+    const probe = vi.fn((_x: number, y: number) => [p, title, item, tableBlock].find(block => {
+      const { top, bottom } = block.getBoundingClientRect()
+      return y >= top && y < bottom
+    }) ?? textbox)
+    Object.defineProperty(document, 'elementFromPoint', { configurable: true, value: probe })
+    const move = (element: Element, clientY = 0) => act(async () => {
+      element.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientY }))
+    })
+    const { editor } = textbox
+    await act(async () => editor.commands.setTextSelection({ from: 1, to: 5 }))
+    const snapshot = editor.state.doc
+    const selection = editor.state.selection
+
+    expect(handle()).toBeNull()
+    await move(rail, 63)
+    expect(probe).toHaveBeenLastCalledWith(1, 63)
+    expect(handle()?.dataset.tbrBlockHandles).toBe(firstId)
+    expect(handle()?.style.top).toBe('13px')
+    await move(rail, 104)
+    expect(handle()?.dataset.tbrBlockHandles).toBe(headingId)
+    expect(handle()?.style.top).toBe('54px')
+    await move(rail, 130)
+    expect(handle()).toBeNull()
+    await move(p.querySelector('a')!)
+    expect(handle()?.dataset.tbrBlockHandles).toBe(firstId)
+    await move(item.querySelector('input')!)
+    expect(handle()?.dataset.tbrBlockHandles).toBe(secondId)
+    expect(handle()?.style.top).toBe('98px')
+    await move(tableBlock.querySelector('td')!)
+    expect(handle()?.dataset.tbrBlockHandles).toBe(thirdId)
+    expect(handle()?.style.top).toBe('178px')
+    await move(rail, 228)
+    await move(handle()!.querySelector('svg')!)
+    expect(canvas.querySelectorAll('[data-tbr-block-handles]')).toHaveLength(1)
+    expect(handle()?.dataset.tbrBlockHandles).toBe(thirdId)
+    expect(handle()?.querySelectorAll('svg')).toHaveLength(2)
+    expect(handle()?.querySelector('[tabindex], button, [draggable]')).toBeNull()
+    expect(textbox.contains(handle())).toBe(false)
+    expect(rail.getAttribute('aria-hidden')).toBe('true')
+
+    await render('dark')
+    expect(canvas.closest('[data-tbr-theme]')?.getAttribute('data-tbr-theme')).toBe('dark')
+    expect(handle()?.style.top).toBe('178px')
+    tableBounds.mockReturnValue(bounds(196, 100, 310))
+    await render('dark', true, 'Georgia, serif')
+    expect(handle()?.style.top).toBe('158px')
+    railBounds.mockReturnValue(bounds(50, 540, 44))
+    viewportBounds.mockReturnValue(bounds(50, 350, 390))
+    tableBounds.mockReturnValue(bounds(235, 135, 310))
+    await act(async () => updateSize!())
+    expect(handle()?.style.top).toBe('197px')
+
+    const active = handle()!
+    await act(async () => {
+      active.click()
+      active.dispatchEvent(new Event('dragstart', { bubbles: true }))
+    })
+    expect(editor.state.doc.eq(snapshot)).toBe(true)
+    expect(editor.state.selection.eq(selection)).toBe(true)
+    expect(onChange).not.toHaveBeenCalled()
+    const copied = await copyFrom(textbox)
+    expect(copied.get('text/plain')).toBe('Текс')
+    expect(copied.get('text/html')).not.toContain('data-tbr-block-handles')
+
+    await act(async () => viewport.dispatchEvent(new Event('scroll')))
+    expect(handle()).toBeNull()
+    await move(rail, 63)
+    expect(handle()?.dataset.tbrBlockHandles).toBe(firstId)
+    await act(async () => textbox.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'Shift' })))
+    expect(handle()).toBeNull()
+    await move(p)
+    await act(async () => canvas.dispatchEvent(new MouseEvent('mouseleave')))
+    expect(handle()).toBeNull()
+
+    await move(tableBlock.querySelector('td')!)
+    await act(async () => editor.commands.deleteRange({
+      from: editor.state.doc.content.size - editor.state.doc.lastChild!.nodeSize,
+      to: editor.state.doc.content.size,
+    }))
+    expect(handle()).toBeNull()
+    await move(p)
+    await render('dark', false)
+    await move(p)
+    expect(handle()).toBeNull()
   })
 
   it('blocks input, paste, direct mutations and history while retaining read-only content and restoring editing', async () => {
@@ -427,7 +588,7 @@ describe('editor appearance and read-only mode', () => {
     expect(onChange).toHaveBeenLastCalledWith(source)
   })
 
-  it('does not publish or save when only theme, background or editability changes', async () => {
+  it('preserves pending edits and history when only appearance or editability changes', async () => {
     vi.useFakeTimers()
     prepareSelection()
     const source = [paragraph(firstId, 'Начало')]
@@ -437,23 +598,32 @@ describe('editor appearance and read-only mode', () => {
     const deliver = vi.fn(async () => {})
     const onChange = vi.fn<(document: NoteDocument) => void>()
     const onInitialDocument = vi.fn()
-    const render = (dark: boolean, editable: boolean) => act(async () => root.render(
+    const render = (dark: boolean, editable: boolean, fontFamily?: string) => act(async () => root.render(
       <TextBlockRedactor noteId="presentation" blocks={source} {...{ drafts, deliver, onChange, onInitialDocument, editable }}
-        theme={dark ? 'dark' : 'light'} background={dark ? 'transparent' : 'surface'} />,
+        theme={dark ? 'dark' : 'light'} background={dark ? 'transparent' : 'surface'} fontFamily={fontFamily} />,
     ))
     await render(false, true)
-    const { editor } = host.querySelector<HTMLElement & { editor: Editor }>('[role="textbox"]')!
+    const textbox = host.querySelector<HTMLElement & { editor: Editor }>('[role="textbox"]')!
+    const { editor } = textbox
     await act(async () => { editor.commands.insertContent('!') })
+    const edited = editor.state.doc
     const snapshot = onChange.mock.lastCall![0]
     const writes = write.mock.calls.length
-    await render(true, false)
-    await render(false, true)
+    await render(true, false, 'Georgia, serif')
+    await render(false, true, 'Arial, sans-serif')
+    expect(host.querySelector('[role="textbox"]')).toBe(textbox)
+    expect(textbox.editor).toBe(editor)
+    expect(editor.state.doc.eq(edited)).toBe(true)
     expect(onInitialDocument).toHaveBeenCalledTimes(1)
     expect(onChange).toHaveBeenCalledExactlyOnceWith(snapshot)
     expect(write).toHaveBeenCalledTimes(writes)
     expect(deliver).not.toHaveBeenCalled()
     await flushDebounce()
     expect(deliver).toHaveBeenCalledTimes(1)
+    await act(async () => textbox.dispatchEvent(new KeyboardEvent('keydown', {
+      bubbles: true, cancelable: true, key: 'z', ctrlKey: true,
+    })))
+    expect(onChange).toHaveBeenLastCalledWith(source)
   })
 })
 

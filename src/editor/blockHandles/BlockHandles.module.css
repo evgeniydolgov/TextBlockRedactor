@@ -1,0 +1,33 @@
+.rail {
+  grid-area: 1 / 1;
+  position: relative;
+}
+
+.handles {
+  position: absolute;
+  inset-inline: 0;
+  transform: translateY(-50%);
+  display: flex;
+  justify-content: flex-end;
+  color: var(--tbr-text-muted);
+  user-select: none;
+}
+
+.icon {
+  display: grid;
+  place-items: center;
+  inline-size: 1.375rem;
+  max-inline-size: 50%;
+  aspect-ratio: 1;
+  border-radius: 0.25rem;
+}
+
+.icon:hover {
+  background-color: var(--tbr-interaction);
+}
+
+.icon > svg {
+  display: block;
+  inline-size: 1.25rem;
+  max-inline-size: 100%;
+}

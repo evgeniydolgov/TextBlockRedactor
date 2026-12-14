@@ -3,6 +3,7 @@ import { useLayoutEffect, useState, type RefObject } from 'react'
 export type EditorAppearanceProps = {
   theme?: 'light' | 'dark'
   background?: 'surface' | 'transparent'
+  fontFamily?: string
   editable?: boolean
 }
 
