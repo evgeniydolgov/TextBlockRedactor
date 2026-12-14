@@ -7,12 +7,16 @@
 | Область | Точка входа и ответственность |
 | --- | --- |
 | Редактор | [editor/index.ts](src/editor/index.ts) экспортирует `TextEditor` и типы документа. [TextEditor.tsx](src/editor/TextEditor.tsx) монтирует Tiptap, подключает события ввода и публикует снимки после транзакций. [extensions.ts](src/editor/extensions.ts) определяет схему и расширения. |
-| Модель | [noteDocument.ts](src/editor/model/noteDocument.ts) регистрирует `paragraph`, `heading`, `image`, `file` и `table`, проверяет общую форму, уникальность UUID v7 и пустой `children`. [Конвертер](src/editor/model/noteDocumentConverter.ts) переводит внешний массив в Tiptap JSON и обратно. |
+| Модель | [noteDocument.ts](src/editor/model/noteDocument.ts) регистрирует допустимые типы блоков, проверяет общую форму, уникальность UUID v7 и пустой `children`. [Конвертер](src/editor/model/noteDocumentConverter.ts) переводит внешний массив в Tiptap JSON и обратно. |
 | Абзац | [editor/paragraph](src/editor/paragraph/) владеет моделью абзаца, узлом и командами Enter/Backspace. [plainTextPaste.ts](src/editor/plainTextPaste.ts) обрабатывает обычную текстовую вставку. |
 | Форматирование текста | [editor/inlineText](src/editor/inlineText/) владеет форматом фрагментов и командами редактора. [Палитра](src/editor/inlineText/colorPalette.ts) задаёт оттенки для marks и образцов, а [цветовые кнопки](src/editor/inlineText/InlineColorControls.tsx) управляют меню и фокусом. |
 | Ссылки | [editor/link](src/editor/link/) владеет правилами адреса, добавлением и правкой строки, формой и действиями открытия. [Inline-содержимое](src/editor/inlineText/content.ts) связывает ссылки и текстовые фрагменты в снимке блока. |
 | Заголовок | [editor/heading](src/editor/heading/) владеет проверкой уровня, форматом блока, узлом и переходом в абзац по Enter. |
 | Тип текстового блока | [textBlockType.ts](src/editor/blockType/textBlockType.ts) вычисляет подходящие блоки по выделению и применяет преобразование одной транзакцией. [TextBlockTypeSelector.tsx](src/editor/blockType/TextBlockTypeSelector.tsx) показывает состояние в шапке вне прокручиваемого документа. |
+| Буфер обмена | [clipboard](src/editor/clipboard/) владеет собственным форматом копирования и порядком форматированной вставки. [htmlPaste](src/editor/htmlPaste/) и [markdownPaste](src/editor/markdownPaste/) преобразуют внешнюю разметку в узлы редактора. |
+| Оформление и режим просмотра | [appearance.ts](src/editor/appearance.ts) определяет тему экземпляра, [appearance.module.css](src/editor/appearance.module.css) задаёт палитры, [TextEditor.module.css](src/editor/TextEditor.module.css) задаёт раскладку полотна. [editability.ts](src/editor/editability.ts) предоставляет состояние редактирования представлениям блоков. |
+| Меню вставки блока | [BlockHandles.tsx](src/editor/blockHandles/BlockHandles.tsx) выбирает цель по наведению. [BlockInsertMenu.tsx](src/editor/blockInsertMenu/BlockInsertMenu.tsx) показывает список и передаёт тип и цель команде [insertBlock.ts](src/editor/blockType/insertBlock.ts). Команда владеет правилами создания блока, выбора позиции и UUID. |
+| Конечная строка | [TrailingRow.ts](src/editor/trailingRow/TrailingRow.ts) показывает служебную строку через декорацию ProseMirror. При клике команда вставки создаёт настоящий блок, который затем проходит через общий снимок и сохранение. |
 | Изображение | [editor/image](src/editor/image/) владеет моделью, узлом и представлением картинки и разбирает изображения во вставленном HTML. |
 | Вложение | [editor/file](src/editor/file/) владеет формой блока `file` и его представлением, включая состояния загрузки. |
 | Вставка файлов | [editor/attachments](src/editor/attachments/) определяет цель вставки из буфера или при сбросе и передаёт подготовленные источники в общую операцию вставки. |
@@ -33,7 +37,7 @@
 4. Трансфер сразу записывает черновик. После 1000 мс паузы [diffBlocks.ts](src/transfer/diffBlocks.ts) находит одиночную правку с прежним UUID, включая смену типа, или минимальный непрерывный диапазон изменений. [restDelivery.ts](src/transfer/restDelivery.ts) готовит `PUT /blocks/{id}` или `POST /blocks/operations`.
 5. Успешная доставка подтверждает отправленный снимок. [localDraftStore.ts](src/transfer/localDraftStore.ts) очищает запись при совпадении `writeId`, поэтому более свежий черновик сохраняется. При неизвестном результате отправка ждёт сверки с актуальной серверной базой.
 
-При смене `noteId` старая сессия закрывается. При том же `noteId` изменение входного массива сохраняет открытый документ. Пустая заметка без черновика даёт исходный снимок `[]` и редактируемый пустой абзац с UUID v7. Этот ID используется при первой отправке создания блока.
+При смене `noteId` старая сессия закрывается. При том же `noteId` изменение входного массива сохраняет открытый документ. Смена `theme`, `background`, `fontFamily` или `editable` также сохраняет историю и текущие правки. Пустая заметка без черновика даёт исходный снимок `[]` и пустой абзац с UUID v7. Этот ID используется при первой отправке создания блока. Служебная строка в конце заполненной заметки появляется в режиме редактирования и остаётся вне `NoteDocument`.
 
 ### Картинки и обычные файлы
 
@@ -55,6 +59,7 @@
 | --- | --- |
 | Преобразование документа, типы блоков, порядок, ID и пустые документы | [Тест модели](src/editor/model/tests/noteDocumentConverter.test.ts) и [тест идентичности](src/editor/identity/tests/paragraphIdentity.test.ts) |
 | Enter/Backspace, вставка HTML и команда изменения ссылки картинки | [Тесты редактора](src/editor/tests/) |
+| Форматированный буфер, Markdown, оформление, режим просмотра, меню и конечная строка | [Тесты интеграции редактора](src/integration/tests/TextBlockRedactor.test.tsx) |
 | Модель, геометрия, обрезка, редактирование и сохранение таблиц | [Модель и импорт таблицы](src/editor/table/tests/) и [интеграция таблиц](src/integration/tests/tableIntegration.test.tsx) |
 | Открытие заметки, черновики, вложения, файловый сервис, вставка и загрузка файлов | [Интеграционные тесты](src/integration/tests/) |
 | Сравнение снимков, черновик, таймер и REST-операции | [Тесты трансфера](src/transfer/tests/) |
