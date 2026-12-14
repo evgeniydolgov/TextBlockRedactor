@@ -1,0 +1,42 @@
+.palette {
+  color-scheme: light;
+  --tbr-text: #1c2833;
+  --tbr-text-muted: #435360;
+  --tbr-surface: #fff;
+  --tbr-surface-muted: #f0f3f5;
+  --tbr-border: #ccd2d8;
+  --tbr-interaction: #e9effa;
+  --tbr-interaction-border: #9aadd2;
+  --tbr-focus: #315fba;
+  --tbr-link: #2456a6;
+  --tbr-error: #9c2525;
+  --tbr-shadow: #1c283322;
+  --tbr-backdrop: #1c283355;
+  --tbr-code-default-background: #f1f4f7;
+  --tbr-code-default-text: #1c2833;
+  --tbr-code-default-border: #dce1e6;
+  color: var(--tbr-text);
+}
+
+.palette[data-tbr-theme='dark'] {
+  color-scheme: dark;
+  --tbr-text: #e6edf3;
+  --tbr-text-muted: #b7c4d2;
+  --tbr-surface: #1b222a;
+  --tbr-surface-muted: #242d37;
+  --tbr-border: #536274;
+  --tbr-interaction: #303e54;
+  --tbr-interaction-border: #849bc4;
+  --tbr-focus: #a1bbf0;
+  --tbr-link: #a4c4ff;
+  --tbr-error: #ffaba8;
+  --tbr-shadow: #0007;
+  --tbr-backdrop: #0009;
+  --tbr-code-default-background: #242a32;
+  --tbr-code-default-text: #e6edf3;
+  --tbr-code-default-border: #3a434e;
+}
+
+.palette :is(button, input, select, textarea) {
+  font-family: inherit;
+}

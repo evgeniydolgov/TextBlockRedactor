@@ -27,12 +27,16 @@ const SimpleTextNode = Node.create({
     const isQuote = node.type.name === 'quote'
     const css = [color && `color: ${color}`, backgroundColor && `background-color: ${backgroundColor}`]
       .filter(Boolean).join('; ')
-    return [isQuote ? 'blockquote' : 'div', {
-      class: styles[node.type.name],
+    const attributes = {
       'data-block-id': id,
       'data-text-alignment': isQuote ? undefined : textAlignment,
       style: css || undefined,
-    }, 0]
+    }
+
+    if (isQuote) return ['blockquote', { ...attributes, class: styles.quote }, 0]
+
+    const className = node.type.name === 'bulletListItem' ? `${styles.listItem} ${styles.bullet}` : styles.listItem
+    return ['div', { ...attributes, class: className }, ['span', { class: styles.listContent }, 0]]
   },
 })
 

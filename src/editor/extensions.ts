@@ -5,6 +5,7 @@ import { closeHistory, history, undo } from '@tiptap/pm/history'
 import { Plugin } from '@tiptap/pm/state'
 import { CodeBlockNode } from './codeBlock/CodeBlockNode'
 import { DividerNode } from './divider/DividerNode'
+import { EditorEditability } from './editability'
 import { FileNode } from './file/FileNode'
 import { HeadingNode } from './heading/HeadingNode'
 import { BlockIdentityExtension } from './identity/BlockIdentityExtension'
@@ -37,5 +38,5 @@ const editorHistory = Extension.create({
 
 export const editorExtensions = [
   Document, PlainParagraph, HeadingNode, ImageNode, FileNode, ...tableExtensions, DividerNode, Text,
-  ...simpleTextExtensions, CodeBlockNode, LinkMark, ...inlineFormattingMarks, BlockIdentityExtension, editorHistory,
+  ...simpleTextExtensions, CodeBlockNode, LinkMark, ...inlineFormattingMarks, EditorEditability, BlockIdentityExtension, editorHistory,
 ]

@@ -11,6 +11,6 @@
 .block span {
   display: inline-block;
   padding: 0.5rem 0.75rem;
-  background: #f0f3f5;
-  color: #435360;
+  background: var(--tbr-surface-muted);
+  color: var(--tbr-text-muted);
 }

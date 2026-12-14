@@ -12,16 +12,16 @@
   display: inline-flex;
   align-items: center;
   min-block-size: 30px;
-  border: 1px solid #ccd2d8;
+  border: 1px solid var(--tbr-border);
   border-radius: 4px;
   padding: 3px 8px;
-  background: #fff;
-  color: #1c2833;
+  background: var(--tbr-surface);
+  color: var(--tbr-text);
   font: inherit;
 }
 
 .action:hover, .actions button:hover {
-  background: #e9effa;
+  background: var(--tbr-interaction);
 }
 
 .menu {
@@ -30,21 +30,21 @@
   inset-block-start: calc(100% + 4px);
   inset-inline-start: 0;
   border-radius: 4px;
-  box-shadow: 0 4px 12px #1c283322;
-  background: #fff;
+  box-shadow: 0 4px 12px var(--tbr-shadow);
+  background: var(--tbr-surface);
 }
 
 .dialog {
   inline-size: min(420px, calc(100% - 32px));
-  border: 1px solid #ccd2d8;
+  border: 1px solid var(--tbr-border);
   border-radius: 8px;
   padding: 16px;
-  background: #fff;
-  color: #1c2833;
+  background: var(--tbr-surface);
+  color: var(--tbr-text);
 }
 
 .dialog::backdrop {
-  background: #1c283355;
+  background: var(--tbr-backdrop, #0007);
 }
 
 .form, .form label {
@@ -62,14 +62,16 @@
 
 .form input {
   min-inline-size: 0;
-  border: 1px solid #ccd2d8;
+  border: 1px solid var(--tbr-border);
   border-radius: 4px;
   padding: 6px 8px;
+  background: var(--tbr-surface);
+  color: var(--tbr-text);
   font: inherit;
 }
 
 .error {
-  color: #9c2525;
+  color: var(--tbr-error);
 }
 
 .actions {

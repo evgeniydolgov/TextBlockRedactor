@@ -5,11 +5,11 @@ import type { PaletteColor } from './colorPalette'
 import { setInlineColor } from './formatting'
 import type { InlineColor } from './model'
 
-export function useInlineColorSelection(editor: Editor | null) {
+export function useInlineColorSelection(editor: Editor | null, editable: boolean) {
   const saved = useRef<{ bookmark: SelectionBookmark; empty: boolean } | null>(null)
 
   useLayoutEffect(() => {
-    if (!editor) return
+    if (!editor || !editable) return
     const mapSelection = ({ transaction, appendedTransactions }: EditorEvents['transaction']) => {
       const current = saved.current
       if (!current) return
@@ -31,11 +31,11 @@ export function useInlineColorSelection(editor: Editor | null) {
       saved.current = null
       editor.off('transaction', mapSelection)
     }
-  }, [editor])
+  }, [editor, editable])
 
   return {
     remember() {
-      if (!editor) return
+      if (!editor?.isEditable) return
       const { selection } = editor.state
       saved.current = { bookmark: selection.getBookmark(), empty: selection.empty }
     },
@@ -45,7 +45,7 @@ export function useInlineColorSelection(editor: Editor | null) {
     apply(channel: InlineColor, color: PaletteColor | null) {
       const current = saved.current
       saved.current = null
-      if (!editor || !current) return
+      if (!editor?.isEditable || !current) return
       const { state, view } = editor
       const selection = current.bookmark.resolve(state.doc)
       if (current.empty === selection.empty) setInlineColor(state, view.dispatch, channel, color, selection)

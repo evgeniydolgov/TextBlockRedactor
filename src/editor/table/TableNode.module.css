@@ -2,22 +2,23 @@
   max-inline-size: 100%;
   overflow-x: auto;
   margin-block: 0.5rem;
-  padding: 0.125rem;
+  padding-block: 0.125rem;
 }
 
 .block:global(.ProseMirror-selectednode) {
-  outline: 2px solid #315fba;
+  outline: 2px solid var(--tbr-focus);
 }
 
 .block table {
   border-collapse: collapse;
+  background: var(--tbr-surface);
 }
 
 .block td {
   min-inline-size: 3rem;
   max-inline-size: 24rem;
   padding: 0.35rem 0.55rem;
-  border: 1px solid #ccd2d8;
+  border: 1px solid var(--tbr-border);
   vertical-align: top;
   white-space: pre-wrap;
   overflow-wrap: anywhere;

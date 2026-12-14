@@ -14,6 +14,9 @@ function reportTransferIssue(issue: TransferIssue) {
 
 function App() {
   const [selectedExample, setSelectedExample] = useState(exampleNotes[0])
+  const [theme, setTheme] = useState<'light' | 'dark'>('light')
+  const [transparent, setTransparent] = useState(false)
+  const [editable, setEditable] = useState(true)
   const [document, setDocument] = useState<NoteDocument>([])
   const [request, setRequest] = useState<RequestPreview | null>(null)
   const [drafts] = useState(() => createLocalDraftStore(memoryStorage()))
@@ -51,15 +54,37 @@ function App() {
           </button>
         ))}
       </div>
-      <TextBlockRedactor
-        noteId={selectedExample.id}
-        blocks={selectedExample.blocks}
-        deliver={deliver}
-        drafts={drafts}
-        onInitialDocument={setDocument}
-        onChange={setDocument}
-        onIssue={reportTransferIssue}
-      />
+      <div className={styles.settings} role="group" aria-label="Настройки демонстрации">
+        <label>
+          Тема
+          <select value={theme} onChange={event => setTheme(event.currentTarget.value === 'dark' ? 'dark' : 'light')}>
+            <option value="light">Светлая</option>
+            <option value="dark">Тёмная</option>
+          </select>
+        </label>
+        <label>
+          <input type="checkbox" checked={transparent} onChange={event => setTransparent(event.currentTarget.checked)} />
+          Прозрачный фон
+        </label>
+        <label>
+          <input type="checkbox" checked={!editable} onChange={event => setEditable(!event.currentTarget.checked)} />
+          Только просмотр
+        </label>
+      </div>
+      <section className={styles.noteSurface} data-color-scheme={theme} aria-label="Демонстрация редактора">
+        <TextBlockRedactor
+          noteId={selectedExample.id}
+          blocks={selectedExample.blocks}
+          theme={theme}
+          background={transparent ? 'transparent' : 'surface'}
+          editable={editable}
+          deliver={deliver}
+          drafts={drafts}
+          onInitialDocument={setDocument}
+          onChange={setDocument}
+          onIssue={reportTransferIssue}
+        />
+      </section>
       <section className={styles.preview} aria-labelledby="document-preview-title">
         <h2 id="document-preview-title">Документ</h2>
         <pre>{JSON.stringify(document, null, 2)}</pre>

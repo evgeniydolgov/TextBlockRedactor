@@ -9,7 +9,7 @@
   font-size: 28px;
 }
 
-.page header p {
+.page > header > p {
   margin: 0 0 24px;
   color: #52606d;
 }
@@ -50,4 +50,29 @@
 .selector button[aria-pressed='true'] {
   border-color: #315fba;
   background: #e8efff;
+}
+
+.settings {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin-block-end: 12px;
+}
+
+.settings label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.settings select {
+  font: inherit;
+}
+
+.noteSurface {
+  background: #eaf0f6;
+}
+
+.noteSurface[data-color-scheme='dark'] {
+  background: #101923;
 }

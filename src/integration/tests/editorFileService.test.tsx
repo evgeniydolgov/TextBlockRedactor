@@ -659,6 +659,38 @@ describe('EditorFileService through TextBlockRedactor', () => {
     expect(imagesIn(onChange.mock.lastCall![0] as NoteDocument)[0].props.url).toBe('active-file')
   })
 
+  it('blocks new attachments and retries in read-only mode while completing a previously accepted attachment', async () => {
+    const active = deferred<{ id: string }>()
+    const upload = vi.fn((file: File) => file.name === 'failed.pdf'
+      ? Promise.reject(new Error('upload failed'))
+      : active.promise)
+    const { fileService } = service(upload)
+    const deliver = vi.fn<DeliverBlocks>(async () => undefined)
+    const onChange = vi.fn()
+    const blocks = [paragraph('Текст')]
+    const renderNote = (editable: boolean) => act(async () => root.render(
+      <TextBlockRedactor noteId="read-only-attachments" {...{ blocks, fileService, deliver, onChange, editable }} />,
+    ))
+    await renderNote(true)
+    await pasteFiles([pdfFile('failed.pdf'), clipboardFile('active.png')])
+    await vi.waitFor(() => expect(filesIn(onChange.mock.lastCall?.[0] ?? [])).toHaveLength(1))
+    await waitForDelivery()
+    expect(upload).toHaveBeenCalledTimes(2)
+    expect(host.querySelector('[role="textbox"] button')?.textContent).toBe('Повторить')
+    const calls = onChange.mock.calls.length
+    await renderNote(false)
+    expect(host.querySelector('[role="textbox"] button')).toBeNull()
+    await pasteFiles([pdfFile('new.pdf')])
+    await dropFiles([clipboardFile('new.png')])
+    expect(upload).toHaveBeenCalledTimes(2)
+    expect(onChange).toHaveBeenCalledTimes(calls)
+
+    await act(async () => { active.resolve({ id: 'active-file' }); await Promise.resolve() })
+    expect(filesIn(onChange.mock.lastCall![0] as NoteDocument)).toHaveLength(1)
+    expect(imagesIn(onChange.mock.lastCall![0] as NoteDocument)[0].props.url).toBe('active-file')
+    expect(host.querySelector('[role="textbox"] button')).toBeNull()
+  })
+
   it('routes clipboard files through File Service when URL uploads have an explicit handler', async () => {
     const { fileService, upload } = service()
     const uploadImage = vi.fn(async () => 'url-file')

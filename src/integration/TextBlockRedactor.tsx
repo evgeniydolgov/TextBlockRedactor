@@ -1,4 +1,4 @@
-import { ImageSourceContext, TextEditor, type NoteDocument, type ResolveImageSrc } from '../editor'
+import { ImageSourceContext, TextEditor, type EditorAppearanceProps, type NoteDocument, type ResolveImageSrc } from '../editor'
 import { UploadContext } from '../editor/attachments/uploadFeature'
 import { ImageFileSourceContext } from '../editor/image/imageSource'
 import type { DeliverBlocks, DraftStore, TransferIssue } from '../transfer'
@@ -6,7 +6,7 @@ import type { EditorFileService, ImageSourceStorage, UploadImage } from './image
 import { useNoteOpening } from './useNoteOpening'
 import styles from './noteScroll.module.css'
 
-export type TextBlockRedactorProps = {
+export type TextBlockRedactorProps = EditorAppearanceProps & {
   noteId: string
   blocks: readonly unknown[]
   allowCodeBlockCreation?: boolean
@@ -35,6 +35,9 @@ function NoteEditor(props: TextBlockRedactorProps) {
             <TextEditor
               initialContent={initialContent}
               allowCodeBlockCreation={props.allowCodeBlockCreation}
+              theme={props.theme}
+              background={props.background}
+              editable={props.editable}
               onChange={onChange}
             />
           </div>

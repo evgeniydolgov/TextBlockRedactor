@@ -116,8 +116,10 @@ async function selectParagraph(index: number) {
 async function selectTextRange(start: Element, startOffset: number, end: Element, endOffset: number) {
   const textbox = host.querySelector<HTMLElement>('[role="textbox"]')!
   const range = document.createRange()
-  range.setStart(start.firstChild!, startOffset)
-  range.setEnd(end.firstChild!, endOffset)
+  const firstText = (element: Element) =>
+    document.createTreeWalker(element, NodeFilter.SHOW_TEXT).nextNode() ?? element.firstChild ?? element
+  range.setStart(firstText(start), startOffset)
+  range.setEnd(firstText(end), endOffset)
   await act(async () => {
     textbox.focus()
     const selection = window.getSelection()!
@@ -338,6 +340,120 @@ describe('editor clipboard format', () => {
     await selectParagraph(0)
     await pasteText(textbox, 'PLAINTEXT', '', native)
     expect(onChange.mock.lastCall?.[0][0].content).toEqual([{ type: 'text', text: 'PLAINTEXT', styles: {} }])
+  })
+})
+
+describe('editor appearance and read-only mode', () => {
+  it('resolves an explicit theme, the nearest valid ancestor and the light default per instance', async () => {
+    host.dataset.colorScheme = 'dark'
+    const blocks = [paragraph(firstId, 'Текст')]
+    const render = (theme?: 'light' | 'dark', ancestor?: 'light' | 'dark') => act(async () => root.render(
+      <>
+        <div data-color-scheme={ancestor}>
+          <div data-color-scheme="system">
+            <TextBlockRedactor noteId="themed" blocks={blocks} theme={theme} background="transparent" />
+          </div>
+        </div>
+        <TextBlockRedactor noteId="other" blocks={blocks} theme="dark" />
+      </>,
+    ))
+    const schemes = () => [...host.querySelectorAll<HTMLElement>('[data-tbr-theme]')].map(node => node.dataset.tbrTheme)
+    await render('light', 'dark')
+    expect(schemes()).toEqual(['light', 'dark'])
+    expect(host.querySelector('[data-tbr-background="transparent"]')).not.toBeNull()
+    await render(undefined, 'light')
+    expect(schemes()).toEqual(['light', 'dark'])
+    await render(undefined)
+    expect(schemes()).toEqual(['dark', 'dark'])
+    await act(async () => { delete host.dataset.colorScheme })
+    expect(schemes()).toEqual(['light', 'dark'])
+    expect(host.querySelector('[data-tbr-background="surface"]')).not.toBeNull()
+  })
+
+  it('blocks input, paste, direct mutations and history while retaining read-only content and restoring editing', async () => {
+    prepareSelection()
+    const source: NoteDocument = [
+      paragraph(firstId, 'Текст'),
+      { id: secondId, type: 'checkListItem', children: [], props: { checked: true },
+        content: [{ type: 'text', text: 'Пункт', styles: {} }] },
+      table(thirdId),
+    ]
+    const onChange = vi.fn<(document: NoteDocument) => void>()
+    const render = (editable?: boolean) => act(async () => root.render(
+      <TextBlockRedactor noteId="view" blocks={source} onChange={onChange} editable={editable} />,
+    ))
+    await render()
+    const textbox = host.querySelector<HTMLElement & { editor: Editor }>('[role="textbox"]')!
+    const { editor } = textbox
+    const press = async (key: string, ctrlKey = false) => {
+      await act(async () => textbox.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key, ctrlKey })))
+    }
+    await act(async () => {
+      editor.commands.setTextSelection(1)
+      editor.commands.insertContent('!')
+      const add = [...host.querySelectorAll('button')].find(button => button.textContent === 'Добавить блок')
+      add?.click()
+    })
+    expect(onChange).toHaveBeenCalledTimes(1)
+    expect(host.querySelector('button[aria-expanded="true"]')).not.toBeNull()
+    const lastEdit = editor.state.doc
+    await render(false)
+    expect(host.querySelector('[role="textbox"]')).toBe(textbox)
+    expect(textbox.getAttribute('contenteditable')).toBe('false')
+    expect(textbox.getAttribute('aria-readonly')).toBe('true')
+    expect(host.querySelector('select[aria-label="Тип блока"]')).toBeNull()
+    expect(host.querySelector('button[aria-expanded="true"]')).toBeNull()
+    const checkbox = host.querySelector<HTMLInputElement>('input[type=checkbox]')!
+    expect(checkbox.disabled).toBe(true)
+    await act(async () => {
+      checkbox.click()
+      editor.view.dispatch(editor.state.tr.insertText('попытка', 1))
+    })
+    await pasteText(textbox, '## Не вставляется', '<h2>Проверка</h2>')
+    await press('z', true)
+    await press('Enter')
+    const cell = editor.state.doc.child(0).nodeSize + editor.state.doc.child(1).nodeSize + 4
+    await act(async () => { editor.commands.setTextSelection(cell) })
+    await pasteText(textbox, 'В ячейку')
+    expect(editor.state.doc.eq(lastEdit)).toBe(true)
+    expect(checkbox.checked).toBe(true)
+    expect(onChange).toHaveBeenCalledTimes(1)
+
+    await render(true)
+    expect(host.querySelector('[role="textbox"]')).toBe(textbox)
+    expect(textbox.getAttribute('contenteditable')).toBe('true')
+    expect(checkbox.disabled).toBe(false)
+    await press('z', true)
+    expect(onChange).toHaveBeenLastCalledWith(source)
+  })
+
+  it('does not publish or save when only theme, background or editability changes', async () => {
+    vi.useFakeTimers()
+    prepareSelection()
+    const source = [paragraph(firstId, 'Начало')]
+    const storage = memoryStorage()
+    const write = vi.spyOn(storage, 'setItem')
+    const drafts = createLocalDraftStore(storage)
+    const deliver = vi.fn(async () => {})
+    const onChange = vi.fn<(document: NoteDocument) => void>()
+    const onInitialDocument = vi.fn()
+    const render = (dark: boolean, editable: boolean) => act(async () => root.render(
+      <TextBlockRedactor noteId="presentation" blocks={source} {...{ drafts, deliver, onChange, onInitialDocument, editable }}
+        theme={dark ? 'dark' : 'light'} background={dark ? 'transparent' : 'surface'} />,
+    ))
+    await render(false, true)
+    const { editor } = host.querySelector<HTMLElement & { editor: Editor }>('[role="textbox"]')!
+    await act(async () => { editor.commands.insertContent('!') })
+    const snapshot = onChange.mock.lastCall![0]
+    const writes = write.mock.calls.length
+    await render(true, false)
+    await render(false, true)
+    expect(onInitialDocument).toHaveBeenCalledTimes(1)
+    expect(onChange).toHaveBeenCalledExactlyOnceWith(snapshot)
+    expect(write).toHaveBeenCalledTimes(writes)
+    expect(deliver).not.toHaveBeenCalled()
+    await flushDebounce()
+    expect(deliver).toHaveBeenCalledTimes(1)
   })
 })
 

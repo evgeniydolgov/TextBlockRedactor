@@ -9,19 +9,19 @@
   border: 1px solid transparent;
   border-radius: 4px;
   background: transparent;
-  color: #1c2833;
+  color: var(--tbr-text);
   font-family: inherit;
   font-size: inherit;
 }
 
 .controls button:enabled:hover,
 .controls button[aria-pressed='true'] {
-  background: #e9effa;
-  border-color: #9aadd2;
+  background: var(--tbr-interaction);
+  border-color: var(--tbr-interaction-border);
 }
 
 .controls button[aria-pressed='mixed'] {
-  border-color: #9aadd2;
+  border-color: var(--tbr-interaction-border);
   border-style: dashed;
 }
 
@@ -30,7 +30,7 @@
 }
 
 .controls button:focus-visible {
-  outline: 2px solid #315fba;
+  outline: 2px solid var(--tbr-focus);
   outline-offset: 1px;
 }
 
@@ -48,8 +48,4 @@
 
 .strike {
   text-decoration: line-through;
-}
-
-.controls .code {
-  font-family: monospace;
 }

@@ -1,10 +1,13 @@
 import type { NodeViewProps } from '@tiptap/core'
 import { NodeViewWrapper } from '@tiptap/react'
+import { useContext } from 'react'
 import { useBlockUpload } from '../attachments/uploadFeature'
+import { EditorEditabilityContext } from '../editability'
 import type { FileBlock } from './model'
 import styles from './FileView.module.css'
 
-export function FileView({ node }: NodeViewProps) {
+export function FileView({ node, editor }: NodeViewProps) {
+  const editable = useContext(EditorEditabilityContext)
   const id = node.attrs.id
   const { upload, retry } = useBlockUpload(id)
   const { url, name, caption } = node.attrs.props as FileBlock['props']
@@ -21,7 +24,7 @@ export function FileView({ node }: NodeViewProps) {
       {status === 'error' && (
         <div className={styles.status} role="status">
           <span>Не удалось загрузить файл</span>
-          <button type="button" onClick={() => retry?.(id)}>Повторить</button>
+          {editable && <button type="button" onClick={() => { if (editor.isEditable) retry?.(id) }}>Повторить</button>}
         </div>
       )}
       {upload?.storageError && <div className={styles.status} role="status">Не удалось обработать локальный файл</div>}

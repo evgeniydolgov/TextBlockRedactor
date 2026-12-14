@@ -49,7 +49,7 @@ const TableNode = Node.create({
       filterTransaction: (transaction, state) => preservesTableGeometry(transaction, state, table),
       props: {
         handleClickOn(view, _position, node, nodePosition, event) {
-          if (node.type !== table || event.target !== view.nodeDOM(nodePosition)) return false
+          if (!view.editable || node.type !== table || event.target !== view.nodeDOM(nodePosition)) return false
           const selection = NodeSelection.create(view.state.doc, nodePosition)
           if (!view.hasFocus()) view.focus()
           view.dispatch(view.state.tr.setSelection(selection))

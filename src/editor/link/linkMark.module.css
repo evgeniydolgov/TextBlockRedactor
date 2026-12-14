@@ -1,4 +1,5 @@
 .link {
+  color: var(--tbr-link);
   cursor: pointer;
   text-decoration: underline;
   text-underline-offset: 0.15em;

@@ -154,10 +154,10 @@ function createInsertionHandler(reportError: (message?: string) => void) {
   return { paste, dragover, drop, map, cancel }
 }
 
-export function useAttachmentInsertion(feature?: UploadFeature) {
+export function useAttachmentInsertion(feature?: UploadFeature, editable = true) {
   const [error, setError] = useState<string>()
   const [handler] = useState(() => createInsertionHandler(setError))
-  useLayoutEffect(() => handler.cancel, [handler, feature])
+  useLayoutEffect(() => handler.cancel, [handler, feature, editable])
   return {
     paste: (view: EditorView, event: ClipboardEvent, beforeAttachments: PasteBeforeAttachments) =>
       handler.paste(view, event, beforeAttachments, feature),
