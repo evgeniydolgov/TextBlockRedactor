@@ -1,17 +1,19 @@
-import { useCallback, useId, useLayoutEffect, useRef, useState, type RefObject } from 'react'
+import { useCallback, useId, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type RefObject } from 'react'
 import { BlockActionsMenu } from '../blockActionsMenu/BlockActionsMenu'
 import { BlockInsertMenu } from '../blockInsertMenu/BlockInsertMenu'
 import type { InsertBlockType } from '../blockType/insertBlock'
+import type { BlockMenuAnchor } from './BlockMenu'
 import styles from './BlockHandles.module.css'
 
-type Anchor = { blockId: string | null; center: number }
-type OpenMenu = { trigger: HTMLButtonElement; viewport: HTMLElement } & (
-  { kind: 'insert'; blockId: string | null } | { kind: 'actions'; blockId: string }
-)
+type Anchor = { blockId: string; center: number }
+type OpenMenu = Pick<BlockMenuAnchor, 'trigger' | 'viewport' | 'openedWith'> & {
+  kind: 'insert' | 'actions'
+  blockId: string
+}
 type Props = {
   contentRef: RefObject<HTMLDivElement | null>
   allowCodeBlockCreation: boolean
-  onInsert: (type: InsertBlockType, blockId: string | null) => void
+  onInsert: (type: InsertBlockType, blockId: string) => void
   getBackground: (blockId: string) => string | undefined
   onRemove: (blockId: string) => boolean
   onBackground: (blockId: string, value: string) => boolean
@@ -24,7 +26,7 @@ function findBlock(content: HTMLElement, target: EventTarget | null) {
   let block: Element | null = target
   while (block && block !== editable && block.parentElement !== editable) block = block.parentElement
   if (block === editable) return null
-  if (block instanceof HTMLElement && (block.dataset.blockId || block.hasAttribute('data-tbr-trailing-row'))) return block
+  if (block instanceof HTMLElement && block.dataset.blockId) return block
   // React node views wrap the rendered block in a container of their own.
   return block?.querySelector<HTMLElement>('[data-block-id]') ?? null
 }
@@ -52,8 +54,7 @@ export function BlockHandles({ contentRef, allowCodeBlockCreation, onInsert, get
   const railRef = useRef<HTMLDivElement>(null)
   const [anchor, setAnchor] = useState<Anchor | null>(null)
   const [menu, setMenu] = useState<OpenMenu | null>(null)
-  // A null target is the trailing row. Undefined means both menus are closed.
-  const pinnedBlockId = useRef<string | null | undefined>(undefined)
+  const pinnedBlockId = useRef<string | undefined>(undefined)
   const menuId = useId()
   const closeMenu = useCallback(() => {
     pinnedBlockId.current = undefined
@@ -95,8 +96,8 @@ export function BlockHandles({ contentRef, allowCodeBlockCreation, onInsert, get
         activeBlock = replacement
         resize?.observe(activeBlock)
       }
-      const blockId = activeBlock.dataset.blockId ?? null
-      if ((!blockId && !activeBlock.hasAttribute('data-tbr-trailing-row')) || !content.contains(activeBlock)) {
+      const blockId = activeBlock.dataset.blockId
+      if (!blockId || !content.contains(activeBlock)) {
         hide()
         return
       }
@@ -161,7 +162,8 @@ export function BlockHandles({ contentRef, allowCodeBlockCreation, onInsert, get
     }
   }, [contentRef, closeMenu])
 
-  function toggleMenu(trigger: HTMLButtonElement, kind: OpenMenu['kind']) {
+  function toggleMenu(event: ReactMouseEvent<HTMLButtonElement>, kind: OpenMenu['kind']) {
+    const trigger = event.currentTarget
     if (menu?.trigger === trigger) {
       trigger.focus({ preventScroll: true })
       closeMenu()
@@ -169,19 +171,15 @@ export function BlockHandles({ contentRef, allowCodeBlockCreation, onInsert, get
     }
     const viewport = railRef.current?.parentElement?.parentElement
     if (!anchor || !viewport) return
-    const blockId = anchor.blockId
-    const next: OpenMenu | null = kind === 'insert'
-      ? { kind, blockId, trigger, viewport }
-      : blockId === null ? null : { kind, blockId, trigger, viewport }
-    if (!next) return
-    pinnedBlockId.current = next.blockId
-    setMenu(next)
+    const openedWith = event.detail === 0 ? 'keyboard' : 'pointer'
+    pinnedBlockId.current = anchor.blockId
+    setMenu({ kind, blockId: anchor.blockId, trigger, viewport, openedWith })
   }
 
   return (
     <div ref={railRef} className={styles.rail}>
       {anchor && (
-        <div className={styles.handles} data-tbr-block-handles={anchor.blockId ?? ''} style={{ top: anchor.center }}>
+        <div className={styles.handles} data-tbr-block-handles={anchor.blockId} style={{ top: anchor.center }}>
           <button
             type="button"
             className={styles.button}
@@ -190,16 +188,16 @@ export function BlockHandles({ contentRef, allowCodeBlockCreation, onInsert, get
             aria-expanded={menu?.kind === 'insert'}
             aria-controls={menu?.kind === 'insert' ? menuId : undefined}
             onMouseDown={event => event.preventDefault()}
-            onClick={event => toggleMenu(event.currentTarget, 'insert')}
+            onClick={event => toggleMenu(event, 'insert')}
           >
             <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">
               <path d="M8 3v10M3 8h10" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
             </svg>
           </button>
-          {anchor.blockId && <button type="button" className={styles.button} aria-label="Открыть меню блока"
+          <button type="button" className={styles.button} aria-label="Открыть меню блока"
             aria-haspopup="menu" aria-expanded={menu?.kind === 'actions'}
             aria-controls={menu?.kind === 'actions' ? menuId : undefined}
-            onMouseDown={event => event.preventDefault()} onClick={event => toggleMenu(event.currentTarget, 'actions')}
+            onMouseDown={event => event.preventDefault()} onClick={event => toggleMenu(event, 'actions')}
           >
             <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" focusable="false">
               <circle cx="6" cy="4" r="1.2" />
@@ -209,12 +207,13 @@ export function BlockHandles({ contentRef, allowCodeBlockCreation, onInsert, get
               <circle cx="6" cy="12" r="1.2" />
               <circle cx="10" cy="12" r="1.2" />
             </svg>
-          </button>}
+          </button>
           {menu?.kind === 'insert' && (
             <BlockInsertMenu
               id={menuId}
               trigger={menu.trigger}
               viewport={menu.viewport}
+              openedWith={menu.openedWith}
               onClose={closeMenu}
               allowCodeBlockCreation={allowCodeBlockCreation}
               onSelect={type => {
@@ -224,7 +223,7 @@ export function BlockHandles({ contentRef, allowCodeBlockCreation, onInsert, get
             />
           )}
           {menu?.kind === 'actions' && (
-            <BlockActionsMenu id={menuId} trigger={menu.trigger} viewport={menu.viewport} onClose={closeMenu}
+            <BlockActionsMenu id={menuId} trigger={menu.trigger} viewport={menu.viewport} openedWith={menu.openedWith} onClose={closeMenu}
               background={getBackground(menu.blockId)}
               onRemove={() => onRemove(menu.blockId)} onBackground={value => onBackground(menu.blockId, value)}
             />

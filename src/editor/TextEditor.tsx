@@ -10,7 +10,7 @@ import { confirmedAttachment, EditorEditabilityContext } from './editability'
 import { useAttachmentInsertion } from './attachments/useAttachmentInsertion'
 import { TextBlockTypeSelector } from './blockType/TextBlockTypeSelector'
 import { getTextBlockTypeStatus, setTextBlockType } from './blockType/textBlockType'
-import { insertBlock } from './blockType/insertBlock'
+import { continueDocument, insertBlock } from './blockType/insertBlock'
 import { pasteCodeBlockText } from './codeBlock/CodeBlockNode'
 import { copyEditorFragment, pasteFormattedClipboard, transformClipboardSlice } from './clipboard'
 import { InlineFormattingControls } from './inlineText/InlineFormattingControls'
@@ -26,6 +26,7 @@ import { pastePlainText } from './plainTextPaste'
 import { pasteTable } from './table'
 import { getTextAlignmentStatus, setTextAlignment } from './textAlignment/commands'
 import { TextAlignmentControls } from './textAlignment/TextAlignmentControls'
+import { TrailingRow } from './trailingRow/TrailingRow'
 import styles from './TextEditor.module.css'
 import appearanceStyles from './appearance.module.css'
 
@@ -202,6 +203,7 @@ export function TextEditor({
               onRemove={blockId => removeBlock(editor.view, blockId)}
               onBackground={(blockId, value) => setBlockBackground(editor.view, blockId, value)}
             />}
+            {editable && editor && <TrailingRow onContinue={() => continueDocument(editor.view)} />}
           </div>
         </EditorEditabilityContext.Provider>
         {insertion.error && <p role="alert">{insertion.error}</p>}

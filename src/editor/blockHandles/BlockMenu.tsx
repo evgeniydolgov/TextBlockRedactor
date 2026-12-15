@@ -6,6 +6,7 @@ export type BlockMenuAnchor = {
   id: string
   trigger: HTMLButtonElement
   viewport: HTMLElement
+  openedWith: 'pointer' | 'keyboard'
   onClose: () => void
 }
 
@@ -51,7 +52,7 @@ function placeMenu(menu: HTMLElement, trigger: HTMLElement, viewport: HTMLElemen
   menu.style.bottom = openAbove ? `${rootBounds.bottom - anchor.top + menuGap}px` : ''
 }
 
-export function BlockMenu({ id, trigger, viewport, label, placement, focusKey, children, onBack, onClose }: Props) {
+export function BlockMenu({ id, trigger, viewport, openedWith, label, placement, focusKey, children, onBack, onClose }: Props) {
   const menuRef = useRef<HTMLDivElement>(null)
   const root = trigger.closest<HTMLElement>('[data-tbr-theme]')
 
@@ -62,9 +63,10 @@ export function BlockMenu({ id, trigger, viewport, label, placement, focusKey, c
   useLayoutEffect(() => {
     const menu = menuRef.current
     if (menu && !menu.contains(menu.ownerDocument.activeElement)) {
-      menu.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus({ preventScroll: true })
+      const focused = openedWith === 'keyboard' ? menu.querySelector<HTMLButtonElement>('button:not(:disabled)') : menu
+      focused?.focus({ preventScroll: true })
     }
-  }, [focusKey, trigger])
+  }, [focusKey, openedWith, trigger])
 
   useLayoutEffect(() => {
     const menu = menuRef.current
@@ -106,22 +108,22 @@ export function BlockMenu({ id, trigger, viewport, label, placement, focusKey, c
       onBack()
       return
     }
-    if (event.key === 'Enter' && event.target instanceof HTMLButtonElement) {
+    if (event.key === 'Enter') {
       event.preventDefault()
-      event.target.click()
+      if (event.target instanceof HTMLButtonElement) event.target.click()
       return
     }
     if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
     event.preventDefault()
     const items = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')]
     const index = items.findIndex(item => item === event.target)
-    const next = index + (event.key === 'ArrowDown' ? 1 : -1)
+    const next = event.key === 'ArrowDown' ? index + 1 : index < 0 ? items.length - 1 : index - 1
     items[(next + items.length) % items.length]?.focus()
   }
 
   if (!root) return null
   return createPortal(
-    <div role="menu" aria-label={label} ref={menuRef} id={id} className={styles.menu} onKeyDown={onKeyDown}
+    <div role="menu" aria-label={label} tabIndex={-1} ref={menuRef} id={id} className={styles.menu} onKeyDown={onKeyDown}
       onBlur={event => {
         if (!event.currentTarget.contains(event.relatedTarget)) onClose()
       }}

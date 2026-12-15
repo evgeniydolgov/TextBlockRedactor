@@ -629,12 +629,15 @@ describe('editor appearance and read-only mode', () => {
   })
 })
 
-describe('block insertion menu and trailing row', () => {
+describe('block menus and end of document', () => {
   const textbox = () => host.querySelector<HTMLElement & { editor: Editor }>('[role="textbox"]')!
-  const trailing = () => textbox().querySelector<HTMLButtonElement>('[data-tbr-trailing-row]')
+  const trailing = () => host.querySelector<HTMLButtonElement>('[data-tbr-trailing-row]')
   const menu = () => host.querySelector<HTMLElement>('[role="menu"][aria-label="Добавить блок"]')
   const item = (label: string) => menu()!.querySelector<HTMLButtonElement>(`[role="menuitem"][aria-label="${label}"]`)!
   const click = (element: HTMLElement) => act(async () => { element.click() })
+  const pointerClick = (element: HTMLElement) => act(async () => {
+    element.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }))
+  })
   const key = (element: Element, value: string, ctrlKey = false) => act(async () => {
     element.dispatchEvent(new KeyboardEvent('keydown', { key: value, ctrlKey, bubbles: true, cancelable: true }))
   })
@@ -666,7 +669,9 @@ describe('block insertion menu and trailing row', () => {
   const actionMenu = () => host.querySelector<HTMLElement>('[role="menu"][aria-label="Действия блока"]')
   const palette = () => host.querySelector<HTMLElement>('[role="menu"][aria-label="Цвет фона блока"]')
   const button = (parent: Element, label: string) =>
-    [...parent.querySelectorAll<HTMLButtonElement>('button')].find(element => element.textContent?.trim() === label)!
+    [...parent.querySelectorAll<HTMLButtonElement>('button')].find(element =>
+      (element.getAttribute('aria-label') ?? element.textContent?.trim()) === label,
+    )!
   const blockElement = (id: string) => textbox().querySelector<HTMLElement>(`[data-block-id="${id}"]`)!
 
   async function openActions(id: string, left = 42) {
@@ -685,6 +690,41 @@ describe('block insertion menu and trailing row', () => {
     await click(button(actionMenu()!, 'Цвет фона блока'))
     return palette()!
   }
+
+  it.each([
+    ['Добавить блок', menu, 'Заголовок 1 уровня', 'Заголовок 6 уровня'],
+    ['Открыть меню блока', actionMenu, 'Удалить блок', 'Цвет фона блока'],
+  ] as const)('starts %s on its container for pointer input and on its first item for keyboard input', async (label, popup, first, last) => {
+    prepareSelection()
+    const onChange = vi.fn()
+    await act(async () => root.render(<TextBlockRedactor noteId="block-menu-focus" blocks={[paragraph(firstId, 'Текст')]} onChange={onChange} />))
+    const rail = await showAt(blockElement(firstId))
+    const trigger = rail.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!
+    // Keep an editor selection to exercise the programmatic transfer of focus from editable content.
+    await selectParagraph(0)
+    const selection = textbox().editor.state.selection
+
+    await pointerClick(trigger)
+    expect(document.activeElement).toBe(popup())
+    await key(popup()!, 'Enter')
+    expect(onChange).not.toHaveBeenCalled()
+    await key(popup()!, 'ArrowDown')
+    expect(document.activeElement).toBe(button(popup()!, first))
+    await key(document.activeElement!, 'Escape')
+    expect(document.activeElement).toBe(trigger)
+
+    await pointerClick(trigger)
+    await key(popup()!, 'ArrowUp')
+    expect(document.activeElement).toBe(button(popup()!, last))
+    await key(document.activeElement!, 'Escape')
+
+    await click(trigger) // Native button activation from Enter or Space emits a click with detail 0.
+    expect(document.activeElement).toBe(button(popup()!, first))
+    await key(document.activeElement!, 'Escape')
+    expect(document.activeElement).toBe(trigger)
+    expect(textbox().editor.state.selection.eq(selection)).toBe(true)
+    expect(onChange).not.toHaveBeenCalled()
+  })
 
   it('keeps one ordered menu at the hovered block, skips unavailable items, and cancels without edits', async () => {
     prepareSelection()
@@ -779,8 +819,8 @@ describe('block insertion menu and trailing row', () => {
     const onChange = vi.fn()
     await act(async () => root.render(<TextBlockRedactor noteId="reuse" blocks={blocks} onChange={onChange} />))
     const empty = textbox().querySelector('p')!
-    expect(trailing()).toBeNull()
-    await openAt(empty)
+    const trigger = await openAt(empty)
+    expect(trigger.closest('[data-tbr-block-handles]')?.querySelectorAll('button')).toHaveLength(2)
     await click(item('Абзац'))
     expect(onChange).not.toHaveBeenCalled()
     await openAt(empty)
@@ -793,11 +833,11 @@ describe('block insertion menu and trailing row', () => {
     expect(trailing()).not.toBeNull()
     await key(textbox(), 'z', true)
     expect(onChange).toHaveBeenLastCalledWith(blocks)
-    expect(trailing()).toBeNull()
+    expect(trailing()).not.toBeNull()
   })
 
   it.each([table(firstId), image(firstId), file(firstId, ''), divider(firstId)])(
-    'offers a trailing row after $type and only materializes it on click',
+    'continues below $type, focuses the existing paragraph on repeat, and undoes creation in one step',
     async block => {
       prepareSelection()
       const onChange = vi.fn<(document: NoteDocument) => void>()
@@ -810,21 +850,29 @@ describe('block insertion menu and trailing row', () => {
       expect(textbox().editor.state.doc.childCount).toBe(1)
       await render(false)
       expect(trailing()).toBeNull()
+      await click(blockElement(firstId).closest('[data-tbr-theme]')!)
       expect(onChange).not.toHaveBeenCalled()
       await render(true)
-      await click(trailing()!)
-      expect(textbox().editor.state.selection.$from.parent.type.name).toBe('paragraph')
+      const row = trailing()!
+      await click(row)
+      const added = textbox().editor.state.doc.lastChild!
+      expect(version(added.attrs.id)).toBe(7)
+      expect(added.attrs.id).not.toBe(firstId)
+      expect(textbox().editor.state.selection.$from.parent).toBe(added)
       expect(onChange).toHaveBeenCalledTimes(1)
-      expect(onChange.mock.lastCall![0]).toMatchObject([block, { type: 'paragraph', children: [] }])
-      expect(trailing()).toBeNull()
-      await act(async () => { textbox().editor.commands.insertContent('Продолжение') })
-      expect(trailing()).not.toBeNull()
+      expect(onChange.mock.lastCall![0]).toEqual([block, createParagraph(added.attrs.id)])
+      await act(async () => row.focus())
+      await click(row)
+      expect(document.activeElement).toBe(textbox())
+      expect(textbox().editor.state.selection.$from.parent).toBe(added)
+      expect(onChange).toHaveBeenCalledTimes(1)
       await key(textbox(), 'z', true)
-      expect(trailing()).toBeNull()
+      expect(onChange).toHaveBeenLastCalledWith(blocks)
+      expect(trailing()).toBe(row)
     },
   )
 
-  it.each(['paragraph', 'divider'] as const)('saves only the real %s created from the trailing row', async type => {
+  it('only saves the new paragraph and never treats the free area as a menu target', async () => {
     prepareSelection()
     vi.useFakeTimers()
     const noteId = 'trailing-row'
@@ -837,36 +885,66 @@ describe('block insertion menu and trailing row', () => {
     expect(onInitialDocument).toHaveBeenCalledExactlyOnceWith(blocks)
     const row = trailing()!
     expect(row).not.toBeNull()
+    expect(textbox().contains(row)).toBe(false)
     await selectParagraph(0)
     const clipboard = await copyFrom(textbox())
     expect(clipboard.get('text/html')).not.toContain('data-tbr-trailing-row')
-    const trigger = await openAt(row)
-    expect(trigger.closest('[data-tbr-block-handles]')?.querySelectorAll('svg')).toHaveLength(1)
+    const trigger = await openAt(blockElement(firstId))
     await key(item('Заголовок 1 уровня'), 'Escape')
+    const rail = trigger.closest(`.${handlesStyles.rail}`)!
+    const viewport = row.parentElement!.parentElement!
+    await act(async () => row.dispatchEvent(new MouseEvent('mousemove', { bubbles: true })))
+    expect(rail.querySelector('button')).toBeNull()
+    await act(async () => {
+      viewport.scrollTop = 500
+      viewport.dispatchEvent(new Event('scroll'))
+      row.dispatchEvent(new MouseEvent('mousemove', { bubbles: true }))
+    })
+    expect(rail.querySelector('button')).toBeNull()
+    expect(menu()).toBeNull()
+    expect(actionMenu()).toBeNull()
     await flushDebounce()
     expect(drafts.read(noteId)).toEqual([])
     expect(deliver).not.toHaveBeenCalled()
     expect(onChange).not.toHaveBeenCalled()
 
-    if (type === 'paragraph') {
-      await click(row)
-      expect(textbox().editor.state.selection.$from.parent.type.name).toBe('paragraph')
-    } else {
-      await openAt(row)
-      await click(item('Разделитель'))
-    }
+    await click(blockElement(firstId))
+    expect(onChange).not.toHaveBeenCalled()
+    await click(row)
+    expect(textbox().editor.state.selection.$from.parent.type.name).toBe('paragraph')
+    await act(async () => textbox().editor.commands.setTextSelection(1))
+    await click(row)
     expect(onChange).toHaveBeenCalledTimes(1)
     const saved = onChange.mock.lastCall![0]
-    expect(saved).toMatchObject([blocks[0], { type, children: [] }])
+    expect(saved).toEqual([blocks[0], createParagraph(saved[1].id)])
+    expect(textbox().editor.state.selection.$from.parent.attrs.id).toBe(saved[1].id)
     expect(drafts.read(noteId)[0].document).toEqual(saved)
     await flushDebounce()
     expect(deliver).toHaveBeenCalledExactlyOnceWith(noteId, { kind: 'range', after: firstId, before: null, deletedIds: [], blocks: saved.slice(1) })
+    await click(row)
+    await flushDebounce()
+    expect(deliver).toHaveBeenCalledTimes(1)
+    expect(drafts.read(noteId)).toEqual([])
 
     await act(async () => root.unmount())
     root = createRoot(host)
     await act(async () => root.render(<TextBlockRedactor noteId={noteId} blocks={saved} />))
+    await click(trailing()!)
     expect(textbox().editor.state.doc.lastChild?.attrs.id).toBe(saved[1].id)
-    expect(Boolean(trailing())).toBe(type === 'divider')
+    expect(textbox().editor.state.doc.childCount).toBe(2)
+  })
+
+  it('focuses the sole empty paragraph in a newly opened note without publishing a change', async () => {
+    prepareSelection()
+    const onChange = vi.fn()
+    await act(async () => root.render(<TextBlockRedactor noteId="continue-empty" blocks={[]} onChange={onChange} />))
+    const empty = textbox().editor.state.doc.firstChild
+    await click(trailing()!)
+    await click(trailing()!)
+    expect(textbox().editor.state.selection.$from.parent).toBe(empty)
+    expect(textbox().editor.state.doc.childCount).toBe(1)
+    expect(document.activeElement).toBe(textbox())
+    expect(onChange).not.toHaveBeenCalled()
   })
 
   it('pins the actions menu, opens to the left when possible, and switches to insertion without editing', async () => {
