@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 
 import { Editor } from '@tiptap/core'
-import { describe, expect, it } from 'vitest'
+import { NodeSelection } from '@tiptap/pm/state'
+import { describe, expect, it, vi } from 'vitest'
 import { validate, version } from 'uuid'
 import { editorExtensions } from '../extensions'
 import { createParagraph, normalizeNoteDocument, type ImageBlock } from '../model/noteDocument'
@@ -13,6 +14,10 @@ const secondId = '019a0000-0000-7000-8000-000000000002'
 const thirdId = '019a0000-0000-7000-8000-000000000003'
 
 const image = (id: string): ImageBlock => ({ id, type: 'image', props: { url: 'file-123' }, children: [] })
+
+function press(editor: Editor, key: string, options: KeyboardEventInit = {}) {
+  editor.view.dom.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...options }))
+}
 
 function makeEditor(...paragraphs: Array<[string, string]>) {
   return new Editor({
@@ -99,18 +104,6 @@ describe('paragraph keyboard shortcuts', () => {
     }
   })
 
-  it('keeps an image untouched when Backspace runs at the following paragraph boundary', () => {
-    const source = [image(firstId), createParagraph(secondId, 'after')]
-    const editor = new Editor({ extensions: editorExtensions, content: noteDocumentToTiptap(source) })
-    try {
-      editor.commands.setTextSelection(editor.state.doc.firstChild!.nodeSize + 1)
-      editor.commands.keyboardShortcut('Backspace')
-      expect(tiptapToNoteDocument(editor.getJSON())).toEqual(source)
-    } finally {
-      editor.destroy()
-    }
-  })
-
   it('keeps an image-only document without synthesizing a paragraph', () => {
     const source = [image(firstId)]
     const editor = new Editor({ extensions: editorExtensions, content: noteDocumentToTiptap(source) })
@@ -169,6 +162,165 @@ describe('paragraph keyboard shortcuts', () => {
       editor.commands.setTextSelection(editor.state.doc.firstChild!.nodeSize + 1)
       expect(editor.commands.keyboardShortcut('Backspace')).toBe(true)
       expect(blocks(editor)).toEqual([{ id: firstId, text: 'abcd' }])
+    } finally {
+      editor.destroy()
+    }
+  })
+
+  it('joins ordinary paragraphs forward and leaves their join point under the caret', () => {
+    const editor = makeEditor([firstId, 'ab'], [secondId, 'cd'])
+    try {
+      editor.commands.setTextSelection(3)
+      press(editor, 'Delete')
+      expect(blocks(editor)).toEqual([{ id: firstId, text: 'abcd' }])
+      expect(editor.state.selection.from).toBe(3)
+      press(editor, 'z', { ctrlKey: true })
+      expect(blocks(editor)).toEqual([{ id: firstId, text: 'ab' }, { id: secondId, text: 'cd' }])
+      editor.commands.setTextSelection({ from: 1, to: 2 })
+      press(editor, 'Backspace')
+      expect(blocks(editor)).toEqual([{ id: firstId, text: 'b' }, { id: secondId, text: 'cd' }])
+      editor.setEditable(false)
+      editor.commands.setTextSelection(2)
+      press(editor, 'Delete')
+      expect(blocks(editor)).toEqual([{ id: firstId, text: 'b' }, { id: secondId, text: 'cd' }])
+    } finally {
+      editor.destroy()
+    }
+  })
+
+  it.each([
+    ['heading', { level: 2, textColor: 'default', backgroundColor: 'default' }],
+    ['quote', { textColor: 'blue' }],
+    ['bulletListItem', { textAlignment: 'right' }],
+    ['numberedListItem', { start: 5 }],
+    ['checkListItem', { checked: true }],
+  ])('merges into %s across the boundary while preserving inline content and block props', (type, props) => {
+    const upper = {
+      id: firstId, type, props, children: [],
+      content: [{ type: 'text', text: 'Верх', styles: { bold: true } }],
+    }
+    const lower = {
+      ...createParagraph(secondId),
+      content: [{ type: 'link', href: 'https://example.test', content: [{ type: 'text', text: 'Низ', styles: { italic: true } }] }],
+    }
+    const source = normalizeNoteDocument([upper, lower])
+    const updates = vi.fn()
+    const editor = new Editor({ extensions: editorExtensions, content: noteDocumentToTiptap(source), onUpdate: updates })
+    try {
+      const boundary = editor.state.doc.firstChild!.nodeSize
+      for (const [key, position] of [['Backspace', boundary + 1], ['Delete', boundary - 1]] as const) {
+        editor.commands.setTextSelection(position)
+        press(editor, key)
+        expect(tiptapToNoteDocument(editor.getJSON())).toEqual([{ ...source[0], content: [...upper.content, ...lower.content] }])
+        expect(editor.state.selection.from).toBe(boundary - 1)
+        expect(updates).toHaveBeenCalledTimes(1)
+        press(editor, 'z', { ctrlKey: true })
+        expect(tiptapToNoteDocument(editor.getJSON())).toEqual(source)
+        updates.mockClear()
+      }
+    } finally {
+      editor.destroy()
+    }
+  })
+
+  it.each([
+    ['bulletListItem', {}],
+    ['numberedListItem', { start: 5 }],
+    ['checkListItem', { checked: true }],
+  ])('turns the current %s into a paragraph without merging into its neighbor', (type, specificProps) => {
+    const previous = createParagraph(firstId, 'Верх')
+    const content = [{ type: 'text', text: 'Пункт', styles: { bold: true } }]
+    const appearance = { textColor: 'red', backgroundColor: 'default', textAlignment: 'center' }
+    const item = { id: secondId, type, children: [], props: { ...appearance, ...specificProps }, content }
+    const source = normalizeNoteDocument([previous, item, { ...item, id: thirdId }])
+    const updates = vi.fn()
+    const editor = new Editor({ extensions: editorExtensions, content: noteDocumentToTiptap(source), onUpdate: updates })
+    try {
+      const start = editor.state.doc.firstChild!.nodeSize + 1
+      editor.commands.setTextSelection(start)
+      press(editor, 'Backspace')
+      expect(tiptapToNoteDocument(editor.getJSON())).toEqual([
+        previous, { id: secondId, type: 'paragraph', props: appearance, content, children: [] }, source[2],
+      ])
+      expect(editor.state.selection.from).toBe(start)
+      if (type === 'numberedListItem') {
+        expect(editor.view.dom.querySelector(`[data-block-id="${thirdId}"]`)?.getAttribute('data-list-number')).toBe('5')
+      }
+      expect(updates).toHaveBeenCalledTimes(1)
+      press(editor, 'z', { ctrlKey: true })
+      expect(tiptapToNoteDocument(editor.getJSON())).toEqual(source)
+      if (type === 'numberedListItem') {
+        expect(editor.view.dom.querySelector(`[data-block-id="${thirdId}"]`)?.getAttribute('data-list-number')).toBe('6')
+      }
+    } finally {
+      editor.destroy()
+    }
+  })
+
+  it.each([
+    image(firstId),
+    { id: firstId, type: 'file', props: { url: 'file-456', name: 'Файл' }, children: [] },
+    { id: firstId, type: 'divider', props: {}, children: [] },
+  ])('deletes %o at the nearest edge and uses two steps from an empty paragraph', attachment => {
+    for (const key of ['Backspace', 'Delete']) {
+      for (const text of ['Текст', '']) {
+        const paragraph = createParagraph(secondId, text)
+        const [first, second] = key === 'Backspace' ? [attachment, paragraph] : [paragraph, attachment]
+        const source = normalizeNoteDocument([first, second])
+        const updates = vi.fn()
+        const editor = new Editor({ extensions: editorExtensions, content: noteDocumentToTiptap(source), onUpdate: updates })
+        try {
+          const position = editor.state.doc.firstChild!.nodeSize + (key === 'Backspace' ? 1 : -1)
+          editor.commands.setTextSelection(position)
+          press(editor, key)
+          if (text) {
+            expect(tiptapToNoteDocument(editor.getJSON())).toEqual([paragraph])
+            expect(editor.state.selection.from).toBe(key === 'Backspace' ? 1 : text.length + 1)
+          } else {
+            expect(tiptapToNoteDocument(editor.getJSON())).toEqual([source.find(block => block.id === firstId)])
+            expect(editor.state.selection).toBeInstanceOf(NodeSelection)
+            expect(editor.state.selection).toMatchObject({ node: { attrs: { id: firstId } } })
+            press(editor, key, { repeat: true })
+            expect(updates).toHaveBeenCalledTimes(1)
+            press(editor, key)
+            const [empty] = blocks(editor)
+            expect(empty.text).toBe('')
+            expect(empty.id).not.toBe(firstId)
+            expect(version(empty.id)).toBe(7)
+            expect(editor.state.selection.from).toBe(1)
+            expect(updates).toHaveBeenCalledTimes(2)
+            press(editor, 'z', { ctrlKey: true })
+            expect(tiptapToNoteDocument(editor.getJSON())).toEqual([source.find(block => block.id === firstId)])
+          }
+          press(editor, 'z', { ctrlKey: true })
+          expect(tiptapToNoteDocument(editor.getJSON())).toEqual(source)
+        } finally {
+          editor.destroy()
+        }
+      }
+    }
+  })
+
+  it.each(['Backspace', 'Delete'])('selects a neighboring code block before %s removes it', key => {
+    const code = {
+      id: firstId, type: 'codeBlock', props: { language: 'text' },
+      content: [{ type: 'text', text: '\tconst x = 1\n', styles: {} }], children: [],
+    }
+    const paragraph = createParagraph(secondId, 'Текст')
+    const source = normalizeNoteDocument(key === 'Backspace' ? [code, paragraph] : [paragraph, code])
+    const updates = vi.fn()
+    const editor = new Editor({ extensions: editorExtensions, content: noteDocumentToTiptap(source), onUpdate: updates })
+    try {
+      editor.commands.setTextSelection(editor.state.doc.firstChild!.nodeSize + (key === 'Backspace' ? 1 : -1))
+      press(editor, key)
+      expect(editor.state.selection).toBeInstanceOf(NodeSelection)
+      expect(editor.view.dom.querySelector('pre.ProseMirror-selectednode')?.textContent).toBe('\tconst x = 1\n')
+      expect(updates).not.toHaveBeenCalled()
+      press(editor, key)
+      expect(tiptapToNoteDocument(editor.getJSON())).toEqual([paragraph])
+      expect(updates).toHaveBeenCalledTimes(1)
+      press(editor, 'z', { ctrlKey: true })
+      expect(tiptapToNoteDocument(editor.getJSON())).toEqual(source)
     } finally {
       editor.destroy()
     }

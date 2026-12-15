@@ -3,6 +3,7 @@ import Document from '@tiptap/extension-document'
 import Text from '@tiptap/extension-text'
 import { closeHistory, history, undo } from '@tiptap/pm/history'
 import { Plugin } from '@tiptap/pm/state'
+import { BlockDeletionKeyboard } from './blockActions/BlockDeletionKeyboard'
 import { CodeBlockNode } from './codeBlock/CodeBlockNode'
 import { DividerNode } from './divider/DividerNode'
 import { EditorEditability } from './editability'
@@ -39,5 +40,5 @@ const editorHistory = Extension.create({
 export const editorExtensions = [
   Document, PlainParagraph, HeadingNode, ImageNode, FileNode, ...tableExtensions, DividerNode, Text,
   ...simpleTextExtensions, CodeBlockNode, LinkMark, ...inlineFormattingMarks,
-  EditorEditability, BlockIdentityExtension, editorHistory,
+  EditorEditability, BlockIdentityExtension, BlockDeletionKeyboard, editorHistory,
 ]

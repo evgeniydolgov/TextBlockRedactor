@@ -2619,6 +2619,40 @@ describe('TextBlockRedactor', () => {
     }
   })
 
+  it('publishes a list boundary merge and a list reset as separate undoable changes', async () => {
+    prepareSelection()
+    const noteId = 'keyboard-list-boundary'
+    const item = { ...paragraph(firstId, 'Пункт'), type: 'checkListItem' as const, props: { checked: true } }
+    const next = paragraph(secondId, 'Абзац')
+    const source = [item, next]
+    const merged = [{ ...item, content: paragraph(firstId, 'ПунктАбзац').content }]
+    const onChange = vi.fn<(document: NoteDocument) => void>()
+    const drafts = createLocalDraftStore(memoryStorage())
+    const deliver = vi.fn(async () => undefined)
+    await act(async () => root.render(<TextBlockRedactor noteId={noteId} blocks={source} {...{ onChange, drafts, deliver }} />))
+    const textbox = host.querySelector<HTMLElement & { editor: Editor }>('[role="textbox"]')!
+    const { editor } = textbox
+    const press = (key: string, ctrlKey = false) => act(async () => {
+      textbox.dispatchEvent(new KeyboardEvent('keydown', { key, ctrlKey, bubbles: true, cancelable: true }))
+    })
+    await act(async () => { editor.commands.setTextSelection(editor.state.doc.firstChild!.nodeSize + 1) })
+    await press('Backspace')
+    expect(onChange).toHaveBeenCalledExactlyOnceWith(merged)
+    expect(drafts.read(noteId)[0].document).toEqual(merged)
+    expect(editor.state.selection.$from.parentOffset).toBe('Пункт'.length)
+
+    await act(async () => { editor.commands.setTextSelection(1) })
+    await press('Backspace')
+    expect(onChange).toHaveBeenCalledTimes(2)
+    const reset = [createParagraph(firstId, 'ПунктАбзац', null)]
+    expect(onChange).toHaveBeenLastCalledWith(reset)
+    expect(drafts.read(noteId)[0].document).toEqual(reset)
+    await press('z', true)
+    expect(onChange).toHaveBeenLastCalledWith(merged)
+    await press('z', true)
+    expect(onChange).toHaveBeenLastCalledWith(source)
+  })
+
   it('applies list alignment through the same block while retaining numbering and checkbox behavior', async () => {
     const nextNumberId = '019a0000-0000-7000-8000-000000000004'
     const source = [

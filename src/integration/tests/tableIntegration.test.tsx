@@ -222,12 +222,48 @@ describe('TextBlockRedactor table integration', () => {
       editor().commands.setTextSelection({ from, to: from + '12/08/2026'.length })
       editor().commands.deleteSelection()
       editor().view.dom.dispatchEvent(new KeyboardEvent('keydown', { key: 'Backspace', bubbles: true, cancelable: true }))
+      editor().view.dom.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true, cancelable: true }))
     })
     const changed = onChange.mock.lastCall?.[0]
     expect(changed?.[1].type === 'table' && changed[1].content.rows[1].cells[1].content).toEqual([])
     expect(changed?.[1].type === 'table' && changed[1].content.rows[1].cells.map(cell => cell.props)).toEqual(table().content.rows[1].cells.map(cell => cell.props))
     expect(changed?.[0]).toEqual(source[0])
     expect(changed?.[2]).toEqual(source[2])
+    expect(onChange).toHaveBeenCalledTimes(1)
+  })
+
+  it.each(['Backspace', 'Delete'])('selects the whole table before a separate %s press deletes it', async key => {
+    const noteId = 'table-keyboard-deletion'
+    const blocks = [createParagraph(firstId, 'До'), table(), createParagraph(lastId, 'После')]
+    const onChange = vi.fn<(document: NoteDocument) => void>()
+    const storage = memoryStorage()
+    const drafts = createLocalDraftStore(storage)
+    const write = vi.spyOn(storage, 'setItem')
+    const deliver = vi.fn(async () => undefined)
+    await act(async () => root.render(<TextBlockRedactor {...{ noteId, blocks, onChange, drafts, deliver }} />))
+    const { state, view } = editor()
+    const tablePosition = state.doc.firstChild!.nodeSize
+    const tableEnd = tablePosition + state.doc.child(1).nodeSize
+    const press = (value: string, options: KeyboardEventInit = {}) => act(async () => {
+      view.dom.dispatchEvent(new KeyboardEvent('keydown', { key: value, bubbles: true, cancelable: true, ...options }))
+    })
+    await act(async () => { editor().commands.setTextSelection(key === 'Backspace' ? tableEnd + 1 : tablePosition - 1) })
+    await press(key)
+    expect(editor().state.selection).toBeInstanceOf(NodeSelection)
+    expect(renderedTable()?.parentElement?.classList.contains('ProseMirror-selectednode')).toBe(true)
+    expect(renderedTable()?.querySelector('td[rowspan="2"]')?.textContent).toBe('Слева')
+    await press(key, { repeat: true })
+    expect(onChange).not.toHaveBeenCalled()
+    expect(write).not.toHaveBeenCalled()
+
+    await press(key)
+    expect(renderedTable()).toBeNull()
+    expect(onChange).toHaveBeenCalledExactlyOnceWith([blocks[0], blocks[2]])
+    expect(drafts.read(noteId)[0].document).toEqual([blocks[0], blocks[2]])
+    expect(editor().state.selection.$from.parent.attrs.id).toBe(lastId)
+    await press('z', { ctrlKey: true })
+    expect(onChange).toHaveBeenLastCalledWith(blocks)
+    expect(renderedTable()?.querySelector('td[rowspan="2"]')?.textContent).toBe('Слева')
   })
 
   it('rejects a raw text replacement across cells without changing the table or publishing a snapshot', async () => {

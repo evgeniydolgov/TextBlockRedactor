@@ -3,7 +3,7 @@ import { inlineFormattingGroup } from '../inlineText/marks'
 import { linkMarkName } from '../link/markModel'
 import { blockColorAttributes } from '../textBlock/blockColors'
 import { textAlignmentAttribute } from '../textAlignment/model'
-import { joinWithPreviousParagraph, splitParagraph } from './paragraphCommands'
+import { splitParagraph } from './paragraphCommands'
 
 export const PlainParagraph = Paragraph.extend({
   marks: `${inlineFormattingGroup} ${linkMarkName}`,
@@ -23,7 +23,6 @@ export const PlainParagraph = Paragraph.extend({
   addKeyboardShortcuts() {
     return {
       Enter: () => splitParagraph(this.editor.state, this.editor.view.dispatch),
-      Backspace: () => joinWithPreviousParagraph(this.editor.state, this.editor.view.dispatch),
     }
   },
 })

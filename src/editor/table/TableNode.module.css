@@ -5,10 +5,6 @@
   padding-block: 0.125rem;
 }
 
-.block:global(.ProseMirror-selectednode) {
-  outline: 2px solid var(--tbr-focus);
-}
-
 .block table {
   border-collapse: collapse;
   background: var(--tbr-surface);

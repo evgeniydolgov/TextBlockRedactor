@@ -1,6 +1,5 @@
 import type { Node } from '@tiptap/pm/model'
-import type { Transaction } from '@tiptap/pm/state'
-import { Selection } from '@tiptap/pm/state'
+import { Selection, type EditorState, type Transaction } from '@tiptap/pm/state'
 import type { EditorView } from '@tiptap/pm/view'
 import { isolateHistory } from '../history'
 import { normalizeBlockIds } from '../identity/blockIdentity'
@@ -25,18 +24,20 @@ export function removeBlock(view: EditorView, blockId: string) {
   const block = findBlock(state.doc, blockId)
   if (!block) return false
 
-  const { node, position } = block
+  view.dispatch(removeBlockTransaction(state, block).scrollIntoView())
+  view.focus()
+  return true
+}
+
+export function removeBlockTransaction(state: EditorState, { node, position }: { node: Node; position: number }) {
   const transaction = blockAction(state.tr)
   if (state.doc.childCount === 1) {
-    const [, id] = normalizeBlockIds([blockId, null])
+    const [, id] = normalizeBlockIds([node.attrs.id, null])
     transaction.replaceWith(position, position + node.nodeSize, state.schema.nodes.paragraph.create({ id }))
   } else {
     transaction.delete(position, position + node.nodeSize)
   }
-  transaction.setSelection(Selection.near(transaction.doc.resolve(position)))
-  view.dispatch(transaction.scrollIntoView())
-  view.focus()
-  return true
+  return transaction.setSelection(Selection.near(transaction.doc.resolve(position)))
 }
 
 function backgroundOf(node: Node) {
