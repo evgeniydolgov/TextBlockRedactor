@@ -48,7 +48,7 @@ export function FormattingToolbar({ menuView, allowCodeBlockCreation, commands, 
           <InlineColorControls items={colorItems} status={status?.colors} onOpen={commands.rememberColor}
             onDismiss={commands.discardColor} onSelect={commands.applyColor}
           />
-          <LinkControls state={status?.links} compact={menuView === 'floating'} getTarget={commands.getLinkTarget}
+          <LinkControls state={status?.links} compact={menuView === 'floating'} viewportRef={viewportRef} getTarget={commands.getLinkTarget}
             onSubmit={commands.saveLink} onClose={commands.focusEditor}
           />
         </div>

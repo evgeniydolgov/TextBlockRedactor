@@ -34,11 +34,17 @@
   grid-column: 2;
 }
 
+.listItem:is([data-text-alignment='center'], [data-text-alignment='right']) {
+  grid-template-columns: max-content minmax(1ch, max-content);
+}
+
 .listItem[data-text-alignment='center'] {
+  justify-content: center;
   text-align: center;
 }
 
 .listItem[data-text-alignment='right'] {
+  justify-content: end;
   text-align: right;
 }
 

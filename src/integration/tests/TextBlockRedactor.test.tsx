@@ -155,10 +155,14 @@ function formatButton(label: string) {
   return host.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!
 }
 
-function linkAction(label: string) {
-  const action = [...host.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === label)
-  expect(action).toBeDefined()
-  return action!
+function linkDialog() {
+  return host.querySelector<HTMLElement>('[role="dialog"][aria-label$="ссылку"]')!
+}
+
+function cancelLinkForm() {
+  return act(async () => document.activeElement?.dispatchEvent(
+    new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+  ))
 }
 
 // Both values were captured from the copy event of a mounted BlockNote 0.56.0 editor.
@@ -682,8 +686,17 @@ describe('shared formatting toolbar', () => {
     expect(edit().textContent).toBe('✎')
     expect(edit().title).toBe('Редактировать ссылку')
     await act(async () => edit().click())
-    expect(toolbar()!.querySelector<HTMLInputElement>('dialog[open] input[type="url"]')?.value).toBe('https://example.test')
-    await act(async () => linkAction('Отмена').click())
+    const dialog = linkDialog()
+    expect(dialog.getAttribute('aria-label')).toBe('Редактировать ссылку')
+    expect(edit().getAttribute('aria-controls')).toBe(dialog.id)
+    const address = dialog.querySelector<HTMLInputElement>('input[aria-label="Адрес ссылки"]')!
+    expect(address.value).toBe('https://example.test')
+    expect(address).toBe(document.activeElement)
+    expect(dialog.querySelector('input[aria-label="Текст ссылки"]')).not.toBeNull()
+    expect(dialog.querySelectorAll('button')).toHaveLength(1)
+    expect(dialog.querySelector('button')?.tabIndex).toBe(-1)
+    await cancelLinkForm()
+    expect(linkDialog()).toBeNull()
     expect(onChange).not.toHaveBeenCalled()
 
     const dropdown = select()
@@ -694,6 +707,48 @@ describe('shared formatting toolbar', () => {
     expect(select().selectedOptions[0].text).toBe('Нумерованный список')
     expect(names()).toContain('Создать ссылку')
     expect(onChange).toHaveBeenCalledExactlyOnceWith([{ ...blocks[0], type: 'numberedListItem' }])
+  })
+
+  it('clamps the link popover to the editor and follows its button when the row scrolls', async () => {
+    mockSelectionGeometry()
+    const source = [paragraph(firstId, 'Текст для ссылки')]
+    const renderRect = vi.mocked(HTMLElement.prototype.getBoundingClientRect).getMockImplementation()!
+    let toolbarTop = 60
+    let anchorLeft = 290
+    vi.spyOn(HTMLElement.prototype, 'offsetParent', 'get').mockImplementation(function (this: HTMLElement) {
+      return this === linkDialog() ? toolbar()!.firstElementChild as HTMLElement : null
+    })
+    vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(function (this: HTMLElement) {
+      return this === linkDialog() ? 40 : 0
+    })
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      if (this === linkDialog()) return box(0, 0, 240, 40)
+      if (this === toolbar()?.firstElementChild) return box(30, toolbarTop, 300, 32)
+      if (this === formatButton('Создать ссылку')) return box(anchorLeft, toolbarTop + 2, 26, 26)
+      return renderRect.call(this)
+    })
+    await act(async () => root.render(<TextBlockRedactor noteId="link-popover" blocks={source} menuView="floating" />))
+    await selectParagraph(0)
+    const trigger = formatButton('Создать ссылку')
+    await act(async () => trigger.click())
+    const popup = linkDialog()
+    expect(popup.style.left).toBe('46px')
+    expect(popup.style.top).toBe('36px')
+
+    anchorLeft = 82
+    toolbarTop = 292
+    const row = trigger.parentElement!.parentElement!
+    await act(async () => row.dispatchEvent(new Event('scroll')))
+    expect(popup.style.left).toBe('-6px')
+    expect(popup.style.top).toBe('-44px')
+
+    await act(async () => formatButton('Жирный').focus())
+    expect(linkDialog()).toBeNull()
+    expect(document.activeElement).toBe(formatButton('Жирный'))
+
+    await act(async () => trigger.click())
+    await act(async () => formatButton('Жирный').dispatchEvent(new Event('pointerdown', { bubbles: true })))
+    expect(linkDialog()).toBeNull()
   })
 
   it('positions one floating toolbar after mouse or keyboard selection and hides it on scroll, Escape and blur', async () => {
@@ -1895,7 +1950,7 @@ describe('formatted HTML clipboard paste', () => {
 })
 
 async function submitLinkForm(url: string, caption?: string) {
-  const dialog = host.querySelector<HTMLElement>('dialog[open], [role="dialog"]')!
+  const dialog = linkDialog()
   const [address, label] = dialog.querySelectorAll('input')
   const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
   await act(async () => {
@@ -1906,7 +1961,8 @@ async function submitLinkForm(url: string, caption?: string) {
       label.dispatchEvent(new Event('input', { bubbles: true }))
     }
   })
-  await act(async () => dialog.querySelector<HTMLButtonElement>('button[type="submit"]')!.click())
+  // JSDOM does not dispatch the implicit form submission on Enter.
+  await act(async () => dialog.querySelector('form')!.requestSubmit())
   return { dialog, address }
 }
 
@@ -1934,13 +1990,14 @@ describe('TextBlockRedactor', () => {
     const text = host.querySelector('p strong')!
     const textbox = await selectTextRange(text, 0, text, 'Документ'.length)
     await act(async () => formatButton('Создать ссылку').click())
+    expect(linkDialog().querySelectorAll('input')).toHaveLength(1)
     const href = 'https://example.test/'.padEnd(1001, 'a')
     const form = await submitLinkForm(href)
     expect(form.dialog.querySelector('[role="alert"]')?.textContent).toContain('1000')
     expect(form.address.value).toBe(href)
     expect(document.activeElement).toBe(form.address)
     expect(onChange).not.toHaveBeenCalled()
-    await act(async () => linkAction('Отмена').click())
+    await cancelLinkForm()
     expect(host.querySelector('[role="dialog"]')).toBeNull()
     expect(document.activeElement).toBe(textbox)
     expect(onChange).not.toHaveBeenCalled()
@@ -2039,7 +2096,12 @@ describe('TextBlockRedactor', () => {
     open?.addEventListener('click', event => event.preventDefault(), { once: true })
     await act(async () => open?.click())
     expect(onChange).not.toHaveBeenCalled()
-    await act(async () => linkAction('Редактировать ссылку').click())
+    await act(async () => formatButton('Редактировать ссылку').click())
+    const invalid = await submitLinkForm('некорректный адрес', 'Новая подпись')
+    expect(invalid.address.value).toBe('некорректный адрес')
+    expect(invalid.dialog.querySelector<HTMLInputElement>('input[aria-label="Текст ссылки"]')?.value).toBe('Новая подпись')
+    expect(invalid.dialog.querySelector('[role="alert"]')).not.toBeNull()
+    expect(onChange).not.toHaveBeenCalled()
     await submitLinkForm('https://example.test/new', 'Документ')
     const edited: ParagraphBlock = { ...link, content: [{ type: 'link', href: 'https://example.test/new', content: label }] }
     expect(onChange).toHaveBeenCalledExactlyOnceWith([before, edited])
@@ -2053,7 +2115,7 @@ describe('TextBlockRedactor', () => {
     await reopen()
     const reopenedEditor = await selectParagraph(1)
     expect(reopenedEditor.querySelector('p a[href="https://example.test/new"]')?.textContent).toBe('Документ')
-    await act(async () => linkAction('Редактировать ссылку').click())
+    await act(async () => formatButton('Редактировать ссылку').click())
     await submitLinkForm('https://example.test/new', 'Новая подпись')
     expect(reopenedEditor.querySelector('p a')?.textContent).toBe('Новая подпись')
     await act(async () => reopenedEditor.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true })))
@@ -2478,29 +2540,48 @@ describe('TextBlockRedactor', () => {
     }
   })
 
-  it('aligns list text while retaining markers, number and check state', async () => {
+  it('applies list alignment through the same block while retaining numbering and checkbox behavior', async () => {
+    const nextNumberId = '019a0000-0000-7000-8000-000000000004'
     const source = [
-      { ...paragraph(firstId, 'Маркер'), type: 'bulletListItem' },
-      { ...paragraph(secondId, 'Номер'), type: 'numberedListItem', props: { start: 5 } },
+      { ...createParagraph(firstId, '', 'justify'), type: 'bulletListItem' },
+      { ...paragraph(secondId, 'Длинный пункт списка '.repeat(15)), type: 'numberedListItem', props: { start: 98 } },
+      { ...paragraph(nextNumberId, 'Следующий пункт'), type: 'numberedListItem' },
       { ...paragraph(thirdId, 'Флажок'), type: 'checkListItem', props: { checked: true } },
     ]
     const onChange = vi.fn()
     prepareSelection()
-    await act(async () => root.render(<TextBlockRedactor noteId="list-alignment" blocks={source} onChange={onChange} />))
+    const render = (editable: boolean) => act(async () => root.render(
+      <TextBlockRedactor noteId="list-alignment" blocks={source} onChange={onChange} editable={editable} />,
+    ))
+    await render(true)
     const textbox = host.querySelector<HTMLElement>('[role="textbox"]')!
     const editor = (textbox as HTMLElement & { editor: Editor }).editor
-    await act(async () => { editor.commands.selectAll(); formatButton('По правому краю').click() })
-    expect(onChange).toHaveBeenCalledExactlyOnceWith(source.map(block => ({
-      ...block, props: { ...block.props, textAlignment: 'right' },
-    })))
-    for (const block of source) {
-      const after = textbox.querySelector(`[data-block-id="${block.id}"]`)!
-      expect(after.getAttribute('data-text-alignment')).toBe('right')
-      expect(after.textContent).toBe(inlineContentText(block.content))
+    const numbers = () => [...textbox.querySelectorAll('[data-list-number]')].map(item => item.getAttribute('data-list-number'))
+    const checkbox = () => textbox.querySelector<HTMLInputElement>(`[data-block-id="${thirdId}"] > input[type=checkbox]`)!
+    expect(textbox.querySelector(`[data-block-id="${firstId}"]`)?.getAttribute('data-text-alignment')).toBe('justify')
+    for (const [label, alignment] of [['По центру', 'center'], ['По правому краю', 'right'], ['По левому краю', 'left']]) {
+      await act(async () => { editor.commands.selectAll(); formatButton(label).click() })
+      expect(onChange).toHaveBeenLastCalledWith(source.map(block => ({
+        ...block, props: { ...block.props, textAlignment: alignment },
+      })))
+      for (const block of source) {
+        const after = textbox.querySelector(`[data-block-id="${block.id}"]`)!
+        expect(after.getAttribute('data-text-alignment')).toBe(alignment)
+        expect(after.textContent).toBe(inlineContentText(block.content))
+      }
+      expect(numbers()).toEqual(['98', '99'])
+      expect(checkbox().checked).toBe(true)
     }
-    expect(textbox.querySelector('[data-list-number]')?.getAttribute('data-list-number')).toBe('5')
-    expect(textbox.querySelector<HTMLInputElement>('input[type=checkbox]')?.checked).toBe(true)
-    expect(textbox.querySelector(`[data-block-id="${thirdId}"]`)?.firstElementChild?.matches('input[type=checkbox]')).toBe(true)
+    expect(onChange).toHaveBeenCalledTimes(3)
+    await act(async () => textbox.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'z', ctrlKey: true })))
+    expect(numbers()).toEqual(['98', '99'])
+    expect(checkbox().parentElement?.getAttribute('data-text-alignment')).toBe('right')
+    await act(async () => checkbox().click())
+    expect(onChange.mock.lastCall?.[0][3]).toMatchObject({ props: { textAlignment: 'right', checked: false } })
+    await render(false)
+    expect(checkbox().disabled).toBe(true)
+    expect(checkbox().checked).toBe(false)
+    expect(checkbox().parentElement?.getAttribute('data-text-alignment')).toBe('right')
   })
 
   it('keeps marks between text block types and undoes conversion to plain code', async () => {
