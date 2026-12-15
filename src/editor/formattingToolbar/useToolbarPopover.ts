@@ -2,7 +2,7 @@ import { useLayoutEffect, type RefObject } from 'react'
 
 type Props = {
   popupRef: RefObject<HTMLDivElement | null>
-  trigger: HTMLButtonElement
+  trigger: HTMLButtonElement | null
   viewportRef: RefObject<HTMLDivElement | null>
   floatingToolbar: boolean
   onDismiss: () => void
@@ -44,12 +44,12 @@ function placePopover(popup: HTMLElement, trigger: HTMLElement, viewport: HTMLEl
   popup.style.maxHeight = `${maxHeight}px`
 }
 
-export function useLinkPopover({ popupRef, trigger, viewportRef, floatingToolbar, onDismiss }: Props) {
+export function useToolbarPopover({ popupRef, trigger, viewportRef, floatingToolbar, onDismiss }: Props) {
   useLayoutEffect(() => {
     const popup = popupRef.current
     const viewport = viewportRef.current
     const boundary = floatingToolbar ? viewport : viewport?.parentElement
-    if (!popup || !boundary) return
+    if (!popup || !trigger || !boundary) return
 
     const document = popup.ownerDocument
     const window = document.defaultView

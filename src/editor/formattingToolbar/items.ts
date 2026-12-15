@@ -1,4 +1,4 @@
-import type { InlineColor, InlineStyle } from '../inlineText/model'
+import type { InlineStyle } from '../inlineText/model'
 import type { SelectableAlignment } from '../textAlignment/model'
 
 export const styleItems: readonly { value: InlineStyle; label: string; symbol: string }[] = [
@@ -13,9 +13,4 @@ export const alignmentItems: readonly { value: SelectableAlignment; label: strin
   { value: 'left', label: 'По левому краю' },
   { value: 'center', label: 'По центру' },
   { value: 'right', label: 'По правому краю' },
-]
-
-export const colorItems: readonly { value: InlineColor; label: string }[] = [
-  { value: 'textColor', label: 'Цвет текста' },
-  { value: 'backgroundColor', label: 'Цвет подложки' },
 ]

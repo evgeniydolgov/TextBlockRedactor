@@ -34,9 +34,6 @@ function placeToolbar(toolbar: HTMLElement, viewport: HTMLElement, rects: DOMRec
   const y = above >= top ? above : Math.max(top, Math.min(lower + inset, bottom - height))
   toolbar.style.left = `${Math.max(left + inset, Math.min(start, right - width - inset)) - root.left}px`
   toolbar.style.top = `${y - root.top}px`
-  const popupAbove = y - top > bottom - y - height
-  toolbar.toggleAttribute('data-popup-above', popupAbove)
-  toolbar.style.setProperty('--tbr-toolbar-popup-space', `${Math.max(0, (popupAbove ? y - top : bottom - y - height) - inset)}px`)
 }
 
 export function useFloatingToolbar({ enabled, viewportRef, contentRef, selection, getSelectionRects, focusEditor }: Props) {

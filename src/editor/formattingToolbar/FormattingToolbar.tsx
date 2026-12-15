@@ -5,7 +5,7 @@ import { InlineFormattingControls } from '../inlineText/InlineFormattingControls
 import { LinkControls } from '../link/LinkControls'
 import { TextAlignmentControls } from '../textAlignment/TextAlignmentControls'
 import type { FormattingCommands } from '../useFormattingCommands'
-import { alignmentItems, colorItems, styleItems } from './items'
+import { alignmentItems, styleItems } from './items'
 import { useFloatingToolbar } from './useFloatingToolbar'
 import styles from './FormattingToolbar.module.css'
 
@@ -45,7 +45,8 @@ export function FormattingToolbar({ menuView, allowCodeBlockCreation, commands, 
           />
           <InlineFormattingControls items={styleItems} status={status?.formatting} onToggle={commands.toggleStyle} />
           <TextAlignmentControls items={alignmentItems} status={status?.alignment ?? 'unavailable'} onSelect={commands.setAlignment} />
-          <InlineColorControls items={colorItems} status={status?.colors} onOpen={commands.rememberColor}
+          <InlineColorControls status={status?.colors} viewportRef={viewportRef}
+            floatingToolbar={menuView === 'floating'} onOpen={commands.rememberColor}
             onDismiss={commands.discardColor} onSelect={commands.applyColor}
           />
           <LinkControls state={status?.links} compact={menuView === 'floating'} viewportRef={viewportRef} getTarget={commands.getLinkTarget}

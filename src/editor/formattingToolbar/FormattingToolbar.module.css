@@ -89,8 +89,3 @@
   outline: 2px solid var(--tbr-focus);
   outline-offset: -2px;
 }
-
-.floating[data-popup-above] {
-  --tbr-toolbar-popup-top: auto;
-  --tbr-toolbar-popup-bottom: calc(100% + 4px);
-}

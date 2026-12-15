@@ -155,6 +155,21 @@ function formatButton(label: string) {
   return host.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!
 }
 
+function colorMenu() {
+  return host.querySelector<HTMLElement>('[role="menu"][aria-label="Цвета"]')!
+}
+
+function colorSection(label: 'Цвет текста' | 'Подложка текста') {
+  return [...colorMenu().querySelectorAll<HTMLElement>('[role="group"]')].find(section =>
+    document.getElementById(section.getAttribute('aria-labelledby')!)?.textContent === label,
+  )!
+}
+
+function colorOption(section: ReturnType<typeof colorSection>, label: string) {
+  return [...section.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]')]
+    .find(button => button.textContent?.includes(label))!
+}
+
 function linkDialog() {
   return host.querySelector<HTMLElement>('[role="dialog"][aria-label$="ссылку"]')!
 }
@@ -709,29 +724,32 @@ describe('shared formatting toolbar', () => {
     expect(onChange).toHaveBeenCalledExactlyOnceWith([{ ...blocks[0], type: 'numberedListItem' }])
   })
 
-  it('clamps the link popover to the editor and follows its button when the row scrolls', async () => {
+  it.each([
+    ['Создать ссылку', linkDialog, 40, '-44px'],
+    ['Цвета', colorMenu, 510, '-238px'],
+  ] as const)('clamps the %s popover to the editor and follows its button when the row scrolls', async (label, getPopup, height, above) => {
     mockSelectionGeometry()
     const source = [paragraph(firstId, 'Текст для ссылки')]
     const renderRect = vi.mocked(HTMLElement.prototype.getBoundingClientRect).getMockImplementation()!
     let toolbarTop = 60
     let anchorLeft = 290
     vi.spyOn(HTMLElement.prototype, 'offsetParent', 'get').mockImplementation(function (this: HTMLElement) {
-      return this === linkDialog() ? toolbar()!.firstElementChild as HTMLElement : null
+      return this === getPopup() ? toolbar()!.firstElementChild as HTMLElement : null
     })
     vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(function (this: HTMLElement) {
-      return this === linkDialog() ? 40 : 0
+      return this === getPopup() ? height : 0
     })
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
-      if (this === linkDialog()) return box(0, 0, 240, 40)
+      if (this === getPopup()) return box(0, 0, 240, height)
       if (this === toolbar()?.firstElementChild) return box(30, toolbarTop, 300, 32)
-      if (this === formatButton('Создать ссылку')) return box(anchorLeft, toolbarTop + 2, 26, 26)
+      if (this === formatButton(label)) return box(anchorLeft, toolbarTop + 2, 26, 26)
       return renderRect.call(this)
     })
     await act(async () => root.render(<TextBlockRedactor noteId="link-popover" blocks={source} menuView="floating" />))
     await selectParagraph(0)
-    const trigger = formatButton('Создать ссылку')
+    const trigger = formatButton(label)
     await act(async () => trigger.click())
-    const popup = linkDialog()
+    const popup = getPopup()
     expect(popup.style.left).toBe('46px')
     expect(popup.style.top).toBe('36px')
 
@@ -740,15 +758,70 @@ describe('shared formatting toolbar', () => {
     const row = trigger.parentElement!.parentElement!
     await act(async () => row.dispatchEvent(new Event('scroll')))
     expect(popup.style.left).toBe('-6px')
-    expect(popup.style.top).toBe('-44px')
+    expect(popup.style.top).toBe(above)
+    expect(popup.style.maxHeight).toBe('234px')
 
     await act(async () => formatButton('Жирный').focus())
-    expect(linkDialog()).toBeNull()
+    expect(getPopup()).toBeNull()
     expect(document.activeElement).toBe(formatButton('Жирный'))
 
     await act(async () => trigger.click())
     await act(async () => formatButton('Жирный').dispatchEvent(new Event('pointerdown', { bubbles: true })))
-    expect(linkDialog()).toBeNull()
+    expect(getPopup()).toBeNull()
+  })
+
+  it.each(['header', 'floating'] as const)('previews and resets the selection colors independently in %s', async menuView => {
+    mockSelectionGeometry()
+    const colored: ParagraphBlock = {
+      ...paragraph(firstId, 'Текст'),
+      content: [{ type: 'text', text: 'Текст', styles: { textColor: 'red', backgroundColor: 'yellow' } }],
+    }
+    const plain = paragraph(secondId, 'Без цвета')
+    const blocks = [colored, plain]
+    const onChange = vi.fn()
+    await act(async () => root.render(<TextBlockRedactor noteId="two-color-sections" {...{ blocks, onChange, menuView }} />))
+    await selectParagraph(0)
+    const trigger = () => formatButton('Цвета')
+    const preview = () => trigger().querySelector('span')!
+    expect(preview().style.color).toBe('rgb(224, 62, 62)')
+    expect(preview().style.backgroundColor).toBe('rgb(251, 243, 219)')
+    await act(async () => trigger().click())
+    const groups = [...colorMenu().querySelectorAll('[role="group"]')]
+    expect(groups.map(group => document.getElementById(group.getAttribute('aria-labelledby')!)?.textContent))
+      .toEqual(['Цвет текста', 'Подложка текста'])
+    expect(groups.map(group => group.querySelectorAll('[role="menuitemradio"]').length)).toEqual([10, 10])
+    const foreground = colorSection('Цвет текста')
+    const background = colorSection('Подложка текста')
+    expect(colorOption(foreground, 'Красный').getAttribute('aria-checked')).toBe('true')
+    expect(colorOption(background, 'Жёлтый').getAttribute('aria-checked')).toBe('true')
+
+    const key = (name: string) => colorMenu().dispatchEvent(new KeyboardEvent('keydown', {
+      key: name, bubbles: true, cancelable: true,
+    }))
+    await act(async () => {
+      key('End')
+      expect(document.activeElement).toBe(colorOption(background, 'Розовый'))
+      key('Home')
+      for (const _option of foreground.querySelectorAll('button')) key('ArrowDown')
+      expect(document.activeElement).toBe(colorOption(background, 'Авто'))
+      key('Enter')
+    })
+    expect(colorMenu()).toBeNull()
+    expect(document.activeElement).toBe(textbox())
+    expect(onChange).toHaveBeenCalledExactlyOnceWith([{
+      ...colored, content: [{ type: 'text', text: 'Текст', styles: { textColor: 'red' } }],
+    }, plain])
+    expect(preview().style.color).toBe('rgb(224, 62, 62)')
+    expect(preview().style.backgroundColor).toBe('')
+    await act(async () => textbox().dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true })))
+    expect(onChange).toHaveBeenLastCalledWith(blocks)
+
+    await selectParagraph(1)
+    expect(preview().style.color).toBe('')
+    expect(preview().style.backgroundColor).toBe('')
+    await act(async () => trigger().click())
+    expect(colorOption(colorSection('Цвет текста'), 'Авто').getAttribute('aria-checked')).toBe('true')
+    expect(colorOption(colorSection('Подложка текста'), 'Авто').getAttribute('aria-checked')).toBe('true')
   })
 
   it('positions one floating toolbar after mouse or keyboard selection and hides it on scroll, Escape and blur', async () => {
@@ -848,11 +921,11 @@ describe('shared formatting toolbar', () => {
     expect(deliver).not.toHaveBeenCalled()
     expect(onChange).toHaveBeenCalledTimes(1)
 
-    await act(async () => formatButton('Цвет текста').click())
-    const palette = toolbar()!.querySelector<HTMLElement>('[role="menu"][aria-label="Цвет текста"]')!
+    await act(async () => formatButton('Цвета').click())
+    const palette = colorMenu()
     expect(palette.contains(document.activeElement)).toBe(true)
     expect(editor.state.selection.eq(selection)).toBe(true)
-    await act(async () => [...palette.querySelectorAll('button')].find(item => item.textContent?.includes('Синий'))!.click())
+    await act(async () => colorOption(colorSection('Цвет текста'), 'Синий').click())
     expect(textbox().querySelector('[data-tbr-color-value="blue"]')?.textContent).toBe('Новый')
     await act(async () => formatButton('Создать ссылку').click())
     expect(toolbar()?.querySelector('input[type="url"]')).toBe(document.activeElement)
@@ -2298,17 +2371,21 @@ describe('TextBlockRedactor', () => {
     await act(async () => root.render(<TextBlockRedactor blocks={source} {...{ noteId, deliver, onChange }} />))
     const code = host.querySelector('code')!
     await selectTextRange(code, 1, code, 2)
-    const trigger = formatButton('Цвет текста')
+    const trigger = formatButton('Цвета')
     expect(trigger.disabled).toBe(true)
-    expect(formatButton('Цвет подложки').disabled).toBe(true)
     const textbox = host.querySelector<HTMLElement>('[role="textbox"]')!
     const editor = (textbox as HTMLElement & { editor: Editor }).editor
     await act(async () => { editor.commands.selectAll() })
     const { from, to } = editor.state.selection
     await act(async () => { trigger.focus(); trigger.click() })
-    const menu = host.querySelector<HTMLElement>('[role="menu"]')!
-    expect(menu.textContent).toContain('Разные цвета')
-    expect(document.activeElement?.textContent).toContain('По умолчанию')
+    const menu = colorMenu()
+    const preview = trigger.querySelector('span')!
+    expect(preview.style.color).toBe('')
+    expect(preview.style.backgroundColor).toBe('rgb(251, 243, 219)')
+    expect(colorSection('Цвет текста').textContent).toContain('Разные цвета')
+    expect(colorSection('Цвет текста').querySelector('[aria-checked="true"]')).toBeNull()
+    expect(colorOption(colorSection('Подложка текста'), 'Жёлтый').getAttribute('aria-checked')).toBe('true')
+    expect(document.activeElement).toBe(colorOption(colorSection('Цвет текста'), 'Авто'))
     await act(async () => menu.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })))
     expect(document.activeElement?.textContent).toContain('Серый')
     await act(async () => menu.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })))
@@ -2317,7 +2394,7 @@ describe('TextBlockRedactor', () => {
     expect(onChange).not.toHaveBeenCalled()
 
     await act(async () => trigger.click())
-    await act(async () => (document.activeElement as HTMLButtonElement).click())
+    await act(async () => colorMenu().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })))
     const expected = [
       { ...first, content: [{ ...first.content[0], styles: { bold: true, backgroundColor: 'yellow' } }, first.content[1]] },
       source[1],
@@ -2367,14 +2444,17 @@ describe('TextBlockRedactor', () => {
     expect(background.style.backgroundColor).toBe('rgb(17, 34, 51)')
     expect(onChange).not.toHaveBeenCalled()
     await selectParagraph(0)
-    const trigger = formatButton('Цвет текста')
+    const trigger = formatButton('Цвета')
+    const preview = trigger.querySelector('span')!
+    expect(preview.style.color).toBe('')
+    expect(preview.style.backgroundColor).toBe('rgb(17, 34, 51)')
     await act(async () => {
       expect(trigger.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }))).toBe(false)
       trigger.click()
     })
-    expect(host.querySelector('[role="menu"]')?.textContent).toContain('Другой цвет')
-    const red = [...host.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]')]
-      .find(button => button.textContent?.includes('Красный'))!
+    expect(colorSection('Цвет текста').textContent).toContain('Другой цвет')
+    expect(colorSection('Подложка текста').textContent).toContain('Другой цвет')
+    const red = colorOption(colorSection('Цвет текста'), 'Красный')
     await act(async () => red.click())
     const saved: ParagraphBlock = {
       ...source, content: [{ type: 'text', text: 'Текст', styles: { textColor: 'red', backgroundColor: '#112233' } }],
@@ -2400,9 +2480,8 @@ describe('TextBlockRedactor', () => {
     const p = host.querySelector('p')!
     const textbox = await selectTextRange(p, 1, p, 1)
     const editor = (textbox as HTMLElement & { editor: Editor }).editor
-    await act(async () => formatButton('Цвет подложки').click())
-    const yellow = [...host.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]')]
-      .find(button => button.textContent?.includes('Жёлтый'))!
+    await act(async () => formatButton('Цвета').click())
+    const yellow = colorOption(colorSection('Подложка текста'), 'Жёлтый')
     await act(async () => yellow.click())
     expect(onChange).not.toHaveBeenCalled()
     await act(async () => editor.view.dispatch(editor.state.tr.insertText('!')))

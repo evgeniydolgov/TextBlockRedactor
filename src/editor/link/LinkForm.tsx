@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState, type FormEvent, type RefObject } from 'react'
 import type { LinkFields } from './commands'
-import { useLinkPopover } from './useLinkPopover'
+import { useToolbarPopover } from '../formattingToolbar/useToolbarPopover'
 import styles from './linkControls.module.css'
 
 type Props = {
@@ -26,7 +26,7 @@ export function LinkForm({
   const urlInput = useRef<HTMLInputElement>(null)
   const errorId = `${id}-error`
 
-  useLinkPopover({ popupRef, trigger, viewportRef, floatingToolbar, onDismiss })
+  useToolbarPopover({ popupRef, trigger, viewportRef, floatingToolbar, onDismiss })
   useLayoutEffect(() => {
     urlInput.current?.focus({ preventScroll: true })
   }, [])
