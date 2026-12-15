@@ -5,6 +5,7 @@ import styles from './TextBlockTypeSelector.module.css'
 
 type Props = {
   value: TextBlockTypeStatus
+  compact?: boolean
   allowCodeBlockCreation: boolean
   onSelect: (type: TextBlockType) => void
 }
@@ -16,11 +17,11 @@ const labels: Record<SimpleTextBlockType, string> = {
   checkListItem: 'Чек-лист',
 }
 
-export function TextBlockTypeSelector({ value, allowCodeBlockCreation, onSelect }: Props) {
+export function TextBlockTypeSelector({ value, compact = false, allowCodeBlockCreation, onSelect }: Props) {
   return (
     <label className={styles.control}>
-      Тип блока
       <select
+        className={compact ? styles.compact : undefined}
         aria-label="Тип блока"
         value={value}
         disabled={value === 'unavailable'}

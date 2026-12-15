@@ -1,32 +1,6 @@
 .controls {
   display: inline-flex;
-  gap: 4px;
-}
-
-.controls button {
-  display: grid;
-  place-items: center;
-  min-inline-size: 30px;
-  min-block-size: 28px;
-  border: 1px solid transparent;
-  border-radius: 4px;
-  background: transparent;
-  color: var(--tbr-text);
-}
-
-.controls button:enabled:hover,
-.controls button[aria-pressed='true'] {
-  background: var(--tbr-interaction);
-  border-color: var(--tbr-interaction-border);
-}
-
-.controls button:disabled {
-  opacity: 0.45;
-}
-
-.controls button:focus-visible {
-  outline: 2px solid var(--tbr-focus);
-  outline-offset: 1px;
+  gap: 2px;
 }
 
 .left, .center, .right {

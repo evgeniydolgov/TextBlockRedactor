@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { memoryStorage } from './demo/memoryStorage'
 import type { NoteDocument } from './editor'
 import { exampleNotes } from './exampleNotes'
-import { TextBlockRedactor } from './integration'
+import { TextBlockRedactor, type MenuView } from './integration'
 import { createLocalDraftStore, createRestDelivery, type TransferIssue } from './transfer'
 import styles from './App.module.css'
 
@@ -17,6 +17,7 @@ function App() {
   const [theme, setTheme] = useState<'light' | 'dark'>('light')
   const [transparent, setTransparent] = useState(false)
   const [editable, setEditable] = useState(true)
+  const [menuView, setMenuView] = useState<MenuView>('header')
   const [document, setDocument] = useState<NoteDocument>([])
   const [request, setRequest] = useState<RequestPreview | null>(null)
   const [drafts] = useState(() => createLocalDraftStore(memoryStorage()))
@@ -63,6 +64,15 @@ function App() {
           </select>
         </label>
         <label>
+          Панель форматирования
+          <select aria-label="Панель форматирования" value={menuView}
+            onChange={event => setMenuView(event.currentTarget.value === 'floating' ? 'floating' : 'header')}
+          >
+            <option value="header">В шапке</option>
+            <option value="floating">У выделения</option>
+          </select>
+        </label>
+        <label>
           <input type="checkbox" checked={transparent} onChange={event => setTransparent(event.currentTarget.checked)} />
           Прозрачный фон
         </label>
@@ -78,6 +88,7 @@ function App() {
           theme={theme}
           background={transparent ? 'transparent' : 'surface'}
           editable={editable}
+          menuView={menuView}
           deliver={deliver}
           drafts={drafts}
           onInitialDocument={setDocument}

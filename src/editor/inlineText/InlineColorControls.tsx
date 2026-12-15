@@ -1,10 +1,9 @@
 import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { colorPalette, displayColor, isPaletteColor, type PaletteColor } from './colorPalette'
 import type { InlineColorStatus } from './formatting'
-import { inlineColors, type InlineColor } from './model'
+import type { InlineColor } from './model'
 import styles from './InlineColorControls.module.css'
 
-const labels: Record<InlineColor, string> = { textColor: 'Цвет текста', backgroundColor: 'Цвет подложки' }
 const colors: (PaletteColor | null)[] = [null, ...(Object.keys(colorPalette) as PaletteColor[])]
 const unavailable: InlineColorStatus = { kind: 'unavailable' }
 
@@ -16,13 +15,14 @@ function currentLabel(status: InlineColorStatus): string {
 }
 
 type Props = {
+  items: readonly { value: InlineColor; label: string }[]
   status?: Record<InlineColor, InlineColorStatus>
   onOpen: () => void
   onDismiss: () => void
   onSelect: (channel: InlineColor, color: PaletteColor | null) => void
 }
 
-export function InlineColorControls({ status, onOpen, onDismiss, onSelect }: Props) {
+export function InlineColorControls({ items, status, onOpen, onDismiss, onSelect }: Props) {
   const [open, setOpen] = useState<InlineColor | null>(null)
   const group = useRef<HTMLDivElement>(null)
   const menu = useRef<HTMLDivElement>(null)
@@ -89,9 +89,8 @@ export function InlineColorControls({ status, onOpen, onDismiss, onSelect }: Pro
         if (open && !event.currentTarget.contains(event.relatedTarget)) close()
       }}
     >
-      {inlineColors.map(channel => {
+      {items.map(({ value: channel, label }) => {
         const current = status?.[channel] ?? unavailable
-        const label = labels[channel]
         const summary = currentLabel(current)
         const active = open === channel
         const swatch = current.kind === 'value' && current.value !== null ? displayColor(channel, current.value) : undefined
@@ -100,6 +99,7 @@ export function InlineColorControls({ status, onOpen, onDismiss, onSelect }: Pro
             <button
               type="button"
               className={styles.trigger}
+              data-toolbar-control
               title={summary ? `${label}: ${summary}` : label}
               aria-label={label}
               aria-haspopup="menu"
@@ -118,8 +118,9 @@ export function InlineColorControls({ status, onOpen, onDismiss, onSelect }: Pro
                 setOpen(channel)
               }}
             >
-              <span className={styles.preview} aria-hidden="true" style={{ [channel]: swatch }}>А</span>
-              <span>{label}</span>
+              <span className={channel === 'backgroundColor' ? styles.highlight : styles.ink} aria-hidden="true"
+                style={{ [channel]: swatch }}
+              >А</span>
             </button>
             {summary && <span className={styles.visuallyHidden} id={`${id}-${channel}`}>{summary}</span>}
             {active && (

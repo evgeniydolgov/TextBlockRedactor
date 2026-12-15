@@ -1,12 +1,63 @@
 .control {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
   color: var(--tbr-text);
+  max-inline-size: 100%;
 }
 
 .control select {
+  min-block-size: 28px;
+  max-inline-size: 100%;
+  padding-inline: 5px;
+  border: 1px solid var(--tbr-border);
+  border-radius: 4px;
   font: inherit;
   background: var(--tbr-surface);
   color: var(--tbr-text);
+}
+
+.control:has(> .compact) {
+  max-inline-size: none;
+}
+
+.control select.compact {
+  inline-size: max-content;
+  min-inline-size: calc(8.5rem + 12px);
+  max-inline-size: none;
+  min-block-size: 26px;
+  padding-inline: 5px;
+  font-size: 0.8125rem;
+  white-space: nowrap;
+}
+
+.compact,
+.compact option {
+  direction: ltr;
+  text-align: left;
+}
+
+@supports (appearance: base-select) and selector(::picker(select)) {
+  .compact,
+  .compact::picker(select) {
+    appearance: base-select;
+  }
+
+  .control select.compact {
+    min-inline-size: 8.5rem;
+  }
+
+  .compact::picker(select) {
+    inline-size: max-content;
+    border: 1px solid var(--tbr-border);
+    border-radius: 6px;
+    background: var(--tbr-surface);
+    color: var(--tbr-text);
+    font: inherit;
+  }
+
+  .compact option {
+    padding-block: 4px;
+    padding-inline: 8px 12px;
+    white-space: nowrap;
+  }
 }

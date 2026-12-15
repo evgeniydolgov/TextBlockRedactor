@@ -4,8 +4,15 @@
   gap: 4px;
 }
 
-.control {
-  position: relative;
+.ink {
+  border-block-end: 2px solid currentColor;
+  line-height: 1;
+}
+
+.highlight {
+  padding-inline: 2px;
+  background: var(--tbr-surface-muted);
+  border-radius: 2px;
 }
 
 .trigger, .option {
@@ -48,10 +55,11 @@
 .menu {
   position: absolute;
   z-index: 1;
-  inset-block-start: calc(100% + 4px);
-  inset-inline-start: 0;
-  min-inline-size: max-content;
-  max-block-size: min(390px, 60vh);
+  inset-block-start: var(--tbr-toolbar-popup-top, calc(100% + 4px));
+  inset-block-end: var(--tbr-toolbar-popup-bottom, auto);
+  inset-inline-end: 0;
+  inline-size: min(165px, 100%);
+  max-block-size: min(390px, var(--tbr-toolbar-popup-space, 60vh));
   overflow: auto;
   border: 1px solid var(--tbr-border);
   border-radius: 6px;

@@ -1,5 +1,5 @@
 import { useContext, useLayoutEffect, useRef, useState } from 'react'
-import { EditorContent, useEditor, useEditorState } from '@tiptap/react'
+import { EditorContent, useEditor } from '@tiptap/react'
 import { useEditorTheme, type EditorAppearanceProps } from './appearance'
 import { editorExtensions } from './extensions'
 import { UploadContext } from './attachments/uploadFeature'
@@ -8,24 +8,16 @@ import { getBlockBackground, removeBlock, setBlockBackground } from './blockActi
 import { BlockHandles } from './blockHandles/BlockHandles'
 import { confirmedAttachment, EditorEditabilityContext } from './editability'
 import { useAttachmentInsertion } from './attachments/useAttachmentInsertion'
-import { TextBlockTypeSelector } from './blockType/TextBlockTypeSelector'
-import { getTextBlockTypeStatus, setTextBlockType } from './blockType/textBlockType'
 import { continueDocument, insertBlock } from './blockType/insertBlock'
 import { pasteCodeBlockText } from './codeBlock/CodeBlockNode'
 import { copyEditorFragment, pasteFormattedClipboard, transformClipboardSlice } from './clipboard'
-import { InlineFormattingControls } from './inlineText/InlineFormattingControls'
-import { getInlineColorsStatus, getInlineFormattingStatus, toggleInlineStyle } from './inlineText/formatting'
-import { InlineColorControls } from './inlineText/InlineColorControls'
-import { useInlineColorSelection } from './inlineText/useInlineColorSelection'
-import { applyLinkFields, getLinkControls } from './link/commands'
-import { LinkControls } from './link/LinkControls'
 import { pasteLink } from './link/paste'
 import { noteDocumentToTiptap, tiptapToNoteDocument } from './model/noteDocumentConverter'
 import { normalizeNoteDocument, type NoteDocument } from './model/noteDocument'
 import { pastePlainText } from './plainTextPaste'
 import { pasteTable } from './table'
-import { getTextAlignmentStatus, setTextAlignment } from './textAlignment/commands'
-import { TextAlignmentControls } from './textAlignment/TextAlignmentControls'
+import { FormattingToolbar, type MenuView } from './formattingToolbar/FormattingToolbar'
+import { useFormattingCommands } from './useFormattingCommands'
 import { TrailingRow } from './trailingRow/TrailingRow'
 import styles from './TextEditor.module.css'
 import appearanceStyles from './appearance.module.css'
@@ -33,15 +25,17 @@ import appearanceStyles from './appearance.module.css'
 export type TextEditorProps = EditorAppearanceProps & {
   initialContent: NoteDocument
   allowCodeBlockCreation?: boolean
+  menuView?: MenuView
   onChange: (document: NoteDocument) => void
 }
 
 export function TextEditor({
-  initialContent, allowCodeBlockCreation = true, theme, background = 'surface', fontFamily, editable = true, onChange,
+  initialContent, allowCodeBlockCreation = true, theme, background = 'surface', fontFamily, editable = true, menuView = 'header', onChange,
 }: TextEditorProps) {
   const [initialDocument] = useState(() => noteDocumentToTiptap(normalizeNoteDocument(initialContent)))
   const root = useRef<HTMLDivElement>(null)
   const content = useRef<HTMLDivElement>(null)
+  const viewport = useRef<HTMLDivElement>(null)
   const resolvedTheme = useEditorTheme(root, theme)
   const uploads = useContext(UploadContext)
   const insertion = useAttachmentInsertion(uploads, editable)
@@ -90,36 +84,7 @@ export function TextEditor({
     },
   })
 
-  const blockType = useEditorState({
-    editor,
-    selector: ({ editor: currentEditor }) => currentEditor
-      ? getTextBlockTypeStatus(currentEditor.state)
-      : 'unavailable',
-  })
-
-  const formatting = useEditorState({
-    editor,
-    selector: ({ editor: currentEditor }) => currentEditor
-      ? getInlineFormattingStatus(currentEditor.state, allowCodeBlockCreation)
-      : undefined,
-  })
-
-  const colorStatus = useEditorState({
-    editor,
-    selector: ({ editor: currentEditor }) => currentEditor ? getInlineColorsStatus(currentEditor.state) : undefined,
-  })
-  const colorSelection = useInlineColorSelection(editor, editable)
-  const links = useEditorState({
-    editor,
-    selector: ({ editor: currentEditor }) => currentEditor ? getLinkControls(currentEditor.state) : undefined,
-  })
-
-  const alignment = useEditorState({
-    editor,
-    selector: ({ editor: currentEditor }) => currentEditor
-      ? getTextAlignmentStatus(currentEditor.state)
-      : 'unavailable',
-  })
+  const formatting = useFormattingCommands(editor, editable, allowCodeBlockCreation)
 
   useLayoutEffect(() => {
     if (editor && editor.options.editable !== editable) editor.setEditable(editable, false)
@@ -143,6 +108,12 @@ export function TextEditor({
     }))
   }, [editor, uploads])
 
+  const toolbar = editable && (
+    <FormattingToolbar menuView={menuView} allowCodeBlockCreation={allowCodeBlockCreation}
+      commands={formatting} contentRef={content} viewportRef={viewport}
+    />
+  )
+
   return (
     <div
       ref={root}
@@ -151,47 +122,8 @@ export function TextEditor({
       data-tbr-theme={resolvedTheme}
       data-tbr-background={background}
     >
-      {editable && <header className={styles.header}>
-        <TextBlockTypeSelector
-          value={blockType ?? 'unavailable'}
-          allowCodeBlockCreation={allowCodeBlockCreation}
-          onSelect={type => {
-            if (editor?.isEditable && setTextBlockType(editor.state, editor.view.dispatch, type, allowCodeBlockCreation)) {
-              editor.view.focus()
-            }
-          }}
-        />
-        <InlineFormattingControls
-          status={formatting ?? undefined}
-          onToggle={style => {
-            if (editor?.isEditable && toggleInlineStyle(editor.state, editor.view.dispatch, style, allowCodeBlockCreation)) {
-              editor.view.focus()
-            }
-          }}
-        />
-        <InlineColorControls
-          status={colorStatus ?? undefined}
-          onOpen={colorSelection.remember}
-          onDismiss={colorSelection.discard}
-          onSelect={colorSelection.apply}
-        />
-        <TextAlignmentControls
-          status={alignment ?? 'unavailable'}
-          onSelect={value => {
-            if (!editor?.isEditable) return
-            setTextAlignment(editor.state, editor.view.dispatch, value)
-            editor.view.focus()
-          }}
-        />
-        <LinkControls
-          state={links ?? undefined}
-          onSubmit={(target, fields) => editor?.isEditable
-            ? applyLinkFields(editor.state, editor.view.dispatch, target, fields)
-            : 'Редактор недоступен.'}
-          onClose={() => { if (editor?.isEditable) editor.view.focus() }}
-        />
-      </header>}
-      <div className={styles.document}>
+      {menuView === 'header' && toolbar}
+      <div ref={viewport} className={styles.document}>
         <EditorEditabilityContext.Provider value={editable}>
           <div className={styles.canvas}>
             <EditorContent editor={editor} ref={content} className={styles.content} />
@@ -209,6 +141,7 @@ export function TextEditor({
         {insertion.error && <p role="alert">{insertion.error}</p>}
         {tableNotice && <p role="status">{tableNotice}</p>}
       </div>
+      {menuView === 'floating' && toolbar}
     </div>
   )
 }

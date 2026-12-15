@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useState } from 'react'
 import type { LinkFields, LinkTarget, getLinkControls } from './commands'
 import { LinkForm } from './LinkForm'
 import { openableHref } from './url'
@@ -6,82 +6,62 @@ import styles from './linkControls.module.css'
 
 type Props = {
   state?: ReturnType<typeof getLinkControls>
+  compact?: boolean
+  getTarget: () => LinkTarget | undefined
   onSubmit: (target: LinkTarget, fields: LinkFields) => string | undefined
   onClose: () => void
 }
 
-export function LinkControls({ state, onSubmit, onClose }: Props) {
-  const [menuOpen, setMenuOpen] = useState(false)
-  const [target, setTarget] = useState<LinkTarget | null>(null)
-  const menuButton = useRef<HTMLButtonElement>(null)
-  const addLinkButton = useRef<HTMLButtonElement>(null)
-  const id = useId()
+export function LinkControls({ state, compact = false, getTarget, onSubmit, onClose }: Props) {
+  const [form, setForm] = useState<{ target: LinkTarget; initial: LinkFields } | null>(null)
   const row = state?.row
   const href = row && openableHref(row.href)
 
-  useEffect(() => {
-    if (menuOpen) addLinkButton.current?.focus()
-  }, [menuOpen])
-
-  function addLink() {
-    setMenuOpen(false)
-    if (state?.anchor) setTarget({ kind: 'new', anchor: state.anchor })
-  }
-
   function closeForm() {
-    setTarget(null)
+    setForm(null)
     onClose()
   }
 
   return (
-    <div className={styles.controls}>
-      <div
-        className={styles.add}
-        onBlur={event => {
-          if (!event.currentTarget.contains(event.relatedTarget)) setMenuOpen(false)
-        }}
-        onKeyDown={event => {
-          if (event.key === 'Escape' && menuOpen) {
-            event.preventDefault()
-            setMenuOpen(false)
-            menuButton.current?.focus()
+    <div className={styles.controls} onBlur={event => {
+      if (form?.target.kind === 'selection' && !event.currentTarget.contains(event.relatedTarget)) setForm(null)
+    }}>
+      <button type="button" className={styles.action} data-toolbar-control
+        title="Создать ссылку" aria-label="Создать ссылку" aria-haspopup="dialog"
+        aria-expanded={form?.target.kind === 'selection'} disabled={!state?.canCreate}
+        onMouseDown={event => event.preventDefault()} onClick={() => {
+          if (form?.target.kind === 'selection') {
+            closeForm()
+            return
           }
+          const target = getTarget()
+          if (target) setForm({ target, initial: { url: state?.href ?? '', caption: '' } })
         }}
       >
-        <button
-          ref={menuButton}
-          type="button"
-          className={styles.action}
-          aria-expanded={menuOpen}
-          aria-controls={menuOpen ? id : undefined}
-          disabled={!state?.anchor}
-          onMouseDown={event => event.preventDefault()}
-          onClick={() => setMenuOpen(!menuOpen)}
-        >Добавить блок</button>
-        {menuOpen && (
-          <div className={styles.menu} id={id}>
-            <button type="button" className={styles.action} ref={addLinkButton} onClick={addLink}>Ссылка</button>
-          </div>
-        )}
-      </div>
+        <span className={styles.chain} aria-hidden="true" />
+      </button>
       {href && (
-        <a className={styles.action} href={href} target="_blank" rel="noopener noreferrer">Открыть ссылку</a>
+        <a className={styles.action} data-toolbar-control href={href} target="_blank" rel="noopener noreferrer"
+          aria-label="Открыть ссылку" title="Открыть ссылку"
+        >{compact ? <span aria-hidden="true">↗</span> : 'Открыть ссылку'}</a>
       )}
       {row && (
-        <button
-          className={styles.action}
-          type="button"
+        <button className={styles.action} data-toolbar-control type="button"
+          aria-label="Редактировать ссылку" title="Редактировать ссылку"
           onMouseDown={event => event.preventDefault()}
-          onClick={() => setTarget({ kind: 'edit', row })}
-        >Редактировать ссылку</button>
+          onClick={() => setForm({
+            target: { kind: 'edit', row },
+            initial: { url: row.href, caption: row.text === row.href ? '' : row.text },
+          })}
+        >{compact ? <span aria-hidden="true">✎</span> : 'Редактировать ссылку'}</button>
       )}
-      {target && (
+      {form && (
         <LinkForm
-          title={target.kind === 'edit' ? 'Редактировать ссылку' : 'Добавить ссылку'}
-          initial={target.kind === 'edit'
-            ? { url: target.row.href, caption: target.row.text === target.row.href ? '' : target.row.text }
-            : { url: '', caption: '' }}
-          onSubmit={fields => onSubmit(target, fields)}
+          key={form.target.kind}
+          inline={form.target.kind === 'selection'}
+          title={form.target.kind === 'edit' ? 'Редактировать ссылку' : 'Создать ссылку'}
+          initial={form.initial}
+          onSubmit={fields => onSubmit(form.target, fields)}
           onClose={closeForm}
         />
       )}

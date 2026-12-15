@@ -1,4 +1,4 @@
-import { ImageSourceContext, TextEditor, type EditorAppearanceProps, type NoteDocument, type ResolveImageSrc } from '../editor'
+import { ImageSourceContext, TextEditor, type EditorAppearanceProps, type MenuView, type NoteDocument, type ResolveImageSrc } from '../editor'
 import { UploadContext } from '../editor/attachments/uploadFeature'
 import { ImageFileSourceContext } from '../editor/image/imageSource'
 import type { DeliverBlocks, DraftStore, TransferIssue } from '../transfer'
@@ -10,6 +10,7 @@ export type TextBlockRedactorProps = EditorAppearanceProps & {
   noteId: string
   blocks: readonly unknown[]
   allowCodeBlockCreation?: boolean
+  menuView?: MenuView
   deliver?: DeliverBlocks
   drafts?: DraftStore
   imageSourceStorage?: ImageSourceStorage
@@ -35,6 +36,7 @@ function NoteEditor(props: TextBlockRedactorProps) {
             <TextEditor
               initialContent={initialContent}
               allowCodeBlockCreation={props.allowCodeBlockCreation}
+              menuView={props.menuView}
               theme={props.theme}
               background={props.background}
               fontFamily={props.fontFamily}

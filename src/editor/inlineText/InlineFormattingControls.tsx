@@ -1,30 +1,23 @@
-import { inlineStyleNames, type InlineStyle } from './model'
+import type { InlineStyle } from './model'
 import type { getInlineFormattingStatus } from './formatting'
 import styles from './InlineFormattingControls.module.css'
 
-const labels: Record<InlineStyle, [label: string, symbol: string]> = {
-  bold: ['Жирный', 'Ж'],
-  italic: ['Курсив', 'К'],
-  underline: ['Подчёркнутый', 'П'],
-  strike: ['Зачёркнутый', 'З'],
-  code: ['Встроенный код', '</>'],
-}
-
 type Props = {
+  items: readonly { value: InlineStyle; label: string; symbol: string }[]
   status?: ReturnType<typeof getInlineFormattingStatus>
   onToggle: (style: InlineStyle) => void
 }
 
-export function InlineFormattingControls({ status, onToggle }: Props) {
+export function InlineFormattingControls({ items, status, onToggle }: Props) {
   return (
     <div className={styles.controls} role="group" aria-label="Форматирование текста">
-      {inlineStyleNames.map(style => {
-        const [label, symbol] = labels[style]
+      {items.map(({ value: style, label, symbol }) => {
         const value = status?.[style] ?? 'unavailable'
         return (
           <button
             key={style}
             className={styles[style]}
+            data-toolbar-control
             type="button"
             title={label}
             aria-label={label}

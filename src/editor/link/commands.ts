@@ -1,14 +1,13 @@
 import type { Node } from '@tiptap/pm/model'
-import { NodeSelection, TextSelection, type EditorState, type Transaction } from '@tiptap/pm/state'
+import { AllSelection, TextSelection, type EditorState, type Selection, type Transaction } from '@tiptap/pm/state'
 import { selectedTopLevelBlocks } from '../blockType/selectedTopLevelBlocks'
 import { isolateHistory } from '../history'
-import { normalizeBlockIds } from '../identity/blockIdentity'
 import { linkHrefFromMark, linkMarkAttributes, linkMarkName } from './markModel'
 import { linkAddressError } from './url'
 
 export type LinkFields = { url: string; caption: string }
 type LinkRow = { id: string; href: string; text: string }
-export type LinkTarget = { kind: 'new'; anchor: string } | { kind: 'edit'; row: LinkRow }
+export type LinkTarget = { kind: 'selection'; doc: Node; selection: Selection } | { kind: 'edit'; row: LinkRow }
 
 const missingBlock = 'Блок изменился или был удалён. Откройте форму ещё раз.'
 
@@ -24,11 +23,32 @@ function linkRow(node: Node): LinkRow | undefined {
   return { id: node.attrs.id, href, text: node.textContent }
 }
 
-export function getLinkControls(state: EditorState) {
+export function getLinkControls(state: EditorState, ranges: ReturnType<typeof getLinkSelection>) {
   const blocks = selectedTopLevelBlocks(state)
-  const selectedNode = state.selection instanceof NodeSelection ? state.selection.node : blocks.at(-1)?.node
-  const anchor = (selectedNode ?? state.doc.lastChild)?.attrs.id as string | undefined
-  return { anchor, row: blocks.length === 1 ? linkRow(blocks[0].node) : undefined }
+  const href = ranges[0]?.href
+  return {
+    canCreate: ranges.length > 0,
+    href: ranges.every(range => range.href === href) ? href : undefined,
+    row: blocks.length === 1 ? linkRow(blocks[0].node) : undefined,
+  }
+}
+
+export function getLinkSelection(state: EditorState) {
+  const { selection, schema } = state
+  const ranges: { from: number; to: number; href: string | undefined }[] = []
+  if (selection.empty || !(selection instanceof TextSelection || selection instanceof AllSelection)) return ranges
+
+  const mark = schema.marks[linkMarkName]
+  for (const { node, position } of selectedTopLevelBlocks(state)) {
+    if (!node.type.allowsMarkType(mark)) continue
+    node.forEach((text, offset) => {
+      const start = position + 1 + offset
+      const from = Math.max(start, selection.from)
+      const to = Math.min(start + text.nodeSize, selection.to)
+      if (text.isText && from < to) ranges.push({ from, to, href: linkHrefFromMark(mark.isInSet(text.marks)) })
+    })
+  }
+  return ranges
 }
 
 function findBlock(state: EditorState, id: string) {
@@ -49,20 +69,17 @@ export function applyLinkFields(
   if (error) return error
 
   const href = fields.url.trim()
-  const text = fields.caption.trim() ? fields.caption : href
-  const block = findBlock(state, target.kind === 'new' ? target.anchor : target.row.id)
-  if (!block) return missingBlock
-
   const mark = state.schema.marks[linkMarkName].create(linkMarkAttributes(href))
   const transaction = isolateHistory(state.tr)
-  if (target.kind === 'new') {
-    const position = block.position + block.node.nodeSize
-    const ids: string[] = []
-    state.doc.forEach(node => ids.push(node.attrs.id))
-    const id = normalizeBlockIds([...ids, null]).at(-1)
-    transaction.insert(position, state.schema.nodes.paragraph.create({ id }, state.schema.text(text, [mark])))
-    transaction.setSelection(TextSelection.create(transaction.doc, position + 1))
+  if (target.kind === 'selection') {
+    if (state.doc !== target.doc || !state.selection.eq(target.selection)) return missingBlock
+    for (const range of getLinkSelection(state)) {
+      if (range.href !== href) transaction.addMark(range.from, range.to, mark)
+    }
   } else {
+    const block = findBlock(state, target.row.id)
+    if (!block) return missingBlock
+    const text = fields.caption.trim() ? fields.caption : href
     const current = linkRow(block.node)
     if (current?.href !== target.row.href || current.text !== target.row.text) return missingBlock
     if (current.href === href && current.text === text) return
@@ -73,5 +90,5 @@ export function applyLinkFields(
     else transaction.replaceWith(from, to, state.schema.text(text, [mark]))
     transaction.setSelection(TextSelection.create(transaction.doc, from))
   }
-  dispatch(transaction.scrollIntoView())
+  if (transaction.docChanged) dispatch(transaction.scrollIntoView())
 }

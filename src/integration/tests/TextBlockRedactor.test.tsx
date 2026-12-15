@@ -554,9 +554,9 @@ describe('editor appearance and read-only mode', () => {
     await act(async () => {
       editor.commands.setTextSelection(1)
       editor.commands.insertContent('!')
-      const add = [...host.querySelectorAll('button')].find(button => button.textContent === 'Добавить блок')
-      add?.click()
+      editor.commands.setTextSelection({ from: 1, to: 4 })
     })
+    await act(async () => formatButton('Создать ссылку').click())
     expect(onChange).toHaveBeenCalledTimes(1)
     expect(host.querySelector('button[aria-expanded="true"]')).not.toBeNull()
     const lastEdit = editor.state.doc
@@ -626,6 +626,195 @@ describe('editor appearance and read-only mode', () => {
       bubbles: true, cancelable: true, key: 'z', ctrlKey: true,
     })))
     expect(onChange).toHaveBeenLastCalledWith(source)
+  })
+})
+
+describe('shared formatting toolbar', () => {
+  const toolbar = () => host.querySelector<HTMLElement>('[role="toolbar"][data-tbr-menu-view]')
+  const textbox = () => host.querySelector<HTMLElement & { editor: Editor }>('[role="textbox"]')!
+  const box = (left: number, top: number, width: number, height: number) => ({
+    ...rect, left, top, width, height, right: left + width, bottom: top + height, x: left, y: top,
+  })
+
+  function mockSelectionGeometry() {
+    prepareSelection()
+    vi.spyOn(window, 'scrollBy').mockImplementation(() => undefined)
+    let selected = box(55, 125, 105, 18)
+    Object.defineProperty(Range.prototype, 'getClientRects', { configurable: true, value: () => [selected] })
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      return this.dataset.tbrMenuView ? box(0, 0, 230, 34) : box(20, 50, 320, 280)
+    })
+    return (top: number) => { selected = box(55, top, 105, 18) }
+  }
+
+  it('keeps the native type labels and uses accessible link icons in the floating layout', async () => {
+    mockSelectionGeometry()
+    const blocks: NoteDocument = [{
+      ...paragraph(firstId, ''),
+      content: [{ type: 'link', href: 'https://example.test', content: [{ type: 'text', text: 'Текст ссылки', styles: {} }] }],
+    }]
+    const onChange = vi.fn()
+    const render = (menuView: 'header' | 'floating') => act(async () => root.render(
+      <TextBlockRedactor noteId="compact-formatting" {...{ blocks, onChange, menuView }} />,
+    ))
+    const select = () => toolbar()!.querySelector<HTMLSelectElement>('select[aria-label="Тип блока"]')!
+    const open = () => toolbar()!.querySelector<HTMLAnchorElement>('a[aria-label="Открыть ссылку"]')!
+    const edit = () => toolbar()!.querySelector<HTMLButtonElement>('button[aria-label="Редактировать ссылку"]')!
+    const names = () => [...toolbar()!.querySelectorAll('select, [data-toolbar-control]')].map(control =>
+      control.getAttribute('aria-label'),
+    )
+
+    await render('header')
+    await selectParagraph(0)
+    const headerNames = names()
+    const options = Array.from(select().options, option => option.text)
+    expect(open().textContent).toBe('Открыть ссылку')
+    expect(edit().textContent).toBe('Редактировать ссылку')
+
+    await render('floating')
+    expect(names()).toEqual(headerNames)
+    expect(select().selectedOptions[0].text).toBe('Абзац')
+    expect(options).toContain('Маркированный список')
+    expect(Array.from(select().options, option => option.text)).toEqual(options)
+    expect(open().textContent).toBe('↗')
+    expect(open().href).toBe('https://example.test/')
+    expect(open().title).toBe('Открыть ссылку')
+    expect(edit().textContent).toBe('✎')
+    expect(edit().title).toBe('Редактировать ссылку')
+    await act(async () => edit().click())
+    expect(toolbar()!.querySelector<HTMLInputElement>('dialog[open] input[type="url"]')?.value).toBe('https://example.test')
+    await act(async () => linkAction('Отмена').click())
+    expect(onChange).not.toHaveBeenCalled()
+
+    const dropdown = select()
+    await act(async () => {
+      dropdown.value = 'numberedListItem'
+      dropdown.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    expect(select().selectedOptions[0].text).toBe('Нумерованный список')
+    expect(names()).toContain('Создать ссылку')
+    expect(onChange).toHaveBeenCalledExactlyOnceWith([{ ...blocks[0], type: 'numberedListItem' }])
+  })
+
+  it('positions one floating toolbar after mouse or keyboard selection and hides it on scroll, Escape and blur', async () => {
+    const moveSelection = mockSelectionGeometry()
+    const blocks: NoteDocument = [
+      paragraph(firstId, 'Текст для панели'),
+      { id: thirdId, type: 'codeBlock', props: { language: 'text' }, children: [],
+        content: [{ type: 'text', text: 'let x = 1', styles: {} }] },
+      paragraph(secondId, ''),
+    ]
+    const onChange = vi.fn()
+    const render = (editable = true) => act(async () => root.render(
+      <TextBlockRedactor noteId="floating-toolbar" menuView="floating" {...{ blocks, onChange, editable }} />,
+    ))
+    await render()
+    const { editor } = textbox()
+    const viewport = textbox().parentElement!.parentElement!.parentElement!
+    await act(async () => {
+      textbox().focus()
+      editor.commands.setTextSelection(1)
+    })
+    expect(toolbar()).toBeNull()
+    await act(async () => {
+      textbox().dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }))
+      editor.commands.setTextSelection({ from: 1, to: 6 })
+    })
+    expect(toolbar()).toBeNull()
+    await act(async () => textbox().dispatchEvent(new MouseEvent('pointerup', { bubbles: true })))
+    expect(document.activeElement).toBe(textbox())
+    expect(editor.state.selection.empty).toBe(false)
+    expect(toolbar()?.dataset.tbrMenuView).toBe('floating')
+    expect(toolbar()?.style.top).toBe('37px')
+    moveSelection(53)
+    await act(async () => viewport.dispatchEvent(new Event('scroll')))
+    expect(toolbar()?.style.top).toBe('25px')
+    moveSelection(370)
+    await act(async () => viewport.dispatchEvent(new Event('scroll')))
+    expect(toolbar()?.hasAttribute('data-out-of-view')).toBe(true)
+    moveSelection(125)
+    await act(async () => viewport.dispatchEvent(new Event('scroll')))
+    expect(toolbar()?.hasAttribute('data-out-of-view')).toBe(false)
+    await act(async () => textbox().dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true })))
+    expect(document.activeElement).toBe(toolbar()?.querySelector('select[aria-label="Тип блока"]'))
+    await act(async () => document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })))
+    expect(document.activeElement).toBe(textbox())
+    expect(toolbar()).toBeNull()
+    await act(async () => editor.commands.setTextSelection({ from: 1, to: 7 }))
+    expect(toolbar()).not.toBeNull()
+    await act(async () => textbox().blur())
+    expect(toolbar()).toBeNull()
+    await act(async () => textbox().focus())
+    expect(toolbar()).not.toBeNull()
+    const code = textbox().querySelector('pre code')!
+    await selectTextRange(code, 0, code, 3)
+    expect(toolbar()).toBeNull()
+    await act(async () => editor.commands.setTextSelection(editor.state.doc.content.size - 1))
+    expect(toolbar()).toBeNull()
+    await act(async () => editor.commands.setTextSelection({ from: 1, to: 5 }))
+    await render(false)
+    expect(toolbar()).toBeNull()
+    expect(onChange).not.toHaveBeenCalled()
+  })
+
+  it('moves the same ordered controls across modes and themes while preserving selection and undo', async () => {
+    mockSelectionGeometry()
+    vi.useFakeTimers()
+    const noteId = 'toolbar-switch'
+    const blocks = [paragraph(firstId, 'Текст')]
+    const drafts = createLocalDraftStore(memoryStorage())
+    const deliver = vi.fn(async () => undefined)
+    const onChange = vi.fn()
+    const render = (menuView?: 'header' | 'floating', theme: 'light' | 'dark' = 'light') => act(async () => root.render(
+      <TextBlockRedactor {...{ noteId, blocks, drafts, deliver, onChange, menuView, theme }} background="transparent" />,
+    ))
+    await render()
+    const original = textbox()
+    const { editor } = original
+    const labels = () => [...toolbar()!.querySelectorAll('[data-toolbar-control], select')].map(element => element.getAttribute('aria-label'))
+    const headerLabels = labels()
+    expect(toolbar()?.closest('header')).not.toBeNull()
+
+    await act(async () => {
+      textbox().focus()
+      editor.commands.insertContentAt(1, 'Новый ')
+      editor.commands.setTextSelection({ from: 1, to: 6 })
+    })
+    const selection = editor.state.selection
+    expect(onChange).toHaveBeenCalledTimes(1)
+    const draft = drafts.read(noteId)
+    await render('floating', 'dark')
+    expect(textbox()).toBe(original)
+    expect(toolbar()?.closest('[data-tbr-theme="dark"][data-tbr-background="transparent"]')).not.toBeNull()
+    expect(toolbar()?.closest('header')).toBeNull()
+    expect(labels()).toEqual(headerLabels)
+    expect(editor.state.selection.eq(selection)).toBe(true)
+    expect(drafts.read(noteId)).toEqual(draft)
+    expect(deliver).not.toHaveBeenCalled()
+    expect(onChange).toHaveBeenCalledTimes(1)
+
+    await act(async () => formatButton('Цвет текста').click())
+    const palette = toolbar()!.querySelector<HTMLElement>('[role="menu"][aria-label="Цвет текста"]')!
+    expect(palette.contains(document.activeElement)).toBe(true)
+    expect(editor.state.selection.eq(selection)).toBe(true)
+    await act(async () => [...palette.querySelectorAll('button')].find(item => item.textContent?.includes('Синий'))!.click())
+    expect(textbox().querySelector('[data-tbr-color-value="blue"]')?.textContent).toBe('Новый')
+    await act(async () => formatButton('Создать ссылку').click())
+    expect(toolbar()?.querySelector('input[type="url"]')).toBe(document.activeElement)
+    expect(editor.state.selection.eq(selection)).toBe(true)
+    await act(async () => document.activeElement?.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+    ))
+    expect(toolbar()?.querySelector('[role="dialog"]')).toBeNull()
+    expect(document.activeElement).toBe(textbox())
+
+    await render('header', 'dark')
+    expect(labels()).toEqual(headerLabels)
+    expect(onChange).toHaveBeenCalledTimes(2)
+    await act(async () => textbox().dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true })))
+    expect(textbox().querySelector('[data-tbr-color-value="blue"]')).toBeNull()
+    await act(async () => textbox().dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true })))
+    expect(onChange).toHaveBeenLastCalledWith(blocks)
   })
 })
 
@@ -1705,64 +1894,114 @@ describe('formatted HTML clipboard paste', () => {
   })
 })
 
-async function submitLinkForm(url: string, caption: string) {
-  const dialog = host.querySelector<HTMLDialogElement>('dialog[open]')!
+async function submitLinkForm(url: string, caption?: string) {
+  const dialog = host.querySelector<HTMLElement>('dialog[open], [role="dialog"]')!
   const [address, label] = dialog.querySelectorAll('input')
   const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
   await act(async () => {
-    for (const [input, text] of [[address, url], [label, caption]] as const) {
-      setValue.call(input, text)
-      input.dispatchEvent(new Event('input', { bubbles: true }))
+    setValue.call(address, url)
+    address.dispatchEvent(new Event('input', { bubbles: true }))
+    if (label && caption !== undefined) {
+      setValue.call(label, caption)
+      label.dispatchEvent(new Event('input', { bubbles: true }))
     }
   })
   await act(async () => dialog.querySelector<HTMLButtonElement>('button[type="submit"]')!.click())
-  return { dialog, address, label }
+  return { dialog, address }
 }
 
 describe('TextBlockRedactor', () => {
-  it('creates a link paragraph after the selected block and keeps invalid form values', async () => {
+  it('adds a link to the original styled selection, preserves the draft and saves an edit with the same UUID', async () => {
     const noteId = 'add-link'
-    const source = [paragraph(firstId, 'Первый'), paragraph(secondId, 'Второй')]
-    const onChange = vi.fn()
+    const formatted: ParagraphBlock = {
+      ...paragraph(firstId, ''),
+      content: [
+        { type: 'text', text: 'До ', styles: {} },
+        { type: 'text', text: 'Документ', styles: { bold: true } },
+        { type: 'text', text: ' после', styles: {} },
+      ],
+    }
+    const source = [formatted, paragraph(secondId, 'Второй')]
+    const onChange = vi.fn<(document: NoteDocument) => void>()
+    const drafts = createLocalDraftStore(memoryStorage())
     const updateBlock = vi.fn(async () => undefined)
     const updateBlocksOperations = vi.fn(async () => undefined)
     const deliver = createRestDelivery({ updateBlock, updateBlocksOperations })
     prepareSelection()
     vi.useFakeTimers()
-    await act(async () => root.render(<TextBlockRedactor blocks={source} {...{ noteId, onChange, deliver }} />))
-    const textbox = await selectParagraph(0)
-    await act(async () => linkAction('Добавить блок').click())
-    await act(async () => linkAction('Ссылка').click())
+    await act(async () => root.render(<TextBlockRedactor blocks={source} {...{ noteId, onChange, deliver, drafts }} />))
+    expect(formatButton('Создать ссылку').disabled).toBe(true)
+    const text = host.querySelector('p strong')!
+    const textbox = await selectTextRange(text, 0, text, 'Документ'.length)
+    await act(async () => formatButton('Создать ссылку').click())
     const href = 'https://example.test/'.padEnd(1001, 'a')
-    const form = await submitLinkForm(href, 'Подпись')
+    const form = await submitLinkForm(href)
     expect(form.dialog.querySelector('[role="alert"]')?.textContent).toContain('1000')
     expect(form.address.value).toBe(href)
-    expect(form.label.value).toBe('Подпись')
+    expect(document.activeElement).toBe(form.address)
     expect(onChange).not.toHaveBeenCalled()
     await act(async () => linkAction('Отмена').click())
-    expect(host.querySelector('dialog')).toBeNull()
+    expect(host.querySelector('[role="dialog"]')).toBeNull()
+    expect(document.activeElement).toBe(textbox)
     expect(onChange).not.toHaveBeenCalled()
 
-    await act(async () => linkAction('Добавить блок').click())
-    await act(async () => linkAction('Ссылка').click())
+    await act(async () => formatButton('Создать ссылку').click())
     const address = 'https://example.test/'.padEnd(1000, 'a')
-    await submitLinkForm(address, '')
-    const snapshot: NoteDocument = onChange.mock.lastCall?.[0]
-    const created = snapshot[1]
-    expect(snapshot).toEqual([source[0], {
-      ...paragraph(created.id, ''), content: [{ type: 'link', href: address, content: [{ type: 'text', text: address, styles: {} }] }],
-    }, source[1]])
-    expect(created.id).toMatch(/^[a-f0-9]{8}-[a-f0-9]{4}-7[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i)
-    expect(onChange).toHaveBeenCalledTimes(1)
-    expect(textbox.querySelector('a')?.textContent).toBe(address)
+    await submitLinkForm(address)
+    const edited: ParagraphBlock = { ...formatted, content: [
+      formatted.content[0],
+      { type: 'link', href: address, content: [{ type: 'text', text: 'Документ', styles: { bold: true } }] },
+      formatted.content[2],
+    ] }
+    const snapshot = [edited, source[1]]
+    expect(onChange).toHaveBeenCalledExactlyOnceWith(snapshot)
+    expect(textbox.querySelector('a strong')?.textContent).toBe('Документ')
+    expect(drafts.read(noteId)[0].document).toEqual(snapshot)
     await flushDebounce()
-    expect(updateBlock).not.toHaveBeenCalled()
-    expect(updateBlocksOperations).toHaveBeenCalledExactlyOnceWith({
-      noteId,
-      operations: [{ operation: 'CREATE', blocks: [created], position: { after: firstId, before: secondId } }],
-    })
+    expect(updateBlock).toHaveBeenCalledExactlyOnceWith(firstId, { ...edited, noteId })
+    expect(updateBlocksOperations).not.toHaveBeenCalled()
     await act(async () => textbox.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true })))
-    expect(onChange.mock.lastCall?.[0]).toEqual(source)
+    expect(onChange).toHaveBeenLastCalledWith(source)
+
+    await act(async () => root.unmount())
+    root = createRoot(host)
+    await act(async () => root.render(<TextBlockRedactor blocks={snapshot} noteId="reopen-created-link" />))
+    expect(host.querySelector('p a strong')?.textContent).toBe('Документ')
+    expect(host.querySelector('p a')?.getAttribute('href')).toBe(address)
+  })
+
+  it('does not redirect a link when the original selection becomes stale', async () => {
+    prepareSelection()
+    const source = [paragraph(firstId, 'Первая строка'), paragraph(secondId, 'Вторая строка')]
+    const onChange = vi.fn()
+    await act(async () => root.render(<TextBlockRedactor noteId="stale-link" blocks={source} onChange={onChange} />))
+    const textbox = await selectParagraph(0) as HTMLElement & { editor: Editor }
+    await act(async () => formatButton('Создать ссылку').click())
+    await act(async () => textbox.editor.commands.setTextSelection(1))
+    const form = await submitLinkForm('https://example.test')
+    expect(form.dialog.querySelector('[role="alert"]')).not.toBeNull()
+    expect(textbox.querySelector('p a')).toBeNull()
+    expect(onChange).not.toHaveBeenCalled()
+  })
+
+  it('links only supported characters in a selection spanning several blocks', async () => {
+    prepareSelection()
+    const before = paragraph(firstId, 'АБВ')
+    const middle = table(secondId)
+    const after = heading(thirdId, 'ГДЕ', 2)
+    const onChange = vi.fn<(document: NoteDocument) => void>()
+    await act(async () => root.render(<TextBlockRedactor noteId="link-several-blocks" blocks={[before, middle, after]} onChange={onChange} />))
+    await selectTextRange(host.querySelector('p')!, 1, host.querySelector('h2[data-block-id]')!, 2)
+    await act(async () => formatButton('Создать ссылку').click())
+    const href = 'https://example.test/guides'
+    await submitLinkForm(href)
+    const text = (value: string) => ({ type: 'text', text: value, styles: {} })
+    const link = (value: string) => ({ type: 'link', href, content: [text(value)] })
+    expect(onChange).toHaveBeenCalledExactlyOnceWith([
+      { ...before, content: [text('А'), link('БВ')] },
+      middle,
+      { ...after, content: [link('ГД'), text('Е')] },
+    ])
   })
 
   it('saves an address-only edit with its UUID, position and styled caption and reopens it', async () => {

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import { StrictMode, act } from 'react'
+import type { Editor } from '@tiptap/core'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { validate, version } from 'uuid'
@@ -126,6 +127,37 @@ async function advance(ms: number) {
 }
 
 describe('unified editor demo', () => {
+  it('switches the formatting toolbar from outside the editor without resending the current document', async () => {
+    await renderApp()
+    await pasteIntoParagraph(0, 'Правка')
+    await advance(1000)
+    const snapshot = preview()
+    const sent = request()
+    const textbox = host.querySelector<HTMLElement & { editor: Editor }>('[role="textbox"]')!
+    const toggle = host.querySelector<HTMLSelectElement>('select[aria-label="Панель форматирования"]')!
+    expect(toggle.closest('[data-tbr-theme]')).toBeNull()
+    expect(toggle.value).toBe('header')
+    await act(async () => textbox.editor.commands.setTextSelection({ from: 1, to: 4 }))
+    const selection = textbox.editor.state.selection
+    const changeMode = (mode: string) => act(async () => {
+      toggle.focus()
+      toggle.value = mode
+      toggle.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    await changeMode('floating')
+    expect(host.querySelector('[data-tbr-menu-view="header"]')).toBeNull()
+    await act(async () => textbox.editor.view.focus())
+    expect(host.querySelector('[data-tbr-menu-view="floating"]')).not.toBeNull()
+    await changeMode('header')
+    expect(host.querySelector('[data-tbr-menu-view="header"]')).not.toBeNull()
+    expect(host.querySelector('[role="textbox"]')).toBe(textbox)
+    expect(textbox.editor.state.selection.eq(selection)).toBe(true)
+    expect(preview()).toEqual(snapshot)
+    await advance(1000)
+    expect(request()).toEqual(sent)
+    expect(deliveryCalls.record).toHaveBeenCalledTimes(1)
+  })
+
   it('shows one real editor and the selected note source, using memory drafts', async () => {
     const setItem = vi.spyOn(Storage.prototype, 'setItem')
     const removeItem = vi.spyOn(Storage.prototype, 'removeItem')

@@ -10,17 +10,6 @@
   min-block-size: 0;
 }
 
-.header {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  flex: none;
-  gap: 8px 16px;
-  padding: 8px 12px;
-  background: var(--tbr-surface);
-  border-block-end: 1px solid var(--tbr-border);
-}
-
 .document {
   display: flex;
   flex-direction: column;
