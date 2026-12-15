@@ -15,7 +15,9 @@
 | Тип текстового блока | [textBlockType.ts](src/editor/blockType/textBlockType.ts) вычисляет подходящие блоки по выделению и применяет преобразование одной транзакцией. [TextBlockTypeSelector.tsx](src/editor/blockType/TextBlockTypeSelector.tsx) показывает состояние в шапке вне прокручиваемого документа. |
 | Буфер обмена | [clipboard](src/editor/clipboard/) владеет собственным форматом копирования и порядком форматированной вставки. [htmlPaste](src/editor/htmlPaste/) и [markdownPaste](src/editor/markdownPaste/) преобразуют внешнюю разметку в узлы редактора. |
 | Оформление и режим просмотра | [appearance.ts](src/editor/appearance.ts) определяет тему экземпляра, [appearance.module.css](src/editor/appearance.module.css) задаёт палитры, [TextEditor.module.css](src/editor/TextEditor.module.css) задаёт раскладку полотна. [editability.ts](src/editor/editability.ts) предоставляет состояние редактирования представлениям блоков. |
-| Меню вставки блока | [BlockHandles.tsx](src/editor/blockHandles/BlockHandles.tsx) выбирает цель по наведению. [BlockInsertMenu.tsx](src/editor/blockInsertMenu/BlockInsertMenu.tsx) показывает список и передаёт тип и цель команде [insertBlock.ts](src/editor/blockType/insertBlock.ts). Команда владеет правилами создания блока, выбора позиции и UUID. |
+| Боковые меню | [BlockHandles.tsx](src/editor/blockHandles/BlockHandles.tsx) выбирает цель по наведению и держит открытым одно меню. [BlockMenu.tsx](src/editor/blockHandles/BlockMenu.tsx) отвечает за позиционирование, фокус и навигацию в обоих меню. |
+| Меню вставки блока | [BlockInsertMenu.tsx](src/editor/blockInsertMenu/BlockInsertMenu.tsx) показывает свой список и передаёт тип и цель команде [insertBlock.ts](src/editor/blockType/insertBlock.ts). Команда владеет правилами создания блока, выбора позиции и UUID. |
+| Меню действий блока | [BlockActionsMenu.tsx](src/editor/blockActionsMenu/BlockActionsMenu.tsx) хранит русские пункты и палитру фона. [Команды блока](src/editor/blockActions/commands.ts) находят цель по UUID, удаляют блок или меняют его фон. |
 | Конечная строка | [TrailingRow.ts](src/editor/trailingRow/TrailingRow.ts) показывает служебную строку через декорацию ProseMirror. При клике команда вставки создаёт настоящий блок, который затем проходит через общий снимок и сохранение. |
 | Изображение | [editor/image](src/editor/image/) владеет моделью, узлом и представлением картинки и разбирает изображения во вставленном HTML. |
 | Вложение | [editor/file](src/editor/file/) владеет формой блока `file` и его представлением, включая состояния загрузки. |
@@ -59,7 +61,7 @@
 | --- | --- |
 | Преобразование документа, типы блоков, порядок, ID и пустые документы | [Тест модели](src/editor/model/tests/noteDocumentConverter.test.ts) и [тест идентичности](src/editor/identity/tests/paragraphIdentity.test.ts) |
 | Enter/Backspace, вставка HTML и команда изменения ссылки картинки | [Тесты редактора](src/editor/tests/) |
-| Форматированный буфер, Markdown, оформление, режим просмотра, меню и конечная строка | [Тесты интеграции редактора](src/integration/tests/TextBlockRedactor.test.tsx) |
+| Форматированный буфер, Markdown, оформление, режим просмотра, боковые меню и конечная строка | [Тесты интеграции редактора](src/integration/tests/TextBlockRedactor.test.tsx) |
 | Модель, геометрия, обрезка, редактирование и сохранение таблиц | [Модель и импорт таблицы](src/editor/table/tests/) и [интеграция таблиц](src/integration/tests/tableIntegration.test.tsx) |
 | Открытие заметки, черновики, вложения, файловый сервис, вставка и загрузка файлов | [Интеграционные тесты](src/integration/tests/) |
 | Сравнение снимков, черновик, таймер и REST-операции | [Тесты трансфера](src/transfer/tests/) |

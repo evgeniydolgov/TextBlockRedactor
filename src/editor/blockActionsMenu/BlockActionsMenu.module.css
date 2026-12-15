@@ -1,0 +1,32 @@
+.item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  inline-size: 100%;
+  min-block-size: 32px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--tbr-text);
+  text-align: start;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.item:is(:hover, :focus, [aria-checked='true']) {
+  background: var(--tbr-interaction);
+}
+
+.item:focus-visible {
+  outline: 2px solid var(--tbr-focus);
+  outline-offset: -2px;
+}
+
+.swatch {
+  flex: none;
+  inline-size: 16px;
+  block-size: 16px;
+  border: 1px solid var(--tbr-border);
+  border-radius: 4px;
+}

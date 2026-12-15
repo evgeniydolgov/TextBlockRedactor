@@ -1,14 +1,20 @@
 import { useCallback, useId, useLayoutEffect, useRef, useState, type RefObject } from 'react'
+import { BlockActionsMenu } from '../blockActionsMenu/BlockActionsMenu'
 import { BlockInsertMenu } from '../blockInsertMenu/BlockInsertMenu'
 import type { InsertBlockType } from '../blockType/insertBlock'
 import styles from './BlockHandles.module.css'
 
 type Anchor = { blockId: string | null; center: number }
-type OpenMenu = { trigger: HTMLButtonElement; viewport: HTMLElement }
+type OpenMenu = { trigger: HTMLButtonElement; viewport: HTMLElement } & (
+  { kind: 'insert'; blockId: string | null } | { kind: 'actions'; blockId: string }
+)
 type Props = {
   contentRef: RefObject<HTMLDivElement | null>
   allowCodeBlockCreation: boolean
   onInsert: (type: InsertBlockType, blockId: string | null) => void
+  getBackground: (blockId: string) => string | undefined
+  onRemove: (blockId: string) => boolean
+  onBackground: (blockId: string, value: string) => boolean
 }
 
 function findBlock(content: HTMLElement, target: EventTarget | null) {
@@ -42,14 +48,15 @@ function firstLineCenter(block: HTMLElement, bounds: DOMRect, viewport: { top: n
   return top + Math.min(lineHeight, bottom - top) / 2
 }
 
-export function BlockHandles({ contentRef, allowCodeBlockCreation, onInsert }: Props) {
+export function BlockHandles({ contentRef, allowCodeBlockCreation, onInsert, getBackground, onRemove, onBackground }: Props) {
   const railRef = useRef<HTMLDivElement>(null)
   const [anchor, setAnchor] = useState<Anchor | null>(null)
   const [menu, setMenu] = useState<OpenMenu | null>(null)
-  const openTrigger = useRef<HTMLButtonElement | null>(null)
+  // A null target is the trailing row. Undefined means both menus are closed.
+  const pinnedBlockId = useRef<string | null | undefined>(undefined)
   const menuId = useId()
   const closeMenu = useCallback(() => {
-    openTrigger.current = null
+    pinnedBlockId.current = undefined
     setMenu(null)
   }, [])
 
@@ -70,12 +77,24 @@ export function BlockHandles({ contentRef, allowCodeBlockCreation, onInsert }: P
       closeMenu()
     }
 
-    const hideWhileClosed = () => {
-      if (!openTrigger.current) hide()
+    const hideWhileClosed = (event: Event) => {
+      if (event instanceof KeyboardEvent && event.key === 'Tab') return
+      if (pinnedBlockId.current === undefined) hide()
     }
 
     const position = () => {
       if (!activeBlock) return
+      const pinned = pinnedBlockId.current
+      if (pinned && (!content.contains(activeBlock) || activeBlock.dataset.blockId !== pinned)) {
+        const replacement = content.querySelector<HTMLElement>(`[data-block-id="${pinned}"]`)
+        if (!replacement) {
+          hide()
+          return
+        }
+        resize?.unobserve(activeBlock)
+        activeBlock = replacement
+        resize?.observe(activeBlock)
+      }
       const blockId = activeBlock.dataset.blockId ?? null
       if ((!blockId && !activeBlock.hasAttribute('data-tbr-trailing-row')) || !content.contains(activeBlock)) {
         hide()
@@ -97,7 +116,7 @@ export function BlockHandles({ contentRef, allowCodeBlockCreation, onInsert }: P
     }
 
     const onMouseMove = (event: MouseEvent) => {
-      if (openTrigger.current) return
+      if (pinnedBlockId.current !== undefined) return
       const { target, clientY } = event
       // The visible icons retain their block while the pointer is over them.
       if (target instanceof Node && target !== rail && rail.contains(target)) return
@@ -116,7 +135,7 @@ export function BlockHandles({ contentRef, allowCodeBlockCreation, onInsert }: P
     const onScroll = ({ target }: Event) => {
       if (target === ownerDocument ||
           (target instanceof Element && (target.contains(canvas) || canvas.contains(target)))) {
-        if (openTrigger.current) position()
+        if (pinnedBlockId.current !== undefined) position()
         else hide()
       }
     }
@@ -142,36 +161,47 @@ export function BlockHandles({ contentRef, allowCodeBlockCreation, onInsert }: P
     }
   }, [contentRef, closeMenu])
 
+  function toggleMenu(trigger: HTMLButtonElement, kind: OpenMenu['kind']) {
+    if (menu?.trigger === trigger) {
+      trigger.focus({ preventScroll: true })
+      closeMenu()
+      return
+    }
+    const viewport = railRef.current?.parentElement?.parentElement
+    if (!anchor || !viewport) return
+    const blockId = anchor.blockId
+    const next: OpenMenu | null = kind === 'insert'
+      ? { kind, blockId, trigger, viewport }
+      : blockId === null ? null : { kind, blockId, trigger, viewport }
+    if (!next) return
+    pinnedBlockId.current = next.blockId
+    setMenu(next)
+  }
+
   return (
     <div ref={railRef} className={styles.rail}>
       {anchor && (
         <div className={styles.handles} data-tbr-block-handles={anchor.blockId ?? ''} style={{ top: anchor.center }}>
           <button
             type="button"
-            className={styles.add}
+            className={styles.button}
             aria-label="Добавить блок"
             aria-haspopup="menu"
-            aria-expanded={Boolean(menu)}
-            aria-controls={menu ? menuId : undefined}
+            aria-expanded={menu?.kind === 'insert'}
+            aria-controls={menu?.kind === 'insert' ? menuId : undefined}
             onMouseDown={event => event.preventDefault()}
-            onClick={event => {
-              if (openTrigger.current) {
-                event.currentTarget.focus({ preventScroll: true })
-                closeMenu()
-                return
-              }
-              const viewport = railRef.current?.parentElement?.parentElement
-              if (!viewport) return
-              openTrigger.current = event.currentTarget
-              setMenu({ trigger: event.currentTarget, viewport })
-            }}
+            onClick={event => toggleMenu(event.currentTarget, 'insert')}
           >
             <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">
               <path d="M8 3v10M3 8h10" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
             </svg>
           </button>
-          {anchor.blockId && <span className={styles.icon} aria-hidden="true">
-            <svg viewBox="0 0 16 16" fill="currentColor" focusable="false">
+          {anchor.blockId && <button type="button" className={styles.button} aria-label="Открыть меню блока"
+            aria-haspopup="menu" aria-expanded={menu?.kind === 'actions'}
+            aria-controls={menu?.kind === 'actions' ? menuId : undefined}
+            onMouseDown={event => event.preventDefault()} onClick={event => toggleMenu(event.currentTarget, 'actions')}
+          >
+            <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" focusable="false">
               <circle cx="6" cy="4" r="1.2" />
               <circle cx="10" cy="4" r="1.2" />
               <circle cx="6" cy="8" r="1.2" />
@@ -179,19 +209,24 @@ export function BlockHandles({ contentRef, allowCodeBlockCreation, onInsert }: P
               <circle cx="6" cy="12" r="1.2" />
               <circle cx="10" cy="12" r="1.2" />
             </svg>
-          </span>}
-          {menu && (
+          </button>}
+          {menu?.kind === 'insert' && (
             <BlockInsertMenu
               id={menuId}
               trigger={menu.trigger}
               viewport={menu.viewport}
-              anchorCenter={anchor.center}
-              allowCodeBlockCreation={allowCodeBlockCreation}
               onClose={closeMenu}
+              allowCodeBlockCreation={allowCodeBlockCreation}
               onSelect={type => {
                 closeMenu()
-                onInsert(type, anchor.blockId)
+                onInsert(type, menu.blockId)
               }}
+            />
+          )}
+          {menu?.kind === 'actions' && (
+            <BlockActionsMenu id={menuId} trigger={menu.trigger} viewport={menu.viewport} onClose={closeMenu}
+              background={getBackground(menu.blockId)}
+              onRemove={() => onRemove(menu.blockId)} onBackground={value => onBackground(menu.blockId, value)}
             />
           )}
         </div>

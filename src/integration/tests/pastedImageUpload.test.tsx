@@ -170,7 +170,7 @@ describe('pasted image upload through TextBlockRedactor', () => {
     expect(uploadImage.mock.calls.map(call => call[0])).toEqual([sourceA, sourceB])
     await act(async () => { fail.reject(new Error('download failed')); await Promise.resolve() })
     expect(onChange).toHaveBeenCalledTimes(before)
-    const retryButtons = host.querySelectorAll<HTMLButtonElement>('[role="textbox"] button')
+    const retryButtons = host.querySelectorAll<HTMLButtonElement>('[role="textbox"] [data-block-id] [role="status"] button')
     expect(retryButtons).toHaveLength(1)
     expect(retryButtons[0].textContent).toBe('Повторить')
     await act(async () => { retryButtons[0].click() })

@@ -4,6 +4,7 @@ import { useEditorTheme, type EditorAppearanceProps } from './appearance'
 import { editorExtensions } from './extensions'
 import { UploadContext } from './attachments/uploadFeature'
 import { updateFileId } from './attachments/updateFileId'
+import { getBlockBackground, removeBlock, setBlockBackground } from './blockActions/commands'
 import { BlockHandles } from './blockHandles/BlockHandles'
 import { confirmedAttachment, EditorEditabilityContext } from './editability'
 import { useAttachmentInsertion } from './attachments/useAttachmentInsertion'
@@ -197,6 +198,9 @@ export function TextEditor({
               contentRef={content}
               allowCodeBlockCreation={allowCodeBlockCreation}
               onInsert={(type, blockId) => insertBlock(editor.view, type, blockId, allowCodeBlockCreation)}
+              getBackground={blockId => getBlockBackground(editor.state.doc, blockId)}
+              onRemove={blockId => removeBlock(editor.view, blockId)}
+              onBackground={(blockId, value) => setBlockBackground(editor.view, blockId, value)}
             />}
           </div>
         </EditorEditabilityContext.Provider>

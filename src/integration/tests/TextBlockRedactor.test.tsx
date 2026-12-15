@@ -485,7 +485,7 @@ describe('editor appearance and read-only mode', () => {
     expect(handle()?.querySelector('button')?.getAttribute('aria-label')).toBe('Добавить блок')
     expect(handle()?.querySelector('[tabindex], [draggable]')).toBeNull()
     expect(textbox.contains(handle())).toBe(false)
-    expect(handle()?.querySelector('span')?.getAttribute('aria-hidden')).toBe('true')
+    expect(handle()?.querySelector<HTMLButtonElement>('button[aria-label="Открыть меню блока"]')?.tabIndex).toBe(0)
 
     await render('dark')
     expect(canvas.closest('[data-tbr-theme]')?.getAttribute('data-tbr-theme')).toBe('dark')
@@ -639,16 +639,21 @@ describe('block insertion menu and trailing row', () => {
     element.dispatchEvent(new KeyboardEvent('keydown', { key: value, ctrlKey, bubbles: true, cancelable: true }))
   })
 
-  async function openAt(target: HTMLElement) {
+  async function showAt(target: HTMLElement, width = 280) {
     const rail = host.getElementsByClassName(handlesStyles.rail)[0]
     const viewport = rail.parentElement!.parentElement!
-    const size = { ...rect, width: 280, right: 280, height: 240, bottom: 240 }
+    const size = { ...rect, width, right: width, height: 240, bottom: 240 }
     vi.spyOn(viewport, 'getBoundingClientRect').mockReturnValue(size)
     vi.spyOn(viewport.parentElement!, 'getBoundingClientRect').mockReturnValue(size)
     vi.spyOn(target, 'getBoundingClientRect').mockReturnValue({
       ...size, top: 190, bottom: 220, y: 190, height: 30,
     })
     await act(async () => target.dispatchEvent(new MouseEvent('mousemove', { bubbles: true })))
+    return rail
+  }
+
+  async function openAt(target: HTMLElement) {
+    const rail = await showAt(target)
     const trigger = rail.querySelector<HTMLButtonElement>('button[aria-label="Добавить блок"]')!
     vi.spyOn(trigger, 'getBoundingClientRect').mockReturnValue({
       ...rect, top: 190, bottom: 212, left: 20, right: 42, height: 22, width: 22,
@@ -656,6 +661,29 @@ describe('block insertion menu and trailing row', () => {
     await click(trigger)
     expect(menu()).not.toBeNull()
     return trigger
+  }
+
+  const actionMenu = () => host.querySelector<HTMLElement>('[role="menu"][aria-label="Действия блока"]')
+  const palette = () => host.querySelector<HTMLElement>('[role="menu"][aria-label="Цвет фона блока"]')
+  const button = (parent: Element, label: string) =>
+    [...parent.querySelectorAll<HTMLButtonElement>('button')].find(element => element.textContent?.trim() === label)!
+  const blockElement = (id: string) => textbox().querySelector<HTMLElement>(`[data-block-id="${id}"]`)!
+
+  async function openActions(id: string, left = 42) {
+    const rail = await showAt(blockElement(id), left > 200 ? 680 : 280)
+    const trigger = rail.querySelector<HTMLButtonElement>('button[aria-label="Открыть меню блока"]')!
+    vi.spyOn(trigger, 'getBoundingClientRect').mockReturnValue({
+      ...rect, top: 190, bottom: 212, left, right: left + 22, height: 22, width: 22,
+    })
+    await click(trigger)
+    expect(actionMenu()).not.toBeNull()
+    return trigger
+  }
+
+  async function openPalette(id: string) {
+    await openActions(id)
+    await click(button(actionMenu()!, 'Цвет фона блока'))
+    return palette()!
   }
 
   it('keeps one ordered menu at the hovered block, skips unavailable items, and cancels without edits', async () => {
@@ -839,6 +867,164 @@ describe('block insertion menu and trailing row', () => {
     await act(async () => root.render(<TextBlockRedactor noteId={noteId} blocks={saved} />))
     expect(textbox().editor.state.doc.lastChild?.attrs.id).toBe(saved[1].id)
     expect(Boolean(trailing())).toBe(type === 'divider')
+  })
+
+  it('pins the actions menu, opens to the left when possible, and switches to insertion without editing', async () => {
+    prepareSelection()
+    vi.useFakeTimers()
+    const noteId = 'block-actions'
+    const blocks = [paragraph(firstId, 'Текст'), paragraph(secondId, 'Целевой блок')]
+    const drafts = createLocalDraftStore(memoryStorage())
+    const deliver = vi.fn(async () => undefined)
+    const onChange = vi.fn()
+    const render = (editable = true) => act(async () => root.render(
+      <TextBlockRedactor {...{ noteId, blocks, drafts, deliver, onChange, editable }} />,
+    ))
+    await render()
+    const { editor } = textbox()
+    await act(async () => editor.commands.setTextSelection({ from: 1, to: 4 }))
+    const selection = editor.state.selection
+    const trigger = await openActions(secondId, 300)
+    expect(actionMenu()!.style.left).toBe('104px')
+    const remove = button(actionMenu()!, 'Удалить блок')
+    expect(document.activeElement).toBe(remove)
+    await act(async () => blockElement(firstId).dispatchEvent(new MouseEvent('mousemove', { bubbles: true })))
+    expect(trigger.closest('[data-tbr-block-handles]')?.getAttribute('data-tbr-block-handles')).toBe(secondId)
+    await key(remove, 'ArrowDown')
+    expect(document.activeElement).toBe(button(actionMenu()!, 'Цвет фона блока'))
+    await key(document.activeElement!, 'Enter')
+    expect(palette()).not.toBeNull()
+    await key(document.activeElement!, 'ArrowLeft')
+    expect(actionMenu()).not.toBeNull()
+    await key(document.activeElement!, 'Escape')
+    expect(actionMenu()).toBeNull()
+    expect(document.activeElement).toBe(trigger)
+    expect(editor.state.selection.eq(selection)).toBe(true)
+
+    await openActions(secondId)
+    expect(actionMenu()!.style.left).toBe('42px')
+    const add = trigger.parentElement!.querySelector<HTMLButtonElement>('button[aria-label="Добавить блок"]')!
+    await act(async () => add.dispatchEvent(new Event('pointerdown', { bubbles: true })))
+    await click(add)
+    expect(actionMenu()).toBeNull()
+    expect(menu()).not.toBeNull()
+    await click(trigger)
+    expect(menu()).toBeNull()
+    expect(actionMenu()).not.toBeNull()
+    await act(async () => host.dispatchEvent(new Event('pointerdown', { bubbles: true })))
+    expect(actionMenu()).toBeNull()
+    await openActions(secondId)
+    await render(false)
+    expect(actionMenu()).toBeNull()
+    expect(host.querySelector('button[aria-label="Открыть меню блока"]')).toBeNull()
+    expect(editor.state.selection.eq(selection)).toBe(true)
+    await flushDebounce()
+    expect(onChange).not.toHaveBeenCalled()
+    expect(drafts.read(noteId)).toEqual([])
+    expect(deliver).not.toHaveBeenCalled()
+  })
+
+  it('deletes only the targeted block and saves the removal with a single undo step', async () => {
+    prepareSelection()
+    vi.useFakeTimers()
+    const noteId = 'remove-block'
+    const blocks = [paragraph(firstId, 'Выделение здесь'), table(secondId), paragraph(thirdId, 'Дальше')]
+    const drafts = createLocalDraftStore(memoryStorage())
+    const deliver = vi.fn(async () => undefined)
+    const onChange = vi.fn()
+    await act(async () => root.render(<TextBlockRedactor {...{ noteId, blocks, drafts, deliver, onChange }} />))
+    await act(async () => textbox().editor.commands.setTextSelection({ from: 1, to: 6 }))
+    await openActions(secondId)
+    expect(button(actionMenu()!, 'Цвет фона блока')).toBeUndefined()
+    await click(button(actionMenu()!, 'Удалить блок'))
+    const remaining = [blocks[0], blocks[2]]
+    expect(onChange).toHaveBeenCalledExactlyOnceWith(remaining)
+    expect(document.activeElement).toBe(textbox())
+    expect(drafts.read(noteId)[0].document).toEqual(remaining)
+    await flushDebounce()
+    expect(deliver).toHaveBeenCalledExactlyOnceWith(noteId, {
+      kind: 'range', deletedIds: [secondId], after: firstId, before: thirdId, blocks: [],
+    })
+    await key(textbox(), 'z', true)
+    expect(onChange).toHaveBeenLastCalledWith(blocks)
+  })
+
+  it('replaces the sole removed block with a new paragraph and restores it on undo', async () => {
+    prepareSelection()
+    const blocks = [divider(firstId)]
+    const onChange = vi.fn<(document: NoteDocument) => void>()
+    await act(async () => root.render(<TextBlockRedactor noteId="remove-last" {...{ blocks, onChange }} />))
+    await openActions(firstId)
+    await click(button(actionMenu()!, 'Удалить блок'))
+    expect(onChange).toHaveBeenCalledTimes(1)
+    const [replacement] = onChange.mock.lastCall![0]
+    expect(replacement).toEqual(createParagraph(replacement.id))
+    expect(version(replacement.id)).toBe(7)
+    expect(replacement.id).not.toBe(firstId)
+    expect(textbox().editor.state.selection.$from.parent.attrs.id).toBe(replacement.id)
+    await key(textbox(), 'z', true)
+    expect(textbox().editor.state.doc.firstChild?.type.name).toBe('divider')
+    expect(onChange).toHaveBeenLastCalledWith(blocks)
+  })
+
+  it('changes and resets only the whole paragraph background and skips a repeated choice', async () => {
+    prepareSelection()
+    vi.useFakeTimers()
+    const noteId = 'block-background'
+    const block: ParagraphBlock = {
+      ...paragraph(secondId, 'Подложка'),
+      props: { textColor: '#123456', backgroundColor: 'default', textAlignment: 'right' },
+      content: [{ type: 'text', text: 'Подложка', styles: { bold: true, textColor: 'red', backgroundColor: 'yellow' } }],
+    }
+    const blocks = [paragraph(firstId, 'Курсор здесь'), block]
+    const drafts = createLocalDraftStore(memoryStorage())
+    const deliver = vi.fn(async () => undefined)
+    const onChange = vi.fn()
+    await act(async () => root.render(<TextBlockRedactor {...{ noteId, blocks, drafts, deliver, onChange }} />))
+    await act(async () => textbox().editor.commands.setTextSelection(1))
+    const selection = textbox().editor.state.selection
+    await click(button(await openPalette(secondId), 'Синий'))
+    const colored = { ...block, props: { ...block.props, backgroundColor: '#DDEBF1' } }
+    expect(onChange).toHaveBeenCalledExactlyOnceWith([blocks[0], colored])
+    expect(blockElement(secondId).style.backgroundColor).toBe('rgb(221, 235, 241)')
+    expect(textbox().editor.state.selection.eq(selection)).toBe(true)
+    expect(drafts.read(noteId)[0].document).toEqual([blocks[0], colored])
+    await flushDebounce()
+    expect(deliver).toHaveBeenCalledExactlyOnceWith(noteId, { kind: 'edit', block: colored })
+
+    const blue = button(await openPalette(secondId), 'Синий')
+    expect(blue.getAttribute('aria-checked')).toBe('true')
+    await click(blue)
+    await flushDebounce()
+    expect(onChange).toHaveBeenCalledTimes(1)
+    expect(deliver).toHaveBeenCalledTimes(1)
+    expect(drafts.read(noteId)).toEqual([])
+    await click(button(await openPalette(secondId), 'По умолчанию'))
+    expect(onChange).toHaveBeenLastCalledWith(blocks)
+    expect(blockElement(secondId).style.backgroundColor).toBe('')
+    await key(textbox(), 'z', true)
+    expect(onChange).toHaveBeenLastCalledWith([blocks[0], colored])
+  })
+
+  const textBlocks: NoteDocument = [
+    heading(firstId, 'Заголовок', 4),
+    { ...createParagraph(firstId, 'Цитата'), type: 'quote', props: { textColor: '#123456' } },
+    { ...createParagraph(firstId, 'Пункт'), type: 'bulletListItem', props: undefined },
+    { ...createParagraph(firstId, 'Пункт'), type: 'numberedListItem', props: { start: 5 } },
+    { ...createParagraph(firstId, 'Задача'), type: 'checkListItem', props: { checked: true } },
+  ]
+
+  it.each(textBlocks)('preserves $type properties when coloring the whole block and resetting', async block => {
+    prepareSelection()
+    const blocks = [block]
+    const onChange = vi.fn()
+    await act(async () => root.render(<TextBlockRedactor noteId="block-color-types" {...{ blocks, onChange }} />))
+    await click(button(await openPalette(firstId), 'Розовый'))
+    expect(onChange).toHaveBeenCalledExactlyOnceWith([{ ...block, props: { ...block.props, backgroundColor: '#F4DFEB' } }])
+    expect(blockElement(firstId).style.backgroundColor).toBe('rgb(244, 223, 235)')
+    await click(button(await openPalette(firstId), 'По умолчанию'))
+    expect(onChange).toHaveBeenLastCalledWith(blocks)
+    expect(blockElement(firstId).style.backgroundColor).toBe('')
   })
 })
 

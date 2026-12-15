@@ -13,17 +13,13 @@
   user-select: none;
 }
 
-.icon,
-.add {
+.button {
   display: grid;
   place-items: center;
   inline-size: 1.375rem;
   max-inline-size: 50%;
   aspect-ratio: 1;
   border-radius: 0.25rem;
-}
-
-.add {
   color: inherit;
   background: transparent;
   border: 0;
@@ -31,18 +27,16 @@
   cursor: pointer;
 }
 
-.icon:hover,
-.add:is(:hover, [aria-expanded='true']) {
+.button:is(:hover, [aria-expanded='true']) {
   background-color: var(--tbr-interaction);
 }
 
-.add:focus-visible {
+.button:focus-visible {
   outline: 2px solid var(--tbr-focus);
   outline-offset: -2px;
 }
 
-.icon > svg,
-.add > svg {
+.button > svg {
   display: block;
   inline-size: 1.25rem;
   max-inline-size: 100%;
