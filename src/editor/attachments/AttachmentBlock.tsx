@@ -1,13 +1,15 @@
 import type { Editor } from '@tiptap/core'
+import { NodeSelection } from '@tiptap/pm/state'
 import { NodeViewWrapper } from '@tiptap/react'
 import { useCallback, useContext, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { removeBlock } from '../blockActions/commands'
 import { EditorEditabilityContext } from '../editability'
 import { undoEditorChange } from '../history'
-import { updateAttachmentCaption } from './attachmentCommands'
+import { selectAttachment, updateAttachmentCaption } from './attachmentCommands'
 import { useAttachmentDownload } from './attachmentDownload'
 import { AttachmentPopover } from './AttachmentPopover'
 import { AttachmentSourcePanel } from './AttachmentSourcePanel'
+import { useAttachmentActionsPosition } from './useAttachmentActionsPosition'
 import { useBlockUpload, type AttachmentType } from './uploadFeature'
 import styles from './AttachmentBlock.module.css'
 
@@ -38,8 +40,9 @@ function Icon({ path }: { path: string }) {
   )
 }
 
-export function AttachmentBlock({ editor, id, type, fileId, name, caption, empty, children }: {
+export function AttachmentBlock({ editor, getPos, id, type, fileId, name, caption, empty, children, preview = null }: {
   editor: Editor
+  getPos: () => number | undefined
   id: string
   type: AttachmentType
   fileId: string
@@ -47,6 +50,7 @@ export function AttachmentBlock({ editor, id, type, fileId, name, caption, empty
   caption?: string
   empty: ReactNode
   children: ReactNode
+  preview?: HTMLDivElement | null
 }) {
   const editable = useContext(EditorEditabilityContext)
   const { upload, feature } = useBlockUpload(id)
@@ -58,8 +62,12 @@ export function AttachmentBlock({ editor, id, type, fileId, name, caption, empty
   const [preparing, setPreparing] = useState(false)
   const [sourceError, setSourceError] = useState<{ source?: File | string; message: string }>()
   const [scope, setScope] = useState({ editable, feature, fileId })
+  const [active, setActive] = useState(false)
+  const block = useRef<HTMLDivElement>(null)
   const preparation = useRef<AbortController | null>(null)
   const closePanel = useCallback(() => setPanel(undefined), [])
+  const actionsVisible = Boolean(fileId && active && (editable || download.available))
+  const actionsRef = useAttachmentActionsPosition(preview, actionsVisible)
 
   if (scope.editable !== editable || scope.feature !== feature || scope.fileId !== fileId) {
     setScope({ editable, feature, fileId })
@@ -72,6 +80,42 @@ export function AttachmentBlock({ editor, id, type, fileId, name, caption, empty
     preparation.current?.abort()
     preparation.current = null
   }, [editable, feature, fileId])
+
+  useLayoutEffect(() => {
+    if (!fileId) return
+    function syncSelection() {
+      const { selection } = editor.state
+      const selected = selection instanceof NodeSelection && selection.from === getPos()
+      setActive(selected)
+      if (!selected) setPanel(current => current?.kind === 'caption' ? undefined : current)
+    }
+    editor.on('selectionUpdate', syncSelection)
+    return () => { editor.off('selectionUpdate', syncSelection) }
+  }, [editor, fileId, getPos])
+
+  useLayoutEffect(() => {
+    const element = block.current
+    if (!active || !element) return
+    const document = element.ownerDocument
+    function dismissOutside(event: Event) {
+      const target = event.target
+      if (!(target instanceof Node) || element?.contains(target) ||
+          (panel?.kind === 'caption' && document.getElementById(panelId)?.contains(target))) return
+      setActive(false)
+      if (panel?.kind === 'caption') closePanel()
+    }
+    document.addEventListener('pointerdown', dismissOutside, true)
+    document.addEventListener('focusin', dismissOutside)
+    return () => {
+      document.removeEventListener('pointerdown', dismissOutside, true)
+      document.removeEventListener('focusin', dismissOutside)
+    }
+  }, [active, panel, panelId, closePanel])
+
+  function activate() {
+    selectAttachment(editor.view, getPos(), type, id)
+    setActive(true)
+  }
 
   function returnToTrigger() {
     panel?.trigger.focus({ preventScroll: true })
@@ -105,9 +149,10 @@ export function AttachmentBlock({ editor, id, type, fileId, name, caption, empty
   const hasPlaceholder = !fileId && !status && !preparing
   const captionVisible = (fileId || (!editable && hasPlaceholder)) && caption?.trim()
   const retrySource = sourceError?.source
+  const hasActions = editable || download.available
 
   return (
-    <NodeViewWrapper className={styles.block} data-block-id={id} contentEditable={false} onKeyDown={(event: KeyboardEvent<HTMLElement>) => {
+    <NodeViewWrapper ref={block} className={styles.block} data-block-id={id} contentEditable={false} onKeyDown={(event: KeyboardEvent<HTMLElement>) => {
       // When a block control has focus, ProseMirror leaves its keyboard events to the control.
       if (!editable || !editor.isEditable || !(event.target instanceof HTMLButtonElement) ||
           event.defaultPrevented || !(event.ctrlKey || event.metaKey) || event.shiftKey ||
@@ -115,7 +160,14 @@ export function AttachmentBlock({ editor, id, type, fileId, name, caption, empty
       event.preventDefault()
       if (undoEditorChange(editor.view)) editor.view.focus()
     }}>
-      {fileId && children}
+      {fileId && (
+        <div className={styles.ready} data-tbr-ready-attachment="" tabIndex={hasActions ? 0 : undefined}
+          aria-label={type === 'image' ? 'Изображение' : name?.trim() || 'Файл'}
+          onFocus={hasActions ? activate : undefined}
+          onClick={hasActions ? activate : undefined}>
+          {children}
+        </div>
+      )}
       {!fileId && status && type === 'file' && name?.trim() && children}
       {hasPlaceholder && (editable ? (
         <button type="button" className={styles.placeholder} data-tbr-add-attachment="" aria-label={labels.add}
@@ -130,8 +182,9 @@ export function AttachmentBlock({ editor, id, type, fileId, name, caption, empty
         </button>
       ) : empty)}
       {captionVisible && <div className={styles.caption}>{caption}</div>}
-      {fileId && (editable || download.available) && (
-        <div className={styles.actions} role="group" aria-label="Действия вложения">
+      {actionsVisible && (
+        <div ref={actionsRef} className={preview ? `${styles.actions} ${styles.previewActions}` : styles.actions}
+          role="group" aria-label="Действия вложения">
           <button type="button" title="Скачать" aria-label="Скачать" disabled={!download.available || download.status === 'pending'}
             onClick={event => { void download.start(event.currentTarget.ownerDocument, name?.trim() || (type === 'image' ? 'Изображение' : 'Файл')) }}>
             <Icon path="M8 2v8m-3-3 3 3 3-3M2 10v4h12v-4" />
@@ -178,7 +231,7 @@ export function AttachmentBlock({ editor, id, type, fileId, name, caption, empty
       {upload?.storageError && <div className={styles.status} role="status">{labels.storageError}</div>}
       {fileId && download.status === 'error' && <div className={styles.error} role="alert">Не удалось скачать вложение.</div>}
       {editable && panel?.kind === 'source' && hasPlaceholder && (
-        <AttachmentPopover id={panelId} label={labels.add} trigger={panel.trigger} onClose={closePanel}>
+        <AttachmentPopover id={panelId} label={labels.add} trigger={panel.trigger} onClose={closePanel} variant="source">
           <AttachmentSourcePanel accept={labels.accept} canChooseFile={Boolean(feature?.prepareFiles)}
             canImportUrl={Boolean(feature?.canAttachUrl(type))} onChoose={source => { void attach(source) }} />
         </AttachmentPopover>

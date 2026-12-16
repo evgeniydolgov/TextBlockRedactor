@@ -65,8 +65,12 @@ export function AttachmentSourcePanel({ accept, canChooseFile, canImportUrl, onC
               aria-invalid={invalid || undefined} aria-describedby={invalid ? `${contentId}-error` : undefined}
               value={address} disabled={!canImportUrl}
               onChange={event => { setAddress(event.currentTarget.value); setInvalid(false) }} />
-            {invalid && <div id={`${contentId}-error`} role="alert" className={styles.error}>Введите полный адрес HTTP или HTTPS</div>}
           </form>
+        )}
+        {tab === 'url' && invalid && (
+          <div id={`${contentId}-error`} role="alert" className={`${styles.sourceFeedback} ${styles.error}`}>
+            Введите полный адрес HTTP или HTTPS
+          </div>
         )}
       </div>
     </>

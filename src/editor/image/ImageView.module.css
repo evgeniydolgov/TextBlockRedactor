@@ -1,7 +1,55 @@
+.preview {
+  position: relative;
+  inline-size: fit-content;
+  max-inline-size: 100%;
+}
+
 .image:not([hidden]) {
   display: block;
-  max-width: 100%;
+  max-inline-size: 100%;
   height: auto;
+}
+
+.image[data-sized] {
+  inline-size: 100%;
+}
+
+.handle {
+  position: absolute;
+  inset-block-start: 50%;
+  inline-size: 0.875rem;
+  block-size: 100%;
+  max-block-size: 3rem;
+  transform: translateY(-50%);
+  display: grid;
+  place-items: center;
+  opacity: 0;
+  pointer-events: none;
+  cursor: ew-resize;
+  touch-action: none;
+}
+
+.handle::after {
+  content: '';
+  inline-size: 0.25rem;
+  block-size: 70%;
+  border: 1px solid var(--tbr-surface);
+  border-radius: 0.25rem;
+  background: var(--tbr-text);
+}
+
+.handle[data-resize-edge='left'] {
+  left: 0;
+}
+
+.handle[data-resize-edge='right'] {
+  right: 0;
+}
+
+.preview:hover .handle,
+.preview[data-resizing] .handle {
+  opacity: 1;
+  pointer-events: auto;
 }
 
 .notice {

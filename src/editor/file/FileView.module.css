@@ -1,5 +1,8 @@
 .file {
   display: block;
+  box-sizing: border-box;
+  inline-size: 100%;
+  overflow-wrap: anywhere;
   padding: 0.35rem 0.5rem;
   border: 1px solid var(--tbr-border);
   border-radius: 6px;
