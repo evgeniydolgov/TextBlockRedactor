@@ -8,13 +8,13 @@
   border: 0;
   border-radius: 4px;
   background: transparent;
-  color: var(--tbr-text);
+  color: var(--tbr-menu-text);
   text-align: start;
   cursor: pointer;
 }
 
 .item:enabled:is(:hover, :focus) {
-  background: var(--tbr-interaction);
+  background: var(--tbr-menu-hover);
 }
 
 .item:disabled {
@@ -28,7 +28,7 @@
   place-items: center;
   padding: 8px;
   border-radius: 4px;
-  background: var(--tbr-surface-muted);
+  background: var(--tbr-menu-hover);
 }
 
 .icon svg {
@@ -49,7 +49,7 @@
 }
 
 .description {
-  color: var(--tbr-text-muted);
+  color: var(--tbr-menu-text-muted);
   font-size: 10px;
   line-height: 16px;
 }

@@ -1,7 +1,7 @@
 .control {
   display: inline-flex;
   align-items: center;
-  color: var(--tbr-text);
+  color: var(--tbr-menu-text);
   max-inline-size: 100%;
 }
 
@@ -9,11 +9,11 @@
   min-block-size: 28px;
   max-inline-size: 100%;
   padding-inline: 5px;
-  border: 1px solid var(--tbr-border);
+  border: 1px solid var(--tbr-menu-border);
   border-radius: 4px;
   font: inherit;
-  background: var(--tbr-surface);
-  color: var(--tbr-text);
+  background: var(--tbr-menu-surface);
+  color: var(--tbr-menu-text);
 }
 
 .control:has(> .compact) {
@@ -37,8 +37,8 @@
 }
 
 @supports (appearance: base-select) and selector(::picker(select)) {
-  .compact,
-  .compact::picker(select) {
+  .control select,
+  .control select::picker(select) {
     appearance: base-select;
   }
 
@@ -46,13 +46,27 @@
     min-inline-size: 8.5rem;
   }
 
-  .compact::picker(select) {
-    inline-size: max-content;
-    border: 1px solid var(--tbr-border);
+  .control select::picker(select) {
+    border: 1px solid var(--tbr-menu-border);
     border-radius: 6px;
-    background: var(--tbr-surface);
-    color: var(--tbr-text);
+    background: var(--tbr-menu-surface);
+    color: var(--tbr-menu-text);
     font: inherit;
+  }
+
+  .control select.compact::picker(select) {
+    box-sizing: border-box;
+    inline-size: min(max(12.5rem, 26ch), calc(100dvi - 16px));
+    scrollbar-gutter: stable;
+  }
+
+  .control option {
+    background: var(--tbr-menu-surface);
+    color: var(--tbr-menu-text);
+  }
+
+  .control option:enabled:is(:hover, :focus-visible) {
+    background: var(--tbr-menu-hover);
   }
 
   .compact option {

@@ -4,8 +4,8 @@
   inline-size: 1.4em;
   block-size: 1.4em;
   border-radius: 3px;
-  background: var(--tbr-surface-muted);
-  box-shadow: inset 0 0 0 1px var(--tbr-border);
+  background: var(--tbr-menu-hover);
+  box-shadow: inset 0 0 0 1px var(--tbr-menu-border);
   line-height: 1;
 }
 
@@ -21,11 +21,11 @@
   overflow: auto;
   scrollbar-gutter: stable;
   overscroll-behavior: contain;
-  border: 1px solid var(--tbr-border);
+  border: 1px solid var(--tbr-menu-border);
   border-radius: 6px;
   padding: 4px;
-  background: var(--tbr-surface);
-  color: var(--tbr-text);
+  background: var(--tbr-menu-surface);
+  color: var(--tbr-menu-text);
   box-shadow: 0 4px 12px var(--tbr-shadow);
   font-size: 0.875rem;
 }
@@ -33,7 +33,7 @@
 .section + .section {
   margin-block-start: 4px;
   padding-block-start: 4px;
-  border-block-start: 1px solid var(--tbr-border);
+  border-block-start: 1px solid var(--tbr-menu-border);
 }
 
 .heading, .summary {
@@ -65,7 +65,7 @@
 }
 
 .option:enabled:hover, .option:focus-visible {
-  background: var(--tbr-interaction);
+  background: var(--tbr-menu-hover);
 }
 
 .option:focus-visible {

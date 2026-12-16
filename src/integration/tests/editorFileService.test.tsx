@@ -2,7 +2,7 @@
 
 import { act, StrictMode } from 'react'
 import type { Editor } from '@tiptap/core'
-import { Plugin } from '@tiptap/pm/state'
+import { NodeSelection, Plugin } from '@tiptap/pm/state'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { CodeBlock, FileBlock, ImageBlock, NoteBlock, NoteDocument, ParagraphBlock } from '../../editor'
@@ -205,6 +205,20 @@ function attachmentButton(label: string, scope: ParentNode = host) {
 
 async function clickAttachment(label: string, scope?: ParentNode) {
   await act(async () => { attachmentButton(label, scope).click() })
+}
+
+function readyAttachment(id = firstId) {
+  return host.querySelector<HTMLElement>(`[data-block-id="${id}"] [data-tbr-ready-attachment]`)!
+}
+
+async function chooseAttachment(id = firstId) {
+  await act(async () => { readyAttachment(id).click() })
+}
+
+async function pointerOn(target: Element, type: string, clientX = 0) {
+  const event = new MouseEvent(type, { bubbles: true, cancelable: true, clientX })
+  Object.defineProperty(event, 'pointerId', { value: 1 })
+  await act(async () => { target.dispatchEvent(event) })
 }
 
 function attachmentPanel() {
@@ -509,6 +523,8 @@ describe('EditorFileService through TextBlockRedactor', () => {
     })
     vi.useFakeTimers()
     await render(false)
+    expect(host.querySelector('[aria-label="Скачать"]')).toBeNull()
+    await chooseAttachment()
     expect(attachmentButton('Скачать').disabled).toBe(false)
     expect(host.querySelector('button[aria-label="Подпись"], button[aria-label="Удалить блок"]')).toBeNull()
     await clickAttachment('Скачать')
@@ -521,6 +537,7 @@ describe('EditorFileService through TextBlockRedactor', () => {
     expect(deliver).not.toHaveBeenCalled()
 
     await render(true)
+    await chooseAttachment()
     const scope = host.querySelector(`[data-block-id="${firstId}"]`)!
     const trigger = attachmentButton('Подпись', scope)
     await clickAttachment('Подпись', scope)
@@ -544,12 +561,95 @@ describe('EditorFileService through TextBlockRedactor', () => {
     expect(onChange).toHaveBeenLastCalledWith(blocks)
   })
 
+  it('shows actions only for the current attachment and keeps them in the caption field', async () => {
+    const blocks = [image(firstId, 'image-id'), attachment(secondId, 'file-id', 'длинное-имя-'.repeat(20))]
+    const onChange = vi.fn()
+    await act(async () => root.render(<TextBlockRedactor noteId="choose-attachment" blocks={blocks} onChange={onChange}
+      resolveImageSrc={() => '/preview.png'} />))
+    const actions = (id: string) => readyAttachment(id).parentElement!.querySelector('[aria-label="Действия вложения"]')
+    expect(actions(firstId)).toBeNull()
+    expect(actions(secondId)).toBeNull()
+    await chooseAttachment()
+    expect(editor().state.selection).toBeInstanceOf(NodeSelection)
+    expect(actions(firstId)).not.toBeNull()
+    expect(actions(secondId)).toBeNull()
+
+    await act(async () => { readyAttachment(secondId).focus() })
+    expect(actions(firstId)).toBeNull()
+    expect(actions(secondId)).not.toBeNull()
+    expect(readyAttachment(secondId).textContent).toBe(blocks[1].props.name)
+    await clickAttachment('Подпись')
+    expect(attachmentPanel().contains(document.activeElement)).toBe(true)
+    expect(actions(secondId)).not.toBeNull()
+    await pointerOn(host, 'pointerdown')
+    expect(attachmentPanel()).toBeNull()
+    expect(actions(secondId)).toBeNull()
+    expect(onChange).not.toHaveBeenCalled()
+    await chooseAttachment(secondId)
+    await keyOn(editor().view.dom, 'Backspace')
+    expect(onChange).toHaveBeenLastCalledWith([blocks[0]])
+  })
+
+  it.each([
+    ['right', 45, 205, 'pointerup'],
+    ['left', 300, 64, 'pointerup'],
+    ['left', -300, 240, 'pointerup'],
+    ['right', 45, 205, 'pointercancel'],
+    ['right', 0, 160, 'pointerup'],
+  ] as const)('resizes from the %s edge with delta %i (%s px, %s)', async (edge, delta, width, end) => {
+    const block = image(firstId, 'image-id')
+    const onChange = vi.fn()
+    await act(async () => root.render(<TextBlockRedactor noteId="resize" blocks={[block]} onChange={onChange}
+      resolveImageSrc={() => '/preview.png'} />))
+    const container = readyAttachment()
+    const preview = container.querySelector('img')!.parentElement!
+    const handle = preview.querySelector<HTMLElement>(`[data-resize-edge="${edge}"]`)!
+    expect(preview.style.inlineSize).toBe('')
+    expect(preview.querySelectorAll('[data-resize-edge]')).toHaveLength(2)
+    vi.spyOn(preview, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 160, 80))
+    vi.spyOn(container, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 240, 150))
+    const capture = vi.fn()
+    const release = vi.fn()
+    Object.assign(handle, { setPointerCapture: capture, hasPointerCapture: () => true, releasePointerCapture: release })
+    await pointerOn(handle, 'pointerdown', 320)
+    await pointerOn(handle, 'pointermove', 320 + delta)
+    expect(preview.style.inlineSize).toBe(`${width}px`)
+    expect(onChange).not.toHaveBeenCalled()
+    await pointerOn(handle, end, 320 + delta)
+    expect(capture).toHaveBeenCalledExactlyOnceWith(1)
+    expect(release).toHaveBeenCalledExactlyOnceWith(1)
+    if (end === 'pointercancel' || delta === 0) {
+      expect(preview.style.inlineSize).toBe('')
+      expect(onChange).not.toHaveBeenCalled()
+    } else {
+      expect(onChange).toHaveBeenCalledExactlyOnceWith([{ ...block, props: { ...block.props, previewWidth: width } }])
+      expect(preview.style.inlineSize).toBe(`${width}px`)
+      await keyOn(editor().view.dom, 'z', true)
+      expect(onChange).toHaveBeenCalledTimes(2)
+      expect(onChange).toHaveBeenLastCalledWith([block])
+      expect(preview.style.inlineSize).toBe('')
+    }
+  })
+
+  it('shows a saved image width without resize controls or a document edit in preview', async () => {
+    const block = image(firstId, 'image-id')
+    block.props.previewWidth = 480
+    const onChange = vi.fn()
+    await act(async () => root.render(<TextBlockRedactor noteId="saved-width" blocks={[block]}
+      editable={false} onChange={onChange} resolveImageSrc={() => '/preview.png'} />))
+    const preview = host.querySelector('img')!.parentElement!
+    expect(preview.style.inlineSize).toBe('480px')
+    expect(preview.querySelector('[data-resize-edge]')).toBeNull()
+    expect(onChange).not.toHaveBeenCalled()
+  })
+
   it('shows a service download failure without modifying the block or its draft', async () => {
     const { fileService, download } = service(undefined, vi.fn(async (_id: string): Promise<Blob> => { throw new Error('unavailable') }))
     const onChange = vi.fn()
     const deliver = vi.fn<DeliverBlocks>(async () => undefined)
     await act(async () => root.render(<TextBlockRedactor noteId="attachment-download-failed" blocks={[attachment(firstId, 'file-id')]}
       {...{ fileService, onChange, deliver }} />))
+    await chooseAttachment()
     await clickAttachment('Скачать')
     expect(host.querySelector('[role="alert"]')?.textContent).toBe('Не удалось скачать вложение.')
     expect(download).toHaveBeenCalledExactlyOnceWith('file-id')
@@ -566,6 +666,7 @@ describe('EditorFileService through TextBlockRedactor', () => {
     const save = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined)
     await act(async () => root.render(<TextBlockRedactor noteId="late-explicit-download" fileService={fileService}
       blocks={[paragraph(), attachment(secondId, 'saved-file')]} />))
+    await chooseAttachment(secondId)
     await clickAttachment('Скачать')
     await clickAttachment('Удалить блок')
     await act(async () => { pending.resolve(new Blob(['old'])) })
@@ -574,17 +675,26 @@ describe('EditorFileService through TextBlockRedactor', () => {
     expect(createUrl).not.toHaveBeenCalled()
   })
 
-  it.each(['light', 'dark'] as const)('clamps both attachment panels to the scrolling viewport in the %s theme', async theme => {
+  it.each([
+    ['light', 'image', 'Добавить изображение'],
+    ['dark', 'image', 'Добавить изображение'],
+    ['light', 'file', 'Добавить файл'],
+    ['dark', 'file', 'Добавить файл'],
+  ] as const)('clamps both attachment panels in the %s theme for a %s placeholder', async (theme, type, placeholder) => {
     const { fileService } = service()
-    await act(async () => root.render(<TextBlockRedactor noteId="attachment-placement" blocks={[image(firstId, ''), attachment(secondId, 'file-id')]}
+    const empty = type === 'image' ? image(firstId, '') : attachment(firstId, '', '')
+    await act(async () => root.render(<TextBlockRedactor noteId="attachment-placement" blocks={[empty, attachment(secondId, 'file-id')]}
       theme={theme} fileService={fileService} deliver={vi.fn<DeliverBlocks>(async () => undefined)} />))
     const area = host.querySelector<HTMLElement>('[data-tbr-theme]')!
     const viewport = host.querySelector<HTMLElement>('[data-tbr-editor-viewport]')!
     vi.spyOn(area, 'getBoundingClientRect').mockReturnValue(new DOMRect(30, 30, 160, 200))
     vi.spyOn(viewport, 'getBoundingClientRect').mockReturnValue(new DOMRect(30, 55, 160, 175))
     vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(130)
-    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(64)
-    for (const [label, dialogLabel] of [['Добавить изображение', 'Добавить изображение'], ['Подпись', 'Подпись вложения']]) {
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (this: HTMLElement) {
+      return this.querySelector('[role="alert"]') ? 84 : 64
+    })
+    for (const [label, dialogLabel] of [[placeholder, placeholder], ['Подпись', 'Подпись вложения']]) {
+      if (label === 'Подпись') await chooseAttachment(secondId)
       const trigger = attachmentButton(label)
       const anchor = vi.spyOn(trigger, 'getBoundingClientRect').mockReturnValue(new DOMRect(120, 200, 65, 24))
       await clickAttachment(label)
@@ -594,12 +704,73 @@ describe('EditorFileService through TextBlockRedactor', () => {
       expect(panel.style.maxWidth).toBe('152px')
       expect(panel.style.left).toBe('26px')
       expect(panel.style.top).toBe('102px')
+      if (label === placeholder) {
+        const uploadTab = attachmentButton('Загрузить', panel)
+        await keyOn(uploadTab, 'ArrowRight')
+        expect(document.activeElement).toBe(attachmentButton('По ссылке', panel))
+        expect(panel.style.top).toBe('102px')
+        expect(panel.querySelector('[role="alert"]')).toBeNull()
+        await submitAttachmentInput('relative.png')
+        expect(panel.querySelector('[role="alert"]')?.textContent).toContain('HTTP')
+        await act(async () => { viewport.dispatchEvent(new Event('scroll')) })
+        expect(panel.style.left).toBe('26px')
+        expect(panel.style.top).toBe('82px')
+        await keyOn(document.activeElement!, 'ArrowLeft')
+        expect(panel.querySelector('[role="alert"]')).toBeNull()
+        await act(async () => { viewport.dispatchEvent(new Event('scroll')) })
+        expect(panel.style.top).toBe('102px')
+      }
       anchor.mockReturnValue(new DOMRect(120, 56, 65, 24))
       await act(async () => { viewport.dispatchEvent(new Event('scroll')) })
       expect(panel.style.top).toBe('54px')
       await keyOn(document.activeElement!, 'Escape')
       expect(document.activeElement).toBe(trigger)
     }
+  })
+
+  it('positions selected image actions from the preview and moves them clear of the resize handles', async () => {
+    let updatePosition = () => {}
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(update: () => void) { updatePosition = update }
+      observe() {}
+      disconnect() {}
+    })
+    await act(async () => root.render(<TextBlockRedactor noteId="actions-position"
+      blocks={[image(firstId, 'image-id'), attachment(secondId, 'file-id')]} resolveImageSrc={() => '/example.png'} />))
+    const viewport = host.querySelector<HTMLElement>('[data-tbr-editor-viewport]')!
+    const block = readyAttachment().parentElement!
+    const preview = block.querySelector('img')!.parentElement!
+    const rightHandle = preview.querySelector('[data-resize-edge="right"]')!
+    vi.spyOn(viewport, 'getBoundingClientRect').mockReturnValue(new DOMRect(30, 50, 450, 450))
+    vi.spyOn(block, 'getBoundingClientRect').mockReturnValue(new DOMRect(70, 180, 400, 180))
+    const previewRect = vi.spyOn(preview, 'getBoundingClientRect').mockReturnValue(new DOMRect(70, 180, 200, 180))
+    const handleRect = vi.spyOn(rightHandle, 'getBoundingClientRect').mockReturnValue(new DOMRect(256, 246, 14, 48))
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(82)
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(30)
+    await chooseAttachment()
+    const strip = block.querySelector<HTMLElement>('[aria-label="Действия вложения"]')!
+    expect(strip.style.left).toBe('113px')
+    expect(strip.style.top).toBe('5px')
+
+    previewRect.mockReturnValue(new DOMRect(70, 180, 150, 70))
+    handleRect.mockReturnValue(new DOMRect(206, 191, 14, 48))
+    updatePosition()
+    expect(strip.style.left).toBe('68px')
+    expect(strip.style.top).toBe('-35px')
+
+    previewRect.mockReturnValue(new DOMRect(70, 58, 60, 40))
+    handleRect.mockReturnValue(new DOMRect(116, 58, 14, 40))
+    vi.mocked(block.getBoundingClientRect).mockReturnValue(new DOMRect(70, 58, 400, 40))
+    await act(async () => { viewport.dispatchEvent(new Event('scroll')) })
+    expect(strip.style.left).toBe('-22px')
+    expect(strip.style.top).toBe('45px')
+    expect(preview.querySelectorAll('[data-resize-edge]')).toHaveLength(2)
+
+    await act(async () => { readyAttachment(secondId).focus() })
+    expect(block.contains(strip)).toBe(false)
+    const fileActions = readyAttachment(secondId).parentElement!.querySelector<HTMLElement>('[aria-label="Действия вложения"]')!
+    expect(fileActions.style.left).toBe('')
+    expect(fileActions.style.top).toBe('')
   })
 
   it('replaces a selected phrase with a PDF and stores its source through the injected adapter', async () => {
@@ -1095,6 +1266,7 @@ describe('EditorFileService through TextBlockRedactor', () => {
     await act(async () => { active.resolve({ id: 'active-file' }); await Promise.resolve() })
     expect(filesIn(onChange.mock.lastCall![0] as NoteDocument)).toHaveLength(1)
     expect(imagesIn(onChange.mock.lastCall![0] as NoteDocument)[0].props.url).toBe('active-file')
+    await chooseAttachment(imagesIn(onChange.mock.lastCall![0] as NoteDocument)[0].id)
     expect([...host.querySelectorAll('[role="textbox"] button')].map(button => button.getAttribute('aria-label'))).toEqual(['Скачать'])
   })
 

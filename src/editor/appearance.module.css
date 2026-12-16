@@ -12,6 +12,13 @@
   --tbr-error: #9c2525;
   --tbr-shadow: #1c283322;
   --tbr-backdrop: #1c283355;
+  --tbr-menu-surface: #fff;
+  --tbr-menu-text: #3f3f3f;
+  --tbr-menu-text-muted: #595959;
+  --tbr-menu-border: #efefef;
+  --tbr-menu-hover: #efefef;
+  --tbr-menu-active: #3f3f3f;
+  --tbr-menu-active-text: #fff;
   --tbr-code-default-background: #f1f4f7;
   --tbr-code-default-text: #1c2833;
   --tbr-code-default-border: #dce1e6;
@@ -32,6 +39,13 @@
   --tbr-error: #ffaba8;
   --tbr-shadow: #0007;
   --tbr-backdrop: #0009;
+  --tbr-menu-surface: #1f1f1f;
+  --tbr-menu-text: #cfcfcf;
+  --tbr-menu-text-muted: #afafaf;
+  --tbr-menu-border: #161616;
+  --tbr-menu-hover: #161616;
+  --tbr-menu-active: #0f0f0f;
+  --tbr-menu-active-text: #cfcfcf;
   --tbr-code-default-background: #242a32;
   --tbr-code-default-text: #e6edf3;
   --tbr-code-default-border: #3a434e;

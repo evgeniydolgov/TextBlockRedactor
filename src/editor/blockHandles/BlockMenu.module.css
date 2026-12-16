@@ -5,10 +5,11 @@
   overflow: auto;
   overscroll-behavior: contain;
   padding: 2px;
-  border: 1px solid var(--tbr-border);
+  border: 1px solid var(--tbr-menu-border);
   border-radius: 6px;
   outline: none;
-  background: var(--tbr-surface);
+  background: var(--tbr-menu-surface);
+  color: var(--tbr-menu-text);
   box-shadow: 0 4px 16px var(--tbr-shadow);
 }
 

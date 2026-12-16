@@ -53,6 +53,10 @@
   outline: 2px solid var(--tbr-focus);
 }
 
+.editable > :global(.ProseMirror-selectednode):is(:global(.node-image), :global(.node-file), :has(> table)) {
+  outline-color: transparent;
+}
+
 .editable p {
   margin: 0;
   min-height: 1.6em;
