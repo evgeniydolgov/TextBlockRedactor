@@ -117,12 +117,13 @@ describe('TextBlockRedactor table integration', () => {
 
   it('stores a cell edit, PUTs the full table with its UUID, and reopens the delivered snapshot', async () => {
     const source = [createParagraph(firstId, 'До'), table(), createParagraph(lastId, 'После')]
-    const drafts = createLocalDraftStore(memoryStorage())
+    const storage = memoryStorage()
+    const drafts = createLocalDraftStore(storage)
     const updateBlock = vi.fn(async () => {})
     const updateBlocksOperations = vi.fn(async () => {})
     const deliver = createRestDelivery({ updateBlock, updateBlocksOperations })
     vi.useFakeTimers()
-    await act(async () => root.render(<TextBlockRedactor noteId="edit-delivery" blocks={source} drafts={drafts} deliver={deliver} />))
+    await act(async () => root.render(<TextBlockRedactor noteId="edit-delivery" blocks={source} storage={storage} deliver={deliver} />))
     await act(async () => {
       editor().commands.setTextSelection(cellTextPosition(1, 0) + 'Слева'.length)
       editor().commands.insertContent('!')
@@ -240,7 +241,7 @@ describe('TextBlockRedactor table integration', () => {
     const drafts = createLocalDraftStore(storage)
     const write = vi.spyOn(storage, 'setItem')
     const deliver = vi.fn(async () => undefined)
-    await act(async () => root.render(<TextBlockRedactor {...{ noteId, blocks, onChange, drafts, deliver }} />))
+    await act(async () => root.render(<TextBlockRedactor {...{ noteId, blocks, onChange, storage, deliver }} />))
     const { state, view } = editor()
     const tablePosition = state.doc.firstChild!.nodeSize
     const tableEnd = tablePosition + state.doc.child(1).nodeSize
@@ -287,13 +288,13 @@ describe('TextBlockRedactor table integration', () => {
 
   it('undoes a cell edit before delivery and restores the original table without a PUT', async () => {
     const source = [createParagraph(firstId, 'До'), table(), createParagraph(lastId, 'После')]
-    const drafts = createLocalDraftStore(memoryStorage())
+    const storage = memoryStorage()
     const updateBlock = vi.fn(async () => {})
     const updateBlocksOperations = vi.fn(async () => {})
     const onChange = vi.fn<(document: NoteDocument) => void>()
     const deliver = createRestDelivery({ updateBlock, updateBlocksOperations })
     vi.useFakeTimers()
-    await act(async () => root.render(<TextBlockRedactor noteId="undo-table" blocks={source} drafts={drafts} deliver={deliver} onChange={onChange} />))
+    await act(async () => root.render(<TextBlockRedactor noteId="undo-table" blocks={source} storage={storage} deliver={deliver} onChange={onChange} />))
     await act(async () => {
       editor().commands.setTextSelection(cellTextPosition(1, 0) + 'Слева'.length)
       editor().commands.insertContent('!')
@@ -308,7 +309,8 @@ describe('TextBlockRedactor table integration', () => {
   })
 
   it('restores a table draft and delivers the full table as a CREATE', async () => {
-    const drafts = createLocalDraftStore(memoryStorage())
+    const storage = memoryStorage()
+    const drafts = createLocalDraftStore(storage)
     const restored = [createParagraph(firstId, 'До'), table(), createParagraph(lastId, 'После')]
     drafts.open('draft-table').write(restored)
     const updateBlock = vi.fn(async () => {})
@@ -316,7 +318,7 @@ describe('TextBlockRedactor table integration', () => {
     const deliver = createRestDelivery({ updateBlock, updateBlocksOperations })
     const onInitialDocument = vi.fn()
     vi.useFakeTimers()
-    await act(async () => root.render(<TextBlockRedactor noteId="draft-table" blocks={[restored[0], restored[2]]} drafts={drafts} deliver={deliver} onInitialDocument={onInitialDocument} />))
+    await act(async () => root.render(<TextBlockRedactor noteId="draft-table" blocks={[restored[0], restored[2]]} storage={storage} deliver={deliver} onInitialDocument={onInitialDocument} />))
     expect(renderedTable()).not.toBeNull()
     expect(onInitialDocument).toHaveBeenCalledExactlyOnceWith(restored)
     await act(async () => { await vi.advanceTimersByTimeAsync(1000) })
@@ -328,13 +330,14 @@ describe('TextBlockRedactor table integration', () => {
 
   it('keeps the table in a delivered range and deletes it as one block', async () => {
     const source = [createParagraph(firstId, 'До'), table(), createParagraph(lastId, 'После')]
-    const drafts = createLocalDraftStore(memoryStorage())
+    const storage = memoryStorage()
+    const drafts = createLocalDraftStore(storage)
     const updateBlock = vi.fn(async () => {})
     const updateBlocksOperations = vi.fn(async () => {})
     const onChange = vi.fn<(document: NoteDocument) => void>()
     const deliver = createRestDelivery({ updateBlock, updateBlocksOperations })
     vi.useFakeTimers()
-    await act(async () => root.render(<TextBlockRedactor noteId="table-range" blocks={source} drafts={drafts} deliver={deliver} onChange={onChange} />))
+    await act(async () => root.render(<TextBlockRedactor noteId="table-range" blocks={source} storage={storage} deliver={deliver} onChange={onChange} />))
 
     const instance = editor()
     const tablePosition = instance.state.doc.child(0).nodeSize
@@ -372,8 +375,9 @@ describe('TextBlockRedactor table integration', () => {
   it('rejects an unsupported saved table without writing a draft', async () => {
     const invalid = structuredClone(table())
     invalid.content.rows[0].cells[0].content[0].styles = { bold: true } as never
-    const drafts = createLocalDraftStore(memoryStorage())
-    await expect(act(async () => root.render(<TextBlockRedactor noteId="invalid-table" blocks={[invalid]} drafts={drafts} />))).rejects.toThrow(/Блок 1|styles|ячейк/i)
+    const storage = memoryStorage()
+    const drafts = createLocalDraftStore(storage)
+    await expect(act(async () => root.render(<TextBlockRedactor noteId="invalid-table" blocks={[invalid]} storage={storage} />))).rejects.toThrow(/Блок 1|styles|ячейк/i)
     expect(drafts.read('invalid-table')).toEqual([])
   })
 

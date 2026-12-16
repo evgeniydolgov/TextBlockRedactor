@@ -1,20 +1,23 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import type { NoteDocument } from '../editor'
+import { browserStorage } from '../storage'
+import { createLocalDraftStore } from '../transfer'
 import { createNoteOpening } from './checkNoteVersion'
 import { useNoteUploads } from './images'
 import type { TextBlockRedactorProps } from './TextBlockRedactor'
 
 export function useNoteOpening({
-  noteId, blocks, deliver, drafts, onInitialDocument, onChange, onIssue, uploadImage, fileService, imageSourceStorage,
+  noteId, blocks, deliver, storage, onInitialDocument, onChange, onIssue, uploadImage, fileService,
 }: TextBlockRedactorProps) {
   const hasDelivery = deliver !== undefined
-  const [{ initialContent, connect, update }] = useState(() => {
-    const opening = createNoteOpening(hasDelivery, drafts)
+  const [{ initialContent, connect, update, noteStorage }] = useState(() => {
+    const noteStorage = storage ?? browserStorage
+    const opening = createNoteOpening(hasDelivery, createLocalDraftStore(noteStorage))
     const initialContent = opening.checkNoteVersion(noteId, blocks)
-    return { initialContent, connect: opening.connect, update: opening.update }
+    return { initialContent, connect: opening.connect, update: opening.update, noteStorage }
   })
   const { uploads, download, display, update: updateUploads, confirm: confirmUploads } = useNoteUploads({
-    noteId, initialContent, hasDelivery, service: fileService, uploadImage, storage: imageSourceStorage,
+    noteId, initialContent, hasDelivery, service: fileService, uploadImage, storage: noteStorage,
   })
   const handlers = useRef({ deliver, onIssue })
   const initialDocumentHandler = useRef(onInitialDocument)

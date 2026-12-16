@@ -343,20 +343,46 @@ describe('EditorFileService through TextBlockRedactor', () => {
     expect(JSON.stringify(onChange.mock.lastCall)).not.toContain(remote)
   })
 
+  it('reads legacy image URLs and typed file URLs from existing records in the supplied storage', async () => {
+    const noteId = 'saved-urls'
+    const fileUrl = 'https://example.test/report.pdf'
+    const sourceKey = `text-block-redactor:image-sources:${noteId}`
+    const values = new Map([[sourceKey, JSON.stringify([[firstId, source], [secondId, fileUrl, 'file']])]])
+    const storage = {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => { values.set(key, value) },
+      removeItem: (key: string) => { values.delete(key) },
+    }
+    const uploadImage = vi.fn(async () => 'saved-image-id')
+    const { fileService, upload } = service()
+    const onChange = vi.fn<(document: NoteDocument) => void>()
+    fetchMock.mockResolvedValueOnce(new Response('%PDF', { headers: { 'content-type': 'application/pdf' } }))
+    vi.useFakeTimers()
+    await act(async () => root.render(<TextBlockRedactor noteId={noteId} blocks={[image(firstId, ''), attachment(secondId, '')]}
+      storage={storage} deliver={vi.fn<DeliverBlocks>(async () => undefined)} fileService={fileService} uploadImage={uploadImage} onChange={onChange} />))
+    expect(uploadImage).toHaveBeenCalledExactlyOnceWith(source, { signal: expect.any(AbortSignal) })
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith(fileUrl, expect.objectContaining({ signal: expect.any(AbortSignal) }))
+    expect(upload).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ name: 'report.pdf', type: 'application/pdf' }))
+    expect(onChange.mock.lastCall?.[0]).toEqual([image(firstId, 'saved-image-id'), attachment(secondId, 'uploaded')])
+    await advance()
+    expect(values.has(sourceKey)).toBe(false)
+  })
+
   it('allows a new attempt in the same file block after its source could not be stored', async () => {
     const values = new Map<string, string>()
     const setItem = vi.fn((key: string, value: string) => { values.set(key, value) })
       .mockImplementationOnce(() => { throw new Error('quota') })
-    const imageSourceStorage = {
+    const storage = {
       getItem: (key: string) => values.get(key) ?? null,
       setItem,
       removeItem: (key: string) => { values.delete(key) },
     }
+    const browserAccess = vi.spyOn(globalThis, 'localStorage', 'get')
     const { fileService, upload } = service()
     const onChange = vi.fn<(document: NoteDocument) => void>()
     const block = attachment(firstId, '', 'Keep this filename')
     await act(async () => root.render(<TextBlockRedactor noteId="panel-store-retry" blocks={[block]}
-      fileService={fileService} deliver={vi.fn<DeliverBlocks>(async () => undefined)} imageSourceStorage={imageSourceStorage} onChange={onChange} />))
+      fileService={fileService} deliver={vi.fn<DeliverBlocks>(async () => undefined)} storage={storage} onChange={onChange} />))
     await clickAttachment('Добавить файл')
     await clickAttachment('По ссылке', attachmentPanel())
     await submitAttachmentInput('https://example.test/file.pdf')
@@ -366,6 +392,7 @@ describe('EditorFileService through TextBlockRedactor', () => {
     await clickAttachment('Повторить')
     expect(upload).toHaveBeenCalledOnce()
     expect(onChange).toHaveBeenCalledExactlyOnceWith([{ ...block, props: { ...block.props, url: 'uploaded' } }])
+    expect(browserAccess).not.toHaveBeenCalled()
   })
 
   it.each([
@@ -488,7 +515,7 @@ describe('EditorFileService through TextBlockRedactor', () => {
     }
     const onChange = vi.fn()
     const { fileService, upload, download } = service()
-    await act(async () => root.render(<TextBlockRedactor noteId="selected-pdf" blocks={[paragraph('before selected after')]} imageSourceStorage={storage} fileService={fileService} deliver={vi.fn<DeliverBlocks>(async () => undefined)} onChange={onChange} />))
+    await act(async () => root.render(<TextBlockRedactor noteId="selected-pdf" blocks={[paragraph('before selected after')]} storage={storage} fileService={fileService} deliver={vi.fn<DeliverBlocks>(async () => undefined)} onChange={onChange} />))
     const pasted = await pasteFiles([pdfFile('report.pdf')], { from: 8, to: 16 })
     expect(pasted.defaultPrevented).toBe(true)
     await vi.waitFor(() => expect(filesIn(onChange.mock.lastCall?.[0] ?? [])).toHaveLength(1))
@@ -740,7 +767,7 @@ describe('EditorFileService through TextBlockRedactor', () => {
     }
     const onChange = vi.fn()
     const { fileService, upload } = service()
-    await act(async () => root.render(<TextBlockRedactor noteId="drop-storage-failure" blocks={[paragraph('unchanged')]} fileService={fileService} deliver={vi.fn<DeliverBlocks>(async () => undefined)} imageSourceStorage={storage} onChange={onChange} />))
+    await act(async () => root.render(<TextBlockRedactor noteId="drop-storage-failure" blocks={[paragraph('unchanged')]} fileService={fileService} deliver={vi.fn<DeliverBlocks>(async () => undefined)} storage={storage} onChange={onChange} />))
     await act(async () => { editor().commands.setTextSelection({ from: 1, to: 5 }) })
     const dropped = await dropFiles([clipboardFile('one.png'), pdfFile('two.pdf')], { pos: 5 })
     expect(dropped.event.defaultPrevented).toBe(true)
@@ -1012,7 +1039,7 @@ describe('EditorFileService through TextBlockRedactor', () => {
       removeItem: vi.fn((key: string) => { values.delete(key) }),
     }
     const onChange = vi.fn()
-    await act(async () => root.render(<TextBlockRedactor noteId="storage-failure" blocks={[paragraph('before selected after')]} fileService={service().fileService} deliver={vi.fn<DeliverBlocks>(async () => undefined)} imageSourceStorage={storage} onChange={onChange} />))
+    await act(async () => root.render(<TextBlockRedactor noteId="storage-failure" blocks={[paragraph('before selected after')]} fileService={service().fileService} deliver={vi.fn<DeliverBlocks>(async () => undefined)} storage={storage} onChange={onChange} />))
     await pasteFiles([clipboardFile('one.png'), pdfFile('two.pdf')], { from: 8, to: 16 })
     await vi.waitFor(() => expect(host.textContent).toContain('Не удалось сохранить файлы для вставки'))
     expect(onChange).not.toHaveBeenCalled()
@@ -1031,7 +1058,7 @@ describe('EditorFileService through TextBlockRedactor', () => {
     }
     const onChange = vi.fn()
     const { fileService, upload } = service()
-    await act(async () => root.render(<TextBlockRedactor noteId="rejected-transaction" blocks={[paragraph('unchanged')]} fileService={fileService} deliver={vi.fn<DeliverBlocks>(async () => undefined)} imageSourceStorage={storage} onChange={onChange} />))
+    await act(async () => root.render(<TextBlockRedactor noteId="rejected-transaction" blocks={[paragraph('unchanged')]} fileService={fileService} deliver={vi.fn<DeliverBlocks>(async () => undefined)} storage={storage} onChange={onChange} />))
     editor().registerPlugin(new Plugin({ filterTransaction: transaction => transaction.getMeta('uiEvent') !== 'paste' }))
     await pasteFiles([clipboardFile('one.png'), pdfFile('two.pdf')], { from: 1, to: 5 })
     await vi.waitFor(() => expect(storage.removeItem).toHaveBeenCalled())
@@ -1042,36 +1069,56 @@ describe('EditorFileService through TextBlockRedactor', () => {
     expect(upload).not.toHaveBeenCalled()
   })
 
-  it('restores a pending file from injected source storage after reopening and cleans it after confirmation', async () => {
+  it('restores the draft and pending file through one storage adapter and clears them after their confirmations', async () => {
+    const noteId = 'restore-file'
     const values = new Map<string, string>()
     const storage = {
       getItem: vi.fn((key: string) => values.get(key) ?? null),
       setItem: vi.fn((key: string, value: string) => { values.set(key, value) }),
       removeItem: vi.fn((key: string) => { values.delete(key) }),
     }
+    const browserAccess = vi.spyOn(globalThis, 'localStorage', 'get')
     const firstConfirmation = deferred<void>()
-    const drafts = createLocalDraftStore(window.localStorage)
+    const drafts = createLocalDraftStore(storage)
     const first = service()
-    await act(async () => root.render(<TextBlockRedactor noteId="restore-file" blocks={[paragraph()]} drafts={drafts} fileService={first.fileService} imageSourceStorage={storage} deliver={vi.fn<DeliverBlocks>(() => firstConfirmation.promise)} />))
+    await act(async () => root.render(<TextBlockRedactor noteId={noteId} blocks={[paragraph()]} fileService={first.fileService} storage={storage} deliver={vi.fn<DeliverBlocks>(() => firstConfirmation.promise)} />))
     await pasteFiles([pdfFile('restored.pdf', '%PDF-original bytes')])
-    await vi.waitFor(() => expect([...values.keys()].some(key => key.includes('image-files:'))).toBe(true))
+    await vi.waitFor(() => expect(drafts.read(noteId)).toHaveLength(1))
+    const [savedDraft] = drafts.read(noteId)
+    const [block] = filesIn(savedDraft.document)
+    expect(block.props).toMatchObject({ url: '', name: 'restored.pdf' })
+    const draftKey = `text-block-redactor:draft:${noteId}`
+    const fileKey = `text-block-redactor:image-files:${noteId}:${block.id}`
+    const indexKey = `text-block-redactor:image-file-index:${noteId}`
+    expect(JSON.parse(values.get(draftKey)!)).toEqual(savedDraft)
+    expect(JSON.parse(values.get(indexKey)!)).toEqual([block.id])
+    expect(JSON.parse(values.get(fileKey)!)).toMatchObject({ version: 1, base64: btoa('%PDF-original bytes') })
     vi.useFakeTimers()
     await advance()
     expect(first.upload).not.toHaveBeenCalled()
-    expect(drafts.read('restore-file').at(-1)?.document.some(block => block.type === 'file' && block.props.url === '' && block.props.name === 'restored.pdf')).toBe(true)
     await act(async () => root.unmount())
     root = createRoot(host)
 
-    const reopened = service()
-    await act(async () => root.render(<TextBlockRedactor noteId="restore-file" blocks={[paragraph()]} drafts={drafts} fileService={reopened.fileService} imageSourceStorage={storage} deliver={vi.fn<DeliverBlocks>(async () => undefined)} />))
+    const pendingUpload = deferred<{ id: string }>()
+    const reopened = service(vi.fn(() => pendingUpload.promise))
+    const onInitialDocument = vi.fn()
+    await act(async () => root.render(<TextBlockRedactor noteId={noteId} blocks={[paragraph()]} fileService={reopened.fileService}
+      storage={storage} deliver={vi.fn<DeliverBlocks>(async () => undefined)} onInitialDocument={onInitialDocument} />))
+    expect(onInitialDocument).toHaveBeenCalledExactlyOnceWith(savedDraft.document)
+    expect(drafts.read(noteId)).toEqual([savedDraft])
     await advance()
+    expect(storage.removeItem).toHaveBeenCalledExactlyOnceWith(draftKey)
+    expect(values.has(fileKey)).toBe(true)
+    expect(values.has(indexKey)).toBe(true)
     expect(reopened.upload).toHaveBeenCalledOnce()
     const restored = reopened.upload.mock.calls[0][0]
     expect(restored).toMatchObject({ name: 'restored.pdf', type: 'application/pdf', size: '%PDF-original bytes'.length, lastModified: 987654321 })
-    expect(storage.getItem).toHaveBeenCalled()
+    await act(async () => { pendingUpload.resolve({ id: 'uploaded' }) })
+    expect(filesIn(drafts.read(noteId)[0].document)[0]).toMatchObject({ id: block.id, props: { url: 'uploaded' } })
+    expect(values.has(fileKey)).toBe(true)
     await advance()
-    expect([...values.keys()].filter(key => key.includes('image-files:'))).toHaveLength(0)
-    expect(storage.removeItem).toHaveBeenCalled()
+    expect(values.size).toBe(0)
+    expect(browserAccess).not.toHaveBeenCalled()
     vi.useRealTimers()
     expect(await fileText(restored)).toBe('%PDF-original bytes')
   })
@@ -1122,7 +1169,7 @@ describe('EditorFileService through TextBlockRedactor', () => {
     const first = service(vi.fn(() => pending.promise))
     const drafts = createLocalDraftStore(window.localStorage)
     const onChange = vi.fn()
-    await act(async () => root.render(<TextBlockRedactor noteId="confirmed-empty" blocks={[paragraph()]} drafts={drafts} fileService={first.fileService} deliver={vi.fn<DeliverBlocks>(async () => undefined)} onChange={onChange} />))
+    await act(async () => root.render(<TextBlockRedactor noteId="confirmed-empty" blocks={[paragraph()]} fileService={first.fileService} deliver={vi.fn<DeliverBlocks>(async () => undefined)} onChange={onChange} />))
     await pasteFiles([pdfFile('still-pending.pdf')])
     await vi.waitFor(() => expect(filesIn(onChange.mock.lastCall?.[0] ?? [])).toHaveLength(1))
     const confirmedBlocks = onChange.mock.lastCall![0] as NoteDocument
@@ -1134,7 +1181,7 @@ describe('EditorFileService through TextBlockRedactor', () => {
     root = createRoot(host)
 
     const reopened = service()
-    await act(async () => root.render(<TextBlockRedactor noteId="confirmed-empty" blocks={confirmedBlocks} drafts={drafts} fileService={reopened.fileService} deliver={vi.fn<DeliverBlocks>(async () => undefined)} />))
+    await act(async () => root.render(<TextBlockRedactor noteId="confirmed-empty" blocks={confirmedBlocks} fileService={reopened.fileService} deliver={vi.fn<DeliverBlocks>(async () => undefined)} />))
     await vi.waitFor(() => expect(reopened.upload).toHaveBeenCalledOnce())
     expect(reopened.upload.mock.calls[0][0].name).toBe('still-pending.pdf')
   })
@@ -1146,7 +1193,7 @@ describe('EditorFileService through TextBlockRedactor', () => {
     const first = service()
     let deliveryCount = 0
     const deliver = vi.fn<DeliverBlocks>(() => ++deliveryCount === 1 ? Promise.resolve() : secondDelivery.promise)
-    await act(async () => root.render(<TextBlockRedactor noteId="draft-file-id" blocks={[paragraph()]} drafts={drafts} fileService={first.fileService} deliver={deliver} onChange={onChange} />))
+    await act(async () => root.render(<TextBlockRedactor noteId="draft-file-id" blocks={[paragraph()]} fileService={first.fileService} deliver={deliver} onChange={onChange} />))
     await pasteFiles([pdfFile('already-uploaded.pdf')])
     await vi.waitFor(() => expect(filesIn(onChange.mock.lastCall?.[0] ?? [])).toHaveLength(1))
     const confirmedBlocks = onChange.mock.lastCall![0] as NoteDocument
@@ -1159,7 +1206,7 @@ describe('EditorFileService through TextBlockRedactor', () => {
 
     const reopened = service()
     const initial = vi.fn()
-    await act(async () => root.render(<TextBlockRedactor noteId="draft-file-id" blocks={confirmedBlocks} drafts={drafts} fileService={reopened.fileService} deliver={vi.fn<DeliverBlocks>(async () => undefined)} onInitialDocument={initial} />))
+    await act(async () => root.render(<TextBlockRedactor noteId="draft-file-id" blocks={confirmedBlocks} fileService={reopened.fileService} deliver={vi.fn<DeliverBlocks>(async () => undefined)} onInitialDocument={initial} />))
     expect(filesIn(initial.mock.lastCall![0] as NoteDocument)[0].props.url).toBe('uploaded')
     expect(reopened.upload).not.toHaveBeenCalled()
     await waitForDelivery()

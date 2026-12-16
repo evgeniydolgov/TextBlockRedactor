@@ -2,8 +2,9 @@ import { ImageSourceContext, TextEditor, type EditorAppearanceProps, type MenuVi
 import { UploadContext } from '../editor/attachments/uploadFeature'
 import { AttachmentDownloadContext } from '../editor/attachments/attachmentDownload'
 import { ImageFileSourceContext } from '../editor/image/imageSource'
-import type { DeliverBlocks, DraftStore, TransferIssue } from '../transfer'
-import type { EditorFileService, ImageSourceStorage, UploadImage } from './images'
+import type { EditorStorage } from '../storage'
+import type { DeliverBlocks, TransferIssue } from '../transfer'
+import type { EditorFileService, UploadImage } from './images'
 import { useNoteOpening } from './useNoteOpening'
 import styles from './noteScroll.module.css'
 
@@ -13,8 +14,7 @@ export type TextBlockRedactorProps = EditorAppearanceProps & {
   allowCodeBlockCreation?: boolean
   menuView?: MenuView
   deliver?: DeliverBlocks
-  drafts?: DraftStore
-  imageSourceStorage?: ImageSourceStorage
+  storage?: EditorStorage
   fileService?: EditorFileService
   resolveImageSrc?: ResolveImageSrc
   uploadImage?: UploadImage

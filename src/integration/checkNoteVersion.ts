@@ -1,9 +1,9 @@
 import type { NoteDocument } from '../editor'
 import {
   createDocumentTransfer,
-  createLocalDraftStore,
   type DeliverBlocks,
   type DocumentTransfer,
+  type DraftStore,
   type TransferIssue,
   type TransferOptions,
 } from '../transfer'
@@ -11,7 +11,7 @@ import { blocksToNoteDocument } from './blocksToNoteDocument'
 
 type SessionInput = Pick<TransferOptions, 'noteId' | 'confirmed' | 'restored'>
 
-export function createNoteOpening(restoreDraft: boolean, drafts = createLocalDraftStore()) {
+export function createNoteOpening(restoreDraft: boolean, drafts: DraftStore) {
   let input: SessionInput | undefined
   let readIssue: TransferIssue | undefined
   let transfer: DocumentTransfer | undefined

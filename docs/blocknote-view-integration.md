@@ -758,24 +758,23 @@ export function NoteEditor({ noteId, blocks, deliver }: {
 
 - `uploadImage(sourceUrl, { signal })` переопределяет загрузку картинок по URL. Функция возвращает `Promise<string>` с непустым `fileId`.
 - `resolveImageSrc(fileId)` переопределяет только показ. Функция синхронно возвращает адрес или `undefined`. Если явно заданный обработчик вернул пустой результат или ошибку, его операция не переключается на `fileService`.
-- `imageSourceStorage` задаёт строковое хранилище источников картинок и обычных файлов с методами `getItem`, `setItem` и `removeItem`. Байты файлов записываются в Base64 отдельно от документа и черновика.
 
-В целевом продукте передайте в `imageSourceStorage` обёртку над `localStorage`,
-которой управляет принимающее приложение. Редактор читает, записывает и удаляет
-источники через эту обёртку. Прямой `localStorage` используется по умолчанию,
-когда адаптер отсутствует. IndexedDB создал бы отдельное хранилище вне этого
-контракта, поэтому его использование запрещено. [Правило проекта](../AGENTS.md#хранение-данных-в-браузере)
+Исходные URL и байты файлов в Base64 хранятся отдельно от документа и
+черновика. Для обеих групп записей редактор использует один переданный
+адаптер. [Хранилище черновиков и вложений](#хранилище-черновиков-и-вложений)
 
 ## Перенос в приложение
 
-Для подключения с сохранением скопируйте `src/editor/`, `src/integration/` и `src/transfer/`
-без папок `tests/` в одну общую папку целевого приложения. Сохраните соседство:
+Для подключения с сохранением скопируйте `src/editor/`, `src/integration/`,
+`src/transfer/` и `src/storage.ts` в одну общую папку целевого приложения,
+исключив папки `tests/`. Сохраните следующую структуру.
 
 ```text
 text-block-redactor/
   editor/
   integration/
   transfer/
+  storage.ts
 ```
 
 Например, при размещении в `src/vendor/text-block-redactor/` импорт будет таким:
@@ -818,6 +817,7 @@ import { TextBlockRedactor } from 'src/vendor/text-block-redactor/integration'
 import { useState } from 'react'
 import { updateBlock, updateBlocksOperations } from 'src/agents/BlocksAgent'
 import { BlocksOperation } from 'src/types/BlockTypes'
+import { NoteLocalStorage } from 'src/utils/noteLocalStorage'
 import { TextBlockRedactor } from './integration'
 import { createRestDelivery, type TransferIssue } from './transfer'
 
@@ -839,6 +839,7 @@ export function WritableNote({ noteId, blocks }: { noteId: string; blocks: reado
       noteId={noteId}
       blocks={blocks}
       deliver={deliver}
+      storage={NoteLocalStorage}
       onInitialDocument={() => setIssue(null)}
       onIssue={setIssue}
     />
@@ -866,13 +867,31 @@ export function WritableNote({ noteId, blocks }: { noteId: string; blocks: reado
 идентификатором обработанного снимка. Ввод во время запроса сразу сохраняется
 и учитывается в следующем сравнении.
 
-По умолчанию используется браузерный `localStorage`. Передайте `drafts`,
-чтобы выбрать другое хранилище при открытии заметки. В собственном
-`DraftStore` метод `read(noteId)` возвращает массив из нуля или одной
-записи с полями `sessionId`, `document` и `writeId`. Метод
-`open(noteId).write(document)` возвращает новый `writeId` успешной записи.
-`open(noteId).clear(expectedWriteId)` удаляет запись только при совпадении
-её идентификатора с переданным.
+### Хранилище черновиков и вложений
+
+`TextBlockRedactor` принимает один необязательный проп `storage`. Тип
+`EditorStorage` экспортируется из `integration`. Он включает синхронные
+`getItem(key: string): string | null`, `setItem(key: string, value: string): void`
+и `removeItem(key: string): void`. При открытии заметки редактор выбирает
+один адаптер и использует его для чтения, записи и удаления черновиков
+и источников вложений на протяжении сессии. При отсутствии пропа редактор
+использует браузерный `localStorage`. [Правило проекта](../AGENTS.md#хранение-данных-в-браузере)
+
+В «Заметках» передайте `storage={NoteLocalStorage}`, как в примере выше.
+При рендере `RootRouter` вызывает `usePlatformsHooks`. Этот хук синхронно
+вызывает `initStorage(kvStorage)` до открытия редактора, и `NoteLocalStorage`
+направляет операции в `useModuleContext().platform.kvStorage.user`.
+Для загрузки файлов дополнительно подключите `fileService`.
+[Подключение файлового сервиса](#подключение-файлового-сервиса)
+
+При обновлении интеграции замените `drafts` и `imageSourceStorage` одним
+пропом `storage`. Записи TextBlockRedactor читаются по прежним ключам
+и в прежних форматах, если выбранный адаптер по-прежнему даёт к ним доступ.
+`DraftStore` остаётся контрактом для прямого использования трансфера.
+`read(noteId)` возвращает массив из нуля или одной записи с полями
+`sessionId`, `document` и `writeId`. `open(noteId).write(document)`
+возвращает `writeId` успешной записи, а `open(noteId).clear(expectedWriteId)`
+удаляет запись при совпадении идентификатора.
 
 ### Обработка ошибок приложением
 

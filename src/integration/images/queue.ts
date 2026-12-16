@@ -1,9 +1,10 @@
 import type { AttachmentType, PastedImageSource, UploadFeature, UploadStatus, UploadView } from '../../editor/attachments/uploadFeature'
 import { readAttachmentSourceUrl } from '../../editor/attachments/sourceUrl'
 import type { NoteDocument } from '../../editor/model/noteDocument'
+import type { EditorStorage } from '../../storage'
 import { encodeLocalFile } from './fileRecord'
 import { createSourceStore } from './sourceStore'
-import type { ImageSourceStorage, UploadImage, UploadLocalFile } from './types'
+import type { UploadImage, UploadLocalFile } from './types'
 import { sourceFileName } from './upload'
 
 type Source = { kind: 'url'; type: AttachmentType; url: string } | { kind: 'file'; type: AttachmentType; file: File }
@@ -34,7 +35,7 @@ function urlAdapter(connection: Connection, type: AttachmentType) {
   return type === 'image' ? connection.url : connection.fileUrl
 }
 
-export function createUploadQueue(noteId: string, initialContent: NoteDocument, storage?: ImageSourceStorage) {
+export function createUploadQueue(noteId: string, initialContent: NoteDocument, storage: EditorStorage) {
   const store = createSourceStore(noteId, storage)
   const sources = new Map<string, Source>()
   const storedFiles = new Set<string>()

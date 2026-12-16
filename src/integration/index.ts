@@ -1,4 +1,5 @@
 export { TextBlockRedactor } from './TextBlockRedactor'
 export type { TextBlockRedactorProps } from './TextBlockRedactor'
 export type { MenuView } from '../editor'
-export type { EditorFileService, ImageSourceStorage, UploadImage } from './images'
+export type { EditorStorage } from '../storage'
+export type { EditorFileService, UploadImage } from './images'

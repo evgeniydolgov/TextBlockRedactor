@@ -1,5 +1,6 @@
 import { v4 as uuidv4, v7 as uuidv7 } from 'uuid'
 import { normalizeNoteDocument, type NoteDocument } from '../editor/model/noteDocument'
+import { browserStorage, type EditorStorage } from '../storage'
 
 type DraftRecord = { sessionId: string; document: NoteDocument; writeId: string }
 
@@ -12,7 +13,7 @@ function draftKey(noteId: string) {
   return `text-block-redactor:draft:${encodeURIComponent(noteId)}`
 }
 
-function readStoredDraft(source: Storage, key: string): DraftRecord | undefined {
+function readStoredDraft(source: EditorStorage, key: string): DraftRecord | undefined {
   const value = source.getItem(key)
   if (value === null) return undefined
 
@@ -23,9 +24,7 @@ function readStoredDraft(source: Storage, key: string): DraftRecord | undefined 
   return record
 }
 
-export function createLocalDraftStore(storage?: Storage): DraftStore {
-  // Some browser settings make even reading the localStorage property throw.
-  const getStorage = () => storage ?? globalThis.localStorage
+export function createLocalDraftStore(storage: EditorStorage = browserStorage): DraftStore {
   return {
     open(noteId) {
       const key = draftKey(noteId)
@@ -33,17 +32,16 @@ export function createLocalDraftStore(storage?: Storage): DraftStore {
       return {
         write(document) {
           const record: DraftRecord = { sessionId, writeId: uuidv4(), document }
-          getStorage().setItem(key, JSON.stringify(record))
+          storage.setItem(key, JSON.stringify(record))
           return record.writeId
         },
         clear(expectedWriteId) {
-          const source = getStorage()
-          if (readStoredDraft(source, key)?.writeId === expectedWriteId) source.removeItem(key)
+          if (readStoredDraft(storage, key)?.writeId === expectedWriteId) storage.removeItem(key)
         },
       }
     },
     read(noteId) {
-      const current = readStoredDraft(getStorage(), draftKey(noteId))
+      const current = readStoredDraft(storage, draftKey(noteId))
       if (!current) return []
 
       const document = normalizeNoteDocument(current.document)

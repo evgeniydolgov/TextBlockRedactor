@@ -1,11 +1,12 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { NoteDocument } from '../../editor'
+import type { EditorStorage } from '../../storage'
 import { createImageFileSource } from './display'
 import { createUploadQueue } from './queue'
-import type { EditorFileService, ImageSourceStorage, UploadImage } from './types'
+import type { EditorFileService, UploadImage } from './types'
 import { createFileUploads } from './upload'
 
-export type { EditorFileService, ImageSourceStorage, UploadImage } from './types'
+export type { EditorFileService, UploadImage } from './types'
 
 export function useNoteUploads({
   noteId, initialContent, hasDelivery, service, uploadImage, storage,
@@ -15,7 +16,7 @@ export function useNoteUploads({
   hasDelivery: boolean
   service?: EditorFileService
   uploadImage?: UploadImage
-  storage?: ImageSourceStorage
+  storage: EditorStorage
 }) {
   const [queue] = useState(() => createUploadQueue(noteId, initialContent, storage))
   const files = useMemo(() => service && {

@@ -3,7 +3,7 @@ import { memoryStorage } from './demo/memoryStorage'
 import type { NoteDocument } from './editor'
 import { exampleNotes } from './exampleNotes'
 import { TextBlockRedactor, type MenuView } from './integration'
-import { createLocalDraftStore, createRestDelivery, type TransferIssue } from './transfer'
+import { createRestDelivery, type TransferIssue } from './transfer'
 import styles from './App.module.css'
 
 type RequestPreview = { method: 'PUT' | 'POST'; path: string; body: unknown }
@@ -20,7 +20,7 @@ function App() {
   const [menuView, setMenuView] = useState<MenuView>('header')
   const [document, setDocument] = useState<NoteDocument>([])
   const [request, setRequest] = useState<RequestPreview | null>(null)
-  const [drafts] = useState(() => createLocalDraftStore(memoryStorage()))
+  const [storage] = useState(memoryStorage)
   const [deliver] = useState(() => createRestDelivery({
     async updateBlock(id, body) {
       setRequest({ method: 'PUT', path: `/blocks/${id}`, body })
@@ -90,7 +90,7 @@ function App() {
           editable={editable}
           menuView={menuView}
           deliver={deliver}
-          drafts={drafts}
+          storage={storage}
           onInitialDocument={setDocument}
           onChange={setDocument}
           onIssue={reportTransferIssue}

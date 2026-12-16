@@ -10,7 +10,7 @@ import type { CodeBlock, DividerBlock, FileBlock, HeadingBlock, ImageBlock, Note
 import { inlineContentText } from '../../editor/inlineText/content'
 import { editorClipboardType } from '../../editor/clipboard/nativeFormat'
 import { createParagraph } from '../../editor/paragraph'
-import { createLocalDraftStore, createRestDelivery, DeliveryRejected, type DraftStore } from '../../transfer'
+import { createLocalDraftStore, createRestDelivery, DeliveryRejected } from '../../transfer'
 import { memoryStorage } from '../../demo/memoryStorage'
 import { TextBlockRedactor } from '../TextBlockRedactor'
 import styles from '../noteScroll.module.css'
@@ -230,7 +230,8 @@ describe('editor clipboard format', () => {
     prepareSelection()
     vi.useFakeTimers()
     const noteId = 'ready-to-paste'
-    const drafts = createLocalDraftStore(memoryStorage())
+    const storage = memoryStorage()
+    const drafts = createLocalDraftStore(storage)
     const deliver = vi.fn(async () => {})
     const onChange = vi.fn<(document: NoteDocument) => void>()
     const onInitialDocument = vi.fn()
@@ -245,7 +246,7 @@ describe('editor clipboard format', () => {
     expect(native).not.toContain(firstId)
     expect(JSON.parse(native!)).toMatchObject({ version: 1, kind: 'blocks', openStart: false, openEnd: false })
 
-    await act(async () => root.render(<TextBlockRedactor {...{ noteId, drafts, deliver, onChange }}
+    await act(async () => root.render(<TextBlockRedactor {...{ noteId, storage, deliver, onChange }}
       blocks={original} allowCodeBlockCreation={mode !== 'code-disabled'} />))
     const target = host.querySelector<HTMLElement>('.tiptap') as HTMLElement & { editor: Editor }
     async function pasteAtCursor() {
@@ -289,7 +290,7 @@ describe('editor clipboard format', () => {
     }
     await act(async () => root.render(<TextBlockRedactor noteId="other" blocks={[]} />))
     const blocks = mode === 'confirmed' ? saved : original
-    await act(async () => root.render(<TextBlockRedactor {...{ noteId, drafts, deliver, onInitialDocument, blocks }} />))
+    await act(async () => root.render(<TextBlockRedactor {...{ noteId, storage, deliver, onInitialDocument, blocks }} />))
     expect(onInitialDocument).toHaveBeenCalledExactlyOnceWith(saved)
   })
 
@@ -615,12 +616,11 @@ describe('editor appearance and read-only mode', () => {
     const source = [paragraph(firstId, 'Начало')]
     const storage = memoryStorage()
     const write = vi.spyOn(storage, 'setItem')
-    const drafts = createLocalDraftStore(storage)
     const deliver = vi.fn(async () => {})
     const onChange = vi.fn<(document: NoteDocument) => void>()
     const onInitialDocument = vi.fn()
     const render = (dark: boolean, editable: boolean, fontFamily?: string) => act(async () => root.render(
-      <TextBlockRedactor noteId="presentation" blocks={source} {...{ drafts, deliver, onChange, onInitialDocument, editable }}
+      <TextBlockRedactor noteId="presentation" blocks={source} {...{ storage, deliver, onChange, onInitialDocument, editable }}
         theme={dark ? 'dark' : 'light'} background={dark ? 'transparent' : 'surface'} fontFamily={fontFamily} />,
     ))
     await render(false, true)
@@ -890,11 +890,12 @@ describe('shared formatting toolbar', () => {
     vi.useFakeTimers()
     const noteId = 'toolbar-switch'
     const blocks = [paragraph(firstId, 'Текст')]
-    const drafts = createLocalDraftStore(memoryStorage())
+    const storage = memoryStorage()
+    const drafts = createLocalDraftStore(storage)
     const deliver = vi.fn(async () => undefined)
     const onChange = vi.fn()
     const render = (menuView?: 'header' | 'floating', theme: 'light' | 'dark' = 'light') => act(async () => root.render(
-      <TextBlockRedactor {...{ noteId, blocks, drafts, deliver, onChange, menuView, theme }} background="transparent" />,
+      <TextBlockRedactor {...{ noteId, blocks, storage, deliver, onChange, menuView, theme }} background="transparent" />,
     ))
     await render()
     const original = textbox()
@@ -1221,11 +1222,12 @@ describe('block menus and end of document', () => {
     vi.useFakeTimers()
     const noteId = 'trailing-row'
     const blocks = [paragraph(firstId, 'Содержимое')]
-    const drafts = createLocalDraftStore(memoryStorage())
+    const storage = memoryStorage()
+    const drafts = createLocalDraftStore(storage)
     const deliver = vi.fn(async () => undefined)
     const onInitialDocument = vi.fn()
     const onChange = vi.fn<(document: NoteDocument) => void>()
-    await act(async () => root.render(<TextBlockRedactor {...{ noteId, blocks, drafts, deliver, onInitialDocument, onChange }} />))
+    await act(async () => root.render(<TextBlockRedactor {...{ noteId, blocks, storage, deliver, onInitialDocument, onChange }} />))
     expect(onInitialDocument).toHaveBeenCalledExactlyOnceWith(blocks)
     const row = trailing()!
     expect(row).not.toBeNull()
@@ -1296,11 +1298,12 @@ describe('block menus and end of document', () => {
     vi.useFakeTimers()
     const noteId = 'block-actions'
     const blocks = [paragraph(firstId, 'Текст'), paragraph(secondId, 'Целевой блок')]
-    const drafts = createLocalDraftStore(memoryStorage())
+    const storage = memoryStorage()
+    const drafts = createLocalDraftStore(storage)
     const deliver = vi.fn(async () => undefined)
     const onChange = vi.fn()
     const render = (editable = true) => act(async () => root.render(
-      <TextBlockRedactor {...{ noteId, blocks, drafts, deliver, onChange, editable }} />,
+      <TextBlockRedactor {...{ noteId, blocks, storage, deliver, onChange, editable }} />,
     ))
     await render()
     const { editor } = textbox()
@@ -1351,10 +1354,11 @@ describe('block menus and end of document', () => {
     vi.useFakeTimers()
     const noteId = 'remove-block'
     const blocks = [paragraph(firstId, 'Выделение здесь'), table(secondId), paragraph(thirdId, 'Дальше')]
-    const drafts = createLocalDraftStore(memoryStorage())
+    const storage = memoryStorage()
+    const drafts = createLocalDraftStore(storage)
     const deliver = vi.fn(async () => undefined)
     const onChange = vi.fn()
-    await act(async () => root.render(<TextBlockRedactor {...{ noteId, blocks, drafts, deliver, onChange }} />))
+    await act(async () => root.render(<TextBlockRedactor {...{ noteId, blocks, storage, deliver, onChange }} />))
     await act(async () => textbox().editor.commands.setTextSelection({ from: 1, to: 6 }))
     await openActions(secondId)
     expect(button(actionMenu()!, 'Цвет фона блока')).toBeUndefined()
@@ -1399,10 +1403,11 @@ describe('block menus and end of document', () => {
       content: [{ type: 'text', text: 'Подложка', styles: { bold: true, textColor: 'red', backgroundColor: 'yellow' } }],
     }
     const blocks = [paragraph(firstId, 'Курсор здесь'), block]
-    const drafts = createLocalDraftStore(memoryStorage())
+    const storage = memoryStorage()
+    const drafts = createLocalDraftStore(storage)
     const deliver = vi.fn(async () => undefined)
     const onChange = vi.fn()
-    await act(async () => root.render(<TextBlockRedactor {...{ noteId, blocks, drafts, deliver, onChange }} />))
+    await act(async () => root.render(<TextBlockRedactor {...{ noteId, blocks, storage, deliver, onChange }} />))
     await act(async () => textbox().editor.commands.setTextSelection(1))
     const selection = textbox().editor.state.selection
     await click(button(await openPalette(secondId), 'Синий'))
@@ -1499,11 +1504,12 @@ describe('Markdown clipboard paste', () => {
     vi.useFakeTimers()
     const noteId = 'codex-markdown'
     const source = [paragraph(firstId, '')]
-    const drafts = createLocalDraftStore(memoryStorage())
+    const storage = memoryStorage()
+    const drafts = createLocalDraftStore(storage)
     const deliver = vi.fn(async () => {})
     const onChange = vi.fn<(document: NoteDocument) => void>()
     const onInitialDocument = vi.fn()
-    await act(async () => root.render(<TextBlockRedactor {...{ noteId, drafts, deliver, onChange }} blocks={source} />))
+    await act(async () => root.render(<TextBlockRedactor {...{ noteId, storage, deliver, onChange }} blocks={source} />))
     const textbox = await selectParagraph(0)
     await pasteText(textbox, codexSample)
     const snapshot = onChange.mock.lastCall![0]
@@ -1550,7 +1556,7 @@ describe('Markdown clipboard paste', () => {
     }
     await act(async () => root.render(<TextBlockRedactor noteId="other" blocks={[]} />))
     const blocks = mode === 'confirmed' ? snapshot : source
-    await act(async () => root.render(<TextBlockRedactor {...{ noteId, drafts, deliver, onInitialDocument, blocks }} />))
+    await act(async () => root.render(<TextBlockRedactor {...{ noteId, storage, deliver, onInitialDocument, blocks }} />))
     expect(onInitialDocument).toHaveBeenCalledExactlyOnceWith(snapshot)
   })
 
@@ -1752,13 +1758,14 @@ describe('formatted HTML clipboard paste', () => {
     const source: (ParagraphBlock | HeadingBlock)[] = type === 'heading'
       ? [{ ...heading(firstId, 'Строка', 6), props: { ...appearance, level: 6 } }]
       : [{ ...paragraph(firstId, 'Строка'), props: appearance }]
-    const drafts = createLocalDraftStore(memoryStorage())
+    const storage = memoryStorage()
+    const drafts = createLocalDraftStore(storage)
     const deliver = vi.fn(async () => {})
     const onChange = vi.fn()
     const onInitialDocument = vi.fn()
     const noteId = 'imported-color'
     const renderNote = async (blocks: NoteDocument) => {
-      await act(async () => root.render(<TextBlockRedactor {...{ noteId, blocks, drafts, deliver, onChange, onInitialDocument }} />))
+      await act(async () => root.render(<TextBlockRedactor {...{ noteId, blocks, storage, deliver, onChange, onInitialDocument }} />))
     }
     const renderedColor = () => host.querySelector<HTMLElement>(`.tiptap ${type === 'heading' ? 'h6' : 'p'}`)?.style.color
     await renderNote(source)
@@ -1787,11 +1794,12 @@ describe('formatted HTML clipboard paste', () => {
     vi.useFakeTimers()
     const noteId = 'imported-snapshot'
     const source = [paragraph(firstId, '')]
-    const drafts = createLocalDraftStore(memoryStorage())
+    const storage = memoryStorage()
+    const drafts = createLocalDraftStore(storage)
     const deliver = vi.fn(async () => {})
     const onChange = vi.fn<(document: NoteDocument) => void>()
     const onInitialDocument = vi.fn()
-    await act(async () => root.render(<TextBlockRedactor {...{ noteId, drafts, deliver, onChange }} blocks={source} />))
+    await act(async () => root.render(<TextBlockRedactor {...{ noteId, storage, deliver, onChange }} blocks={source} />))
     const textbox = await selectParagraph(0)
     await pasteText(textbox, 'fallback', `
       <h2 style="text-align: center; background-color: #112233"><span style="color: yellow">Заголовок</span></h2>
@@ -1815,7 +1823,7 @@ describe('formatted HTML clipboard paste', () => {
 
     await act(async () => root.render(<TextBlockRedactor noteId="other" blocks={[]} />))
     const blocks = mode === 'confirmed' ? snapshot : source
-    await act(async () => root.render(<TextBlockRedactor {...{ noteId, drafts, deliver, onInitialDocument, blocks }} />))
+    await act(async () => root.render(<TextBlockRedactor {...{ noteId, storage, deliver, onInitialDocument, blocks }} />))
     expect(onInitialDocument).toHaveBeenCalledExactlyOnceWith(snapshot)
     expect(host.querySelector('h2')?.style.backgroundColor).toBe('rgb(17, 34, 51)')
   })
@@ -1853,12 +1861,13 @@ describe('formatted HTML clipboard paste', () => {
     prepareSelection()
     vi.useFakeTimers()
     const noteId = 'rich-clipboard'
-    const drafts = createLocalDraftStore(memoryStorage())
+    const storage = memoryStorage()
+    const drafts = createLocalDraftStore(storage)
     const deliver = vi.fn(async () => {})
     const onChange = vi.fn<(document: NoteDocument) => void>()
     const onInitialDocument = vi.fn()
     const source = [paragraph(firstId, '')]
-    await act(async () => root.render(<TextBlockRedactor {...{ noteId, drafts, deliver, onChange }} blocks={source} />))
+    await act(async () => root.render(<TextBlockRedactor {...{ noteId, storage, deliver, onChange }} blocks={source} />))
     const textbox = await selectParagraph(0)
     await pasteText(textbox, blockNoteClipboard.text, blockNoteClipboard.html)
 
@@ -1892,7 +1901,7 @@ describe('formatted HTML clipboard paste', () => {
 
     await act(async () => root.render(<TextBlockRedactor noteId="other" blocks={[]} />))
     const blocks = mode === 'confirmed' ? snapshot : source
-    await act(async () => root.render(<TextBlockRedactor {...{ noteId, drafts, deliver, onInitialDocument, blocks }} />))
+    await act(async () => root.render(<TextBlockRedactor {...{ noteId, storage, deliver, onInitialDocument, blocks }} />))
     expect(onInitialDocument).toHaveBeenCalledExactlyOnceWith(snapshot)
     expect(host.querySelector('h2')?.textContent).toBe('Заголовок')
     expect(host.querySelector('strong')?.textContent).toBe('жирный')
@@ -2079,13 +2088,14 @@ describe('TextBlockRedactor', () => {
     }
     const source = [formatted, paragraph(secondId, 'Второй')]
     const onChange = vi.fn<(document: NoteDocument) => void>()
-    const drafts = createLocalDraftStore(memoryStorage())
+    const storage = memoryStorage()
+    const drafts = createLocalDraftStore(storage)
     const updateBlock = vi.fn(async () => undefined)
     const updateBlocksOperations = vi.fn(async () => undefined)
     const deliver = createRestDelivery({ updateBlock, updateBlocksOperations })
     prepareSelection()
     vi.useFakeTimers()
-    await act(async () => root.render(<TextBlockRedactor blocks={source} {...{ noteId, onChange, deliver, drafts }} />))
+    await act(async () => root.render(<TextBlockRedactor blocks={source} {...{ noteId, onChange, deliver, storage }} />))
     expect(formatButton('Создать ссылку').disabled).toBe(true)
     const text = host.querySelector('p strong')!
     const textbox = await selectTextRange(text, 0, text, 'Документ'.length)
@@ -2172,7 +2182,8 @@ describe('TextBlockRedactor', () => {
       ...paragraph(secondId, ''), content: [{ type: 'link', href: 'https://example.test/old', content: label }],
     }
     let server = { ...link, noteId, position: 1 }
-    const drafts = createLocalDraftStore(memoryStorage())
+    const storage = memoryStorage()
+    const drafts = createLocalDraftStore(storage)
     const onChange = vi.fn()
     const updateBlock = vi.fn(async (_id: string, block: NoteDocument[number] & { noteId: string }) => {
       if (block.type !== 'paragraph') throw new Error('Expected a paragraph')
@@ -2180,7 +2191,7 @@ describe('TextBlockRedactor', () => {
     })
     const updateBlocksOperations = vi.fn(async () => undefined)
     const deliver = createRestDelivery({ updateBlock, updateBlocksOperations })
-    const renderNote = () => root.render(<TextBlockRedactor blocks={[before, server]} {...{ noteId, onChange, deliver, drafts }} />)
+    const renderNote = () => root.render(<TextBlockRedactor blocks={[before, server]} {...{ noteId, onChange, deliver, storage }} />)
     const reopen = async () => {
       await act(async () => root.unmount())
       root = createRoot(host)
@@ -2290,7 +2301,8 @@ describe('TextBlockRedactor', () => {
       ...original, content: [prefix, { type: 'link', href, content: [{ type: 'text', text: href, styles: {} }] }, suffix],
     }
     let server = { ...original, noteId, position: 1 }
-    const drafts = createLocalDraftStore(memoryStorage())
+    const storage = memoryStorage()
+    const drafts = createLocalDraftStore(storage)
     const onChange = vi.fn()
     const updateBlock = vi.fn(async (_id: string, block: NoteDocument[number] & { noteId: string }) => {
       if (block.type !== 'paragraph') throw new Error('Expected a paragraph')
@@ -2298,7 +2310,7 @@ describe('TextBlockRedactor', () => {
     })
     const updateBlocksOperations = vi.fn(async () => undefined)
     const deliver = createRestDelivery({ updateBlock, updateBlocksOperations })
-    const renderNote = () => root.render(<TextBlockRedactor blocks={[first, server]} {...{ noteId, onChange, deliver, drafts }} />)
+    const renderNote = () => root.render(<TextBlockRedactor blocks={[first, server]} {...{ noteId, onChange, deliver, storage }} />)
     const reopen = async () => {
       await act(async () => root.unmount())
       root = createRoot(host)
@@ -2449,7 +2461,8 @@ describe('TextBlockRedactor', () => {
       content: [{ type: 'text', text: 'Текст', styles: { textColor: 'future-ink', backgroundColor: '#112233' } }],
     }
     const noteId = 'saved-inline-colors'
-    const drafts = createLocalDraftStore(memoryStorage())
+    const storage = memoryStorage()
+    const drafts = createLocalDraftStore(storage)
     const onChange = vi.fn()
     let server = { ...source, noteId, position: 0 }
     const updateBlock = vi.fn(async (_id: string, block: typeof source & { noteId: string }) => {
@@ -2459,11 +2472,11 @@ describe('TextBlockRedactor', () => {
     const reopen = async () => {
       await act(async () => root.unmount())
       root = createRoot(host)
-      await act(async () => root.render(<TextBlockRedactor blocks={[server]} {...{ noteId, drafts, deliver, onChange }} />))
+      await act(async () => root.render(<TextBlockRedactor blocks={[server]} {...{ noteId, storage, deliver, onChange }} />))
     }
     prepareSelection()
     vi.useFakeTimers()
-    await act(async () => root.render(<TextBlockRedactor blocks={[server]} {...{ noteId, drafts, deliver, onChange }} />))
+    await act(async () => root.render(<TextBlockRedactor blocks={[server]} {...{ noteId, storage, deliver, onChange }} />))
     const legacy = host.querySelector<HTMLElement>('[data-tbr-color="textColor"]')!
     expect(legacy.style.color).toBe('')
     expect(legacy.getAttribute('data-tbr-color-value')).toBe('future-ink')
@@ -2591,13 +2604,14 @@ describe('TextBlockRedactor', () => {
     const title: HeadingBlock = {
       ...heading(secondId, 'Заголовок', 2), props: { ...heading(secondId, '', 2).props, textAlignment: 'justify' },
     }
-    const drafts = createLocalDraftStore(memoryStorage())
+    const storage = memoryStorage()
+    const drafts = createLocalDraftStore(storage)
     const updateBlock = vi.fn(async () => undefined)
     const updateBlocksOperations = vi.fn(async () => undefined)
     const deliver = createRestDelivery({ updateBlock, updateBlocksOperations })
     const onChange = vi.fn()
     const renderNote = (blocks: readonly unknown[], id = noteId) => root.render(
-      <TextBlockRedactor noteId={id} blocks={blocks} {...{ drafts, deliver, onChange }} />,
+      <TextBlockRedactor noteId={id} blocks={blocks} {...{ storage, deliver, onChange }} />,
     )
     const reopen = async (blocks: readonly unknown[], id = noteId) => {
       await act(async () => root.unmount())
@@ -2654,9 +2668,10 @@ describe('TextBlockRedactor', () => {
     const source = [item, next]
     const merged = [{ ...item, content: paragraph(firstId, 'ПунктАбзац').content }]
     const onChange = vi.fn<(document: NoteDocument) => void>()
-    const drafts = createLocalDraftStore(memoryStorage())
+    const storage = memoryStorage()
+    const drafts = createLocalDraftStore(storage)
     const deliver = vi.fn(async () => undefined)
-    await act(async () => root.render(<TextBlockRedactor noteId={noteId} blocks={source} {...{ onChange, drafts, deliver }} />))
+    await act(async () => root.render(<TextBlockRedactor noteId={noteId} blocks={source} {...{ onChange, storage, deliver }} />))
     const textbox = host.querySelector<HTMLElement & { editor: Editor }>('[role="textbox"]')!
     const { editor } = textbox
     const press = (key: string, ctrlKey = false) => act(async () => {
@@ -2865,7 +2880,8 @@ describe('TextBlockRedactor', () => {
     let serverBlock: NoteDocument[number] & { noteId: string; position: number; version: number } = {
       ...source, noteId, position: 0, version: 1,
     }
-    const drafts = createLocalDraftStore(memoryStorage())
+    const storage = memoryStorage()
+    const drafts = createLocalDraftStore(storage)
     const updateBlock = vi.fn(async (_id: string, block: NoteDocument[number] & { noteId: string }) => {
       serverBlock = { ...block, position: serverBlock.position, version: serverBlock.version + 1 }
       return serverBlock
@@ -2873,7 +2889,7 @@ describe('TextBlockRedactor', () => {
     const updateBlocksOperations = vi.fn(async () => undefined)
     const deliver = createRestDelivery({ updateBlock, updateBlocksOperations })
     const renderNote = (blocks: readonly unknown[]) => root.render(
-      <TextBlockRedactor blocks={blocks} {...{ noteId, drafts, deliver }} allowCodeBlockCreation={false} />,
+      <TextBlockRedactor blocks={blocks} {...{ noteId, storage, deliver }} allowCodeBlockCreation={false} />,
     )
     const reopen = async (blocks: readonly unknown[]) => {
       await act(async () => root.unmount())
@@ -2952,12 +2968,13 @@ describe('TextBlockRedactor', () => {
     ]
     const normalized = [paragraph(firstId, 'До'), divider(secondId), paragraph(thirdId, 'После')]
     const original = structuredClone(source)
-    const drafts = createLocalDraftStore(memoryStorage())
+    const storage = memoryStorage()
+    const drafts = createLocalDraftStore(storage)
     const deliver = vi.fn(async () => undefined)
     const onInitialDocument = vi.fn()
     const onChange = vi.fn()
     prepareSelection()
-    await act(async () => root.render(<TextBlockRedactor noteId="divider-server" blocks={source} drafts={drafts} deliver={deliver} onInitialDocument={onInitialDocument} onChange={onChange} />))
+    await act(async () => root.render(<TextBlockRedactor noteId="divider-server" blocks={source} storage={storage} deliver={deliver} onInitialDocument={onInitialDocument} onChange={onChange} />))
     const textbox = host.querySelector<HTMLElement>('[role="textbox"]')!
     expect([...textbox.querySelectorAll(':scope > [data-block-id]')].map(element => element.tagName.toLowerCase()))
       .toEqual(['p', 'hr', 'p'])
@@ -2987,13 +3004,14 @@ describe('TextBlockRedactor', () => {
   it('restores a divider and adjacent text from a draft against the server base', async () => {
     const server = [paragraph(firstId, 'До'), divider(secondId), paragraph(thirdId, 'После')]
     const restored = [paragraph(firstId, 'Правка'), divider(secondId), paragraph(thirdId, 'После')]
-    const drafts = createLocalDraftStore(memoryStorage())
+    const storage = memoryStorage()
+    const drafts = createLocalDraftStore(storage)
     const writeId = drafts.open('divider-draft').write(restored)
     const deliver = vi.fn(async () => undefined)
     const onInitialDocument = vi.fn()
     const onChange = vi.fn()
     vi.useFakeTimers()
-    await act(async () => root.render(<TextBlockRedactor noteId="divider-draft" blocks={server} drafts={drafts} deliver={deliver} onInitialDocument={onInitialDocument} onChange={onChange} />))
+    await act(async () => root.render(<TextBlockRedactor noteId="divider-draft" blocks={server} storage={storage} deliver={deliver} onInitialDocument={onInitialDocument} onChange={onChange} />))
     expect(renderedParagraphs()).toEqual([{ id: firstId, text: 'Правка' }, { id: thirdId, text: 'После' }])
     expect(host.querySelector('hr')?.getAttribute('data-block-id')).toBe(secondId)
     expect(onInitialDocument).toHaveBeenCalledExactlyOnceWith(restored)
@@ -3228,13 +3246,14 @@ describe('TextBlockRedactor', () => {
   it('restores a heading draft over a server paragraph and delivers the new type', async () => {
     const server = [paragraph(firstId, 'Текст')]
     const restored = [heading(firstId, 'Текст', 6)]
-    const drafts = createLocalDraftStore(memoryStorage())
+    const storage = memoryStorage()
+    const drafts = createLocalDraftStore(storage)
     drafts.open('heading-draft').write(restored)
     const onInitialDocument = vi.fn()
     const onChange = vi.fn()
     const deliver = vi.fn(async () => undefined)
     vi.useFakeTimers()
-    await act(async () => root.render(<TextBlockRedactor noteId="heading-draft" blocks={server} drafts={drafts} deliver={deliver} onInitialDocument={onInitialDocument} onChange={onChange} />))
+    await act(async () => root.render(<TextBlockRedactor noteId="heading-draft" blocks={server} storage={storage} deliver={deliver} onInitialDocument={onInitialDocument} onChange={onChange} />))
     expect(host.querySelector(`h6[data-block-id="${firstId}"]`)?.textContent).toBe('Текст')
     expect(blockTypeSelect().value).toBe('6')
     expect(onInitialDocument).toHaveBeenCalledExactlyOnceWith(restored)
@@ -3319,12 +3338,13 @@ describe('TextBlockRedactor', () => {
     const attachment = file(secondId, 'file-456', 'notes.txt', 'Reference')
     const source = [paragraph(firstId, 'Before'), { ...attachment, noteId: 'mixed-file', content: [], createdAt: 'server-only' }, paragraph(thirdId, 'After')]
     const normalized = [paragraph(firstId, 'Before'), attachment, paragraph(thirdId, 'After')]
-    const drafts = createLocalDraftStore(memoryStorage())
+    const storage = memoryStorage()
+    const drafts = createLocalDraftStore(storage)
     const onInitialDocument = vi.fn()
     const onChange = vi.fn()
     const deliver = vi.fn(async () => undefined)
     prepareSelection()
-    await act(async () => root.render(<TextBlockRedactor noteId="mixed-file" blocks={source} drafts={drafts} deliver={deliver} onInitialDocument={onInitialDocument} onChange={onChange} />))
+    await act(async () => root.render(<TextBlockRedactor noteId="mixed-file" blocks={source} storage={storage} deliver={deliver} onInitialDocument={onInitialDocument} onChange={onChange} />))
     expect(onInitialDocument).toHaveBeenCalledExactlyOnceWith(normalized)
     expect(host.textContent).toContain('notes.txt')
     expect(renderedParagraphs()).toEqual([{ id: firstId, text: 'Before' }, { id: thirdId, text: 'After' }])
@@ -3342,13 +3362,14 @@ describe('TextBlockRedactor', () => {
   it('restores a changed file block from the draft and delivers it without publishing an open edit', async () => {
     const server = [paragraph(firstId, 'Text'), file(secondId, 'file-789', 'old.pdf', 'Old caption')]
     const restored = [paragraph(firstId, 'Text'), file(secondId, 'file-789', 'new.pdf', 'New caption')]
-    const drafts = createLocalDraftStore(memoryStorage())
+    const storage = memoryStorage()
+    const drafts = createLocalDraftStore(storage)
     const writeId = drafts.open('restored-file').write(restored)
     const onInitialDocument = vi.fn()
     const onChange = vi.fn()
     const deliver = vi.fn(async () => undefined)
     vi.useFakeTimers()
-    await act(async () => root.render(<TextBlockRedactor noteId="restored-file" blocks={server} drafts={drafts} deliver={deliver} onInitialDocument={onInitialDocument} onChange={onChange} />))
+    await act(async () => root.render(<TextBlockRedactor noteId="restored-file" blocks={server} storage={storage} deliver={deliver} onInitialDocument={onInitialDocument} onChange={onChange} />))
     expect(host.textContent).toContain('new.pdf')
     expect(host.textContent).toContain('New caption')
     expect(host.textContent).not.toContain('old.pdf')
@@ -3399,7 +3420,8 @@ describe('TextBlockRedactor', () => {
   it('writes an image command to draft immediately, restores after reopening, then PUTs and clears it', async () => {
     const source = [paragraph(firstId, 'До'), image(secondId), paragraph(thirdId, 'После')]
     const restored = [paragraph(firstId, 'До'), image(secondId, 'file-123'), paragraph(thirdId, 'После')]
-    const drafts = createLocalDraftStore(memoryStorage())
+    const storage = memoryStorage()
+    const drafts = createLocalDraftStore(storage)
     const updateBlock = vi.fn(async () => {})
     const updateBlocksOperations = vi.fn(async () => {})
     const deliver = createRestDelivery({ updateBlock, updateBlocksOperations })
@@ -3407,7 +3429,7 @@ describe('TextBlockRedactor', () => {
     const onChange = vi.fn()
     vi.useFakeTimers()
 
-    await act(async () => root.render(<TextBlockRedactor noteId="image-restore" blocks={source} drafts={drafts} deliver={deliver} onInitialDocument={onInitialDocument} onChange={onChange} resolveImageSrc={fileId => `/files/${fileId}`} />))
+    await act(async () => root.render(<TextBlockRedactor noteId="image-restore" blocks={source} storage={storage} deliver={deliver} onInitialDocument={onInitialDocument} onChange={onChange} resolveImageSrc={fileId => `/files/${fileId}`} />))
     expect(onInitialDocument).toHaveBeenCalledExactlyOnceWith(source)
     expect(onChange).not.toHaveBeenCalled()
     expect(drafts.read('image-restore')).toEqual([])
@@ -3420,12 +3442,12 @@ describe('TextBlockRedactor', () => {
     const writeId = drafts.read('image-restore')[0].writeId
     expect(drafts.read('image-restore')[0]).toMatchObject({ writeId, document: restored })
 
-    await act(async () => root.render(<TextBlockRedactor noteId="other-note" blocks={[paragraph(firstId, 'Другая')]} drafts={drafts} deliver={deliver} />))
+    await act(async () => root.render(<TextBlockRedactor noteId="other-note" blocks={[paragraph(firstId, 'Другая')]} storage={storage} deliver={deliver} />))
     await flushDebounce()
     expect(updateBlock).not.toHaveBeenCalled()
     expect(drafts.read('image-restore')[0]).toMatchObject({ writeId, document: restored })
 
-    await act(async () => root.render(<TextBlockRedactor noteId="image-restore" blocks={source} drafts={drafts} deliver={deliver} onInitialDocument={onInitialDocument} onChange={onChange} resolveImageSrc={fileId => `/files/${fileId}`} />))
+    await act(async () => root.render(<TextBlockRedactor noteId="image-restore" blocks={source} storage={storage} deliver={deliver} onInitialDocument={onInitialDocument} onChange={onChange} resolveImageSrc={fileId => `/files/${fileId}`} />))
     expect(host.querySelector('img')?.getAttribute('src')).toBe('/files/file-123')
     expect(onInitialDocument).toHaveBeenNthCalledWith(2, restored)
     expect(onChange).toHaveBeenCalledTimes(1)
@@ -3468,7 +3490,7 @@ describe('TextBlockRedactor', () => {
     const onInitialDocument = vi.fn()
     const renderAtHeight = (height: number) => root.render(
       <div style={{ height }}>
-        <TextBlockRedactor noteId={noteId} blocks={source} drafts={drafts}
+        <TextBlockRedactor noteId={noteId} blocks={source} storage={storage}
           deliver={withDelivery ? deliver : undefined} onChange={onChange} onInitialDocument={onInitialDocument} />
       </div>,
     )
@@ -3627,7 +3649,8 @@ describe('TextBlockRedactor', () => {
   it('opens an injected draft, publishes it once, and sends its difference from server blocks', async () => {
     const source = [paragraph(firstId, 'Привет')]
     const restored = [paragraph(firstId, 'Привет Мир')]
-    const drafts = createLocalDraftStore(memoryStorage())
+    const storage = memoryStorage()
+    const drafts = createLocalDraftStore(storage)
     const writeId = drafts.open('restored').write(restored)
     const updateBlock = vi.fn(async () => {})
     const updateBlocksOperations = vi.fn(async () => {})
@@ -3643,7 +3666,7 @@ describe('TextBlockRedactor', () => {
     const onChange = vi.fn()
     vi.useFakeTimers()
 
-    await act(async () => root.render(<TextBlockRedactor noteId="restored" blocks={source} drafts={drafts} deliver={deliver} onInitialDocument={onInitialDocument} onChange={onChange} />))
+    await act(async () => root.render(<TextBlockRedactor noteId="restored" blocks={source} storage={storage} deliver={deliver} onInitialDocument={onInitialDocument} onChange={onChange} />))
     expect(renderedParagraphs()).toEqual([{ id: firstId, text: 'Привет Мир' }])
     expect(onInitialDocument).toHaveBeenCalledTimes(1)
     expect(published).toEqual(restored)
@@ -3661,12 +3684,13 @@ describe('TextBlockRedactor', () => {
   })
 
   it('coalesces an edit made before the restored draft is sent', async () => {
-    const drafts = createLocalDraftStore(memoryStorage())
+    const storage = memoryStorage()
+    const drafts = createLocalDraftStore(storage)
     drafts.open('coalesce').write([paragraph(firstId, 'Привет Мир')])
     const deliver = vi.fn(async () => {})
     prepareSelection()
     vi.useFakeTimers()
-    await act(async () => root.render(<TextBlockRedactor noteId="coalesce" blocks={[paragraph(firstId, 'Привет')]} drafts={drafts} deliver={deliver} />))
+    await act(async () => root.render(<TextBlockRedactor noteId="coalesce" blocks={[paragraph(firstId, 'Привет')]} storage={storage} deliver={deliver} />))
     await act(async () => { await vi.advanceTimersByTimeAsync(700) })
     await pasteIntoParagraph(0, 'Привет Мир!')
     expect(drafts.read('coalesce')[0].document).toEqual([paragraph(firstId, 'Привет Мир!')])
@@ -3677,12 +3701,13 @@ describe('TextBlockRedactor', () => {
   })
 
   it('restores an empty draft over server text and sends the deletion', async () => {
-    const drafts = createLocalDraftStore(memoryStorage())
+    const storage = memoryStorage()
+    const drafts = createLocalDraftStore(storage)
     drafts.open('deleted').write([])
     const onInitialDocument = vi.fn()
     const deliver = vi.fn(async () => {})
     vi.useFakeTimers()
-    await act(async () => root.render(<TextBlockRedactor noteId="deleted" blocks={[paragraph(firstId, 'Привет')]} drafts={drafts} deliver={deliver} onInitialDocument={onInitialDocument} />))
+    await act(async () => root.render(<TextBlockRedactor noteId="deleted" blocks={[paragraph(firstId, 'Привет')]} storage={storage} deliver={deliver} onInitialDocument={onInitialDocument} />))
     expect(renderedParagraphs()).toHaveLength(1)
     expect(renderedParagraphs()[0].text).toBe('')
     expect(onInitialDocument).toHaveBeenCalledExactlyOnceWith([])
@@ -3710,14 +3735,15 @@ describe('TextBlockRedactor', () => {
   })
 
   it('sends a restored draft once when StrictMode replays effects', async () => {
-    const drafts = createLocalDraftStore(memoryStorage())
+    const storage = memoryStorage()
+    const drafts = createLocalDraftStore(storage)
     drafts.open('strict-restored').write([paragraph(firstId, 'Привет Мир')])
     const onInitialDocument = vi.fn()
     const onChange = vi.fn()
     const deliver = vi.fn(async () => {})
     vi.useFakeTimers()
     await act(async () => root.render(
-      <StrictMode><TextBlockRedactor noteId="strict-restored" blocks={[paragraph(firstId, 'Привет')]} drafts={drafts} deliver={deliver} onInitialDocument={onInitialDocument} onChange={onChange} /></StrictMode>,
+      <StrictMode><TextBlockRedactor noteId="strict-restored" blocks={[paragraph(firstId, 'Привет')]} storage={storage} deliver={deliver} onInitialDocument={onInitialDocument} onChange={onChange} /></StrictMode>,
     ))
     expect(onInitialDocument).toHaveBeenCalledExactlyOnceWith([paragraph(firstId, 'Привет Мир')])
     expect(onChange).not.toHaveBeenCalled()
@@ -3728,14 +3754,15 @@ describe('TextBlockRedactor', () => {
   })
 
   it('cancels the restored draft timer when another note opens', async () => {
-    const drafts = createLocalDraftStore(memoryStorage())
+    const storage = memoryStorage()
+    const drafts = createLocalDraftStore(storage)
     const restored = [paragraph(firstId, 'Привет Мир')]
     drafts.open('old-restored').write(restored)
     const deliver = vi.fn(async () => {})
     vi.useFakeTimers()
-    await act(async () => root.render(<TextBlockRedactor noteId="old-restored" blocks={[paragraph(firstId, 'Привет')]} drafts={drafts} deliver={deliver} />))
+    await act(async () => root.render(<TextBlockRedactor noteId="old-restored" blocks={[paragraph(firstId, 'Привет')]} storage={storage} deliver={deliver} />))
     await act(async () => { await vi.advanceTimersByTimeAsync(500) })
-    await act(async () => root.render(<TextBlockRedactor noteId="new-note" blocks={[paragraph(secondId, 'Новая')]} drafts={drafts} deliver={deliver} />))
+    await act(async () => root.render(<TextBlockRedactor noteId="new-note" blocks={[paragraph(secondId, 'Новая')]} storage={storage} deliver={deliver} />))
     expect(renderedParagraphs()).toEqual([{ id: secondId, text: 'Новая' }])
     await flushDebounce()
     expect(deliver).not.toHaveBeenCalled()
@@ -3743,26 +3770,36 @@ describe('TextBlockRedactor', () => {
   })
 
   it('keeps local editing independent of the draft store', async () => {
-    const drafts = createLocalDraftStore(memoryStorage())
+    const storage = memoryStorage()
+    const drafts = createLocalDraftStore(storage)
     drafts.open('local-only').write([paragraph(firstId, 'Локально')])
-    const read = vi.spyOn(drafts, 'read')
-    await act(async () => root.render(<TextBlockRedactor noteId="local-only" blocks={[paragraph(firstId, 'Сервер')]} drafts={drafts} />))
+    const read = vi.spyOn(storage, 'getItem')
+    const write = vi.spyOn(storage, 'setItem')
+    const remove = vi.spyOn(storage, 'removeItem')
+    prepareSelection()
+    await act(async () => root.render(<TextBlockRedactor noteId="local-only" blocks={[paragraph(firstId, 'Сервер')]} storage={storage} />))
     expect(renderedParagraphs()).toEqual([{ id: firstId, text: 'Сервер' }])
+    await pasteIntoParagraph(0, 'Локальная правка')
+    expect(renderedParagraphs()).toEqual([{ id: firstId, text: 'Локальная правка' }])
     expect(read).not.toHaveBeenCalled()
+    expect(write).not.toHaveBeenCalled()
+    expect(remove).not.toHaveBeenCalled()
   })
 
   it('reports a draft read error and opens the server blocks', async () => {
     const failure = new Error('storage denied')
-    const drafts: DraftStore = {
-      open: () => ({ write: () => 'unused', clear: () => {} }),
-      read: () => { throw failure },
+    const storage = {
+      ...memoryStorage(),
+      getItem: () => { throw failure },
     }
+    const browserAccess = vi.spyOn(globalThis, 'localStorage', 'get')
     const onIssue = vi.fn()
     const deliver = vi.fn(async () => {})
-    await act(async () => root.render(<TextBlockRedactor noteId="unavailable" blocks={[paragraph(firstId, 'Сервер')]} drafts={drafts} deliver={deliver} onIssue={onIssue} />))
+    await act(async () => root.render(<TextBlockRedactor noteId="unavailable" blocks={[paragraph(firstId, 'Сервер')]} storage={storage} deliver={deliver} onIssue={onIssue} />))
     expect(renderedParagraphs()).toEqual([{ id: firstId, text: 'Сервер' }])
     expect(onIssue).toHaveBeenCalledExactlyOnceWith({ kind: 'storage', error: failure })
     expect(deliver).not.toHaveBeenCalled()
+    expect(browserAccess).not.toHaveBeenCalled()
   })
 
   it('creates the editor-assigned paragraph from an empty server document after the pause', async () => {
@@ -3773,7 +3810,7 @@ describe('TextBlockRedactor', () => {
     const deliver = createRestDelivery({ updateBlock, updateBlocksOperations })
     prepareSelection()
     {
-      await act(async () => root.render(<TextBlockRedactor noteId="empty-note" blocks={source} drafts={drafts} deliver={deliver} />))
+      await act(async () => root.render(<TextBlockRedactor noteId="empty-note" blocks={source} deliver={deliver} />))
       const editorId = renderedParagraphs()[0].id
       expect(editorId).toBeTruthy()
       expect(editorId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i)
@@ -3818,7 +3855,7 @@ describe('TextBlockRedactor', () => {
     const deliver = createRestDelivery({ updateBlock, updateBlocksOperations })
     prepareSelection()
     {
-      await act(async () => root.render(<TextBlockRedactor noteId="ten-blocks" blocks={source} drafts={createLocalDraftStore(window.localStorage)} deliver={deliver} />))
+      await act(async () => root.render(<TextBlockRedactor noteId="ten-blocks" blocks={source} storage={window.localStorage} deliver={deliver} />))
       vi.useFakeTimers()
       await pasteIntoParagraph(1, 'Новый 2')
       await pasteIntoParagraph(5, 'Новый 6')
@@ -3869,17 +3906,18 @@ describe('TextBlockRedactor', () => {
     expect(source).toEqual([paragraph(firstId, 'Исходный')])
   })
 
-  it('uses injected drafts ahead of browser storage and cancels a pending send on note switch and unmount', async () => {
-    const drafts = createLocalDraftStore(memoryStorage())
+  it('uses the supplied storage and cancels a pending send on note switch and unmount', async () => {
+    const storage = memoryStorage()
+    const drafts = createLocalDraftStore(storage)
     const deliver = vi.fn(async () => {})
     prepareSelection()
-    await act(async () => root.render(<TextBlockRedactor noteId="one" blocks={[paragraph(firstId, 'Один')]} drafts={drafts} deliver={deliver} />))
+    await act(async () => root.render(<TextBlockRedactor noteId="one" blocks={[paragraph(firstId, 'Один')]} storage={storage} deliver={deliver} />))
     vi.useFakeTimers()
     await pasteIntoParagraph(0, 'Правка один')
     expect(drafts.read('one')[0].document).toEqual([paragraph(firstId, 'Правка один')])
     expect(window.localStorage.length).toBe(0)
 
-    await act(async () => root.render(<TextBlockRedactor noteId="two" blocks={[paragraph(secondId, 'Два')]} drafts={drafts} deliver={deliver} />))
+    await act(async () => root.render(<TextBlockRedactor noteId="two" blocks={[paragraph(secondId, 'Два')]} storage={storage} deliver={deliver} />))
     expect(renderedParagraphs()).toEqual([{ id: secondId, text: 'Два' }])
     await flushDebounce()
     expect(deliver).not.toHaveBeenCalled()
@@ -3893,7 +3931,8 @@ describe('TextBlockRedactor', () => {
   })
 
   it('ignores a late confirmation from the closed note while the new note keeps its draft', async () => {
-    const drafts = createLocalDraftStore(memoryStorage())
+    const storage = memoryStorage()
+    const drafts = createLocalDraftStore(storage)
     let confirmOld!: () => void
     const deliver = vi.fn((noteId: string) => noteId === 'old'
       ? new Promise<void>(resolve => { confirmOld = resolve })
@@ -3901,13 +3940,13 @@ describe('TextBlockRedactor', () => {
     const onChange = vi.fn()
     const onIssue = vi.fn()
     prepareSelection()
-    await act(async () => root.render(<TextBlockRedactor noteId="old" blocks={[paragraph(firstId, 'Старый')]} drafts={drafts} deliver={deliver} onChange={onChange} onIssue={onIssue} />))
+    await act(async () => root.render(<TextBlockRedactor noteId="old" blocks={[paragraph(firstId, 'Старый')]} storage={storage} deliver={deliver} onChange={onChange} onIssue={onIssue} />))
     vi.useFakeTimers()
     await pasteIntoParagraph(0, 'Отправлено')
     await flushDebounce()
     expect(deliver).toHaveBeenCalledExactlyOnceWith('old', { kind: 'edit', block: paragraph(firstId, 'Отправлено') })
 
-    await act(async () => root.render(<TextBlockRedactor noteId="new" blocks={[paragraph(secondId, 'Новый')]} drafts={drafts} deliver={deliver} onChange={onChange} onIssue={onIssue} />))
+    await act(async () => root.render(<TextBlockRedactor noteId="new" blocks={[paragraph(secondId, 'Новый')]} storage={storage} deliver={deliver} onChange={onChange} onIssue={onIssue} />))
     await pasteIntoParagraph(0, 'Новая правка')
     const newDraft = [paragraph(secondId, 'Новая правка')]
     expect(drafts.read('new')[0].document).toEqual(newDraft)
@@ -3923,14 +3962,15 @@ describe('TextBlockRedactor', () => {
 
   it('forwards the original storage error without interrupting editing or delivery', async () => {
     const failure = new Error('storage denied')
-    const drafts: DraftStore = {
-      open: () => ({ write: () => { throw failure }, clear: () => {} }),
-      read: () => [],
+    const storage = {
+      ...memoryStorage(),
+      setItem: () => { throw failure },
     }
+    const browserAccess = vi.spyOn(globalThis, 'localStorage', 'get')
     const deliver = vi.fn(async () => {})
     const onIssue = vi.fn()
     prepareSelection()
-    await act(async () => root.render(<TextBlockRedactor noteId="storage" blocks={[paragraph(firstId, 'До')]} drafts={drafts} deliver={deliver} onIssue={onIssue} />))
+    await act(async () => root.render(<TextBlockRedactor noteId="storage" blocks={[paragraph(firstId, 'До')]} storage={storage} deliver={deliver} onIssue={onIssue} />))
     vi.useFakeTimers()
     await pasteIntoParagraph(0, 'После')
     expect(renderedParagraphs()).toEqual([{ id: firstId, text: 'После' }])
@@ -3938,6 +3978,7 @@ describe('TextBlockRedactor', () => {
     expect(onIssue.mock.calls[0][0].error).toBe(failure)
     await flushDebounce()
     expect(deliver).toHaveBeenCalledTimes(1)
+    expect(browserAccess).not.toHaveBeenCalled()
   })
 
   it('sends a corrected edit after a rejected delivery and the ordinary debounce', async () => {
