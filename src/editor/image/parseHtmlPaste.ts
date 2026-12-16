@@ -1,4 +1,4 @@
-import { readImageSourceUrl } from './sourceUrl'
+import { readAttachmentSourceUrl } from '../attachments/sourceUrl'
 
 export type HtmlPastePart =
   | { type: 'text'; text: string }
@@ -45,7 +45,7 @@ export function parseHtmlPaste(html: string, document: Document): HtmlPastePart[
     const tag = element.localName
     if (ignored.has(tag)) return
     if (tag === 'img') {
-      const sourceUrl = readImageSourceUrl(element.getAttribute('src'))
+      const sourceUrl = readAttachmentSourceUrl(element.getAttribute('src'))
       if (sourceUrl) {
         flushText()
         parts.push({ type: 'image', sourceUrl })

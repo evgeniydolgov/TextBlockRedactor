@@ -1,24 +1,7 @@
-.block {
-  margin-block: 0.5rem;
-  padding: 0.5rem 0.75rem;
+.file {
+  display: block;
+  padding: 0.35rem 0.5rem;
   border: 1px solid var(--tbr-border);
   border-radius: 6px;
   background: var(--tbr-surface-muted);
-  overflow-wrap: anywhere;
-}
-
-.caption {
-  margin-block-start: 0.25rem;
-  color: var(--tbr-text-muted);
-  font-size: 0.875em;
-  white-space: pre-wrap;
-}
-
-.status {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0.5rem;
-  margin-block-start: 0.25rem;
-  font-size: 0.875em;
 }

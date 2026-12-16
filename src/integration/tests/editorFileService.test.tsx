@@ -6,6 +6,7 @@ import { Plugin } from '@tiptap/pm/state'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { CodeBlock, FileBlock, ImageBlock, NoteBlock, NoteDocument, ParagraphBlock } from '../../editor'
+import { insertBlock } from '../../editor/blockType/insertBlock'
 import { createLocalDraftStore, type DeliverBlocks } from '../../transfer'
 import { TextBlockRedactor, type EditorFileService } from '../index'
 
@@ -194,7 +195,290 @@ async function removeFile(blockId: string) {
   await act(async () => { editor().commands.deleteRange({ from: position, to: position + 1 }) })
 }
 
+function attachmentButton(label: string, scope: ParentNode = host) {
+  const button = [...scope.querySelectorAll<HTMLButtonElement>('button')]
+    .find(button => (button.getAttribute('aria-label') ?? button.textContent?.trim()) === label)
+  expect(button, label).toBeDefined()
+  return button!
+}
+
+async function clickAttachment(label: string, scope?: ParentNode) {
+  await act(async () => { attachmentButton(label, scope).click() })
+}
+
+function attachmentPanel() {
+  return host.querySelector<HTMLElement>('[role="dialog"]')!
+}
+
+async function keyOn(target: Element, key: string, ctrlKey = false) {
+  await act(async () => { target.dispatchEvent(new KeyboardEvent('keydown', { key, ctrlKey, bubbles: true, cancelable: true })) })
+}
+
+async function selectAttachmentFile(file?: File) {
+  const input = attachmentPanel().querySelector('input[type="file"]')!
+  Object.defineProperty(input, 'files', { configurable: true, value: file ? [file] : [] })
+  await act(async () => { input.dispatchEvent(new Event('change', { bubbles: true })) })
+}
+
+async function submitAttachmentInput(value: string) {
+  const input = attachmentPanel().querySelector<HTMLInputElement>('input:not([type="file"])')!
+  const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
+  await act(async () => {
+    setValue.call(input, value)
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  // JSDOM does not perform native form submission from a synthesized Enter.
+  await act(async () => { input.form!.requestSubmit() })
+}
+
 describe('EditorFileService through TextBlockRedactor', () => {
+  it.each([
+    ['image', 'Добавить изображение', clipboardFile('local.png')],
+    ['file', 'Добавить файл', pdfFile('local.pdf')],
+  ] as const)('chooses and uploads a local %s to an already confirmed block', async (type, label, file) => {
+    const block = type === 'image' ? image(firstId, '') : { ...attachment(firstId, ''), props: { url: '' } }
+    const pending = deferred<{ id: string }>()
+    const { fileService, upload } = service(vi.fn((_file: File) => pending.promise))
+    const onChange = vi.fn<(document: NoteDocument) => void>()
+    const deliver = vi.fn<DeliverBlocks>(async () => undefined)
+    await act(async () => root.render(<TextBlockRedactor noteId="choose-local" blocks={[block]}
+      fileService={fileService} deliver={deliver} onChange={onChange} />))
+    const trigger = attachmentButton(label)
+    await clickAttachment(label)
+    const panel = attachmentPanel()
+    expect(document.activeElement).toBe(attachmentButton('Загрузить', panel))
+    const input = panel.querySelector<HTMLInputElement>('input[type="file"]')!
+    expect(input.accept).toBe(type === 'image' ? 'image/*' : '')
+    expect(input.multiple).toBe(false)
+    const picker = vi.spyOn(input, 'click').mockImplementation(() => undefined)
+    await clickAttachment('Выбрать файл', panel)
+    expect(picker).toHaveBeenCalledOnce()
+    await selectAttachmentFile()
+    expect(onChange).not.toHaveBeenCalled()
+    expect(upload).not.toHaveBeenCalled()
+    await keyOn(document.activeElement!, 'Escape')
+    expect(attachmentPanel()).toBeNull()
+    expect(document.activeElement).toBe(trigger)
+
+    await clickAttachment(label)
+    if (type === 'image') {
+      await selectAttachmentFile(pdfFile())
+      expect(host.textContent).toContain('Выберите файл изображения.')
+      expect(upload).not.toHaveBeenCalled()
+      await clickAttachment(label)
+    }
+    await selectAttachmentFile(file)
+    await act(async () => { await vi.waitFor(() => expect(upload).toHaveBeenCalledExactlyOnceWith(file)) })
+    expect(onChange).not.toHaveBeenCalled()
+    expect(deliver).not.toHaveBeenCalled()
+    await act(async () => { pending.resolve({ id: 'from-picker' }) })
+    expect(onChange).toHaveBeenCalledExactlyOnceWith([{
+      ...block, props: { ...block.props, url: 'from-picker', ...(type === 'file' && { name: file.name }) },
+    }])
+    expect(attachmentPanel()).toBeNull()
+  })
+
+  it('waits for confirmation of a new empty block before importing an image via the URL adapter', async () => {
+    const saving = deferred<void>()
+    const uploading = deferred<string>()
+    const uploadImage = vi.fn(() => uploading.promise)
+    const onChange = vi.fn<(document: NoteDocument) => void>()
+    const deliver = vi.fn<DeliverBlocks>(() => saving.promise)
+    vi.useFakeTimers()
+    await act(async () => root.render(<TextBlockRedactor noteId="typed-image" blocks={[paragraph()]}
+      deliver={deliver} uploadImage={uploadImage} onChange={onChange} />))
+    await act(async () => { insertBlock(editor().view, 'image', firstId) })
+    await clickAttachment('Добавить изображение')
+    expect(attachmentButton('Загрузить', attachmentPanel()).disabled).toBe(true)
+    expect(document.activeElement).toBe(attachmentButton('По ссылке', attachmentPanel()))
+    await submitAttachmentInput('relative.png')
+    expect(attachmentPanel().textContent).toContain('Введите полный адрес HTTP или HTTPS')
+    await submitAttachmentInput(source)
+    expect(attachmentPanel()).toBeNull()
+    expect(host.textContent).toContain('Ожидает сохранения')
+    expect(onChange).toHaveBeenCalledOnce()
+    expect(uploadImage).not.toHaveBeenCalled()
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(JSON.parse(localStorage.getItem('text-block-redactor:image-sources:typed-image')!)).toEqual([[firstId, source]])
+    await advance()
+    expect(uploadImage).not.toHaveBeenCalled()
+    await act(async () => { saving.resolve() })
+    expect(uploadImage).toHaveBeenCalledExactlyOnceWith(source, { signal: expect.any(AbortSignal) })
+    await act(async () => { uploading.resolve('typed-id') })
+    expect(onChange).toHaveBeenLastCalledWith([{ id: firstId, type: 'image', props: { url: 'typed-id' }, children: [] }])
+  })
+
+  it('retries a file URL import and restores its typed source after switching notes', async () => {
+    const remote = 'https://example.test/Annual%20report.pdf'
+    const pending = deferred<{ id: string }>()
+    const uploadImage = vi.fn()
+    const { fileService, upload } = service(vi.fn((_file: File) => pending.promise))
+    const onChange = vi.fn<(document: NoteDocument) => void>()
+    const deliver = vi.fn<DeliverBlocks>(async () => undefined)
+    const block = { ...attachment(firstId, ''), props: { url: '' } }
+    const render = (noteId: string) => act(async () => root.render(<TextBlockRedactor {...{ noteId, fileService, uploadImage, onChange, deliver }}
+      blocks={noteId === 'typed-file' ? [block] : [paragraph()]} />))
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 404 }))
+    const pdf = () => new Response(new Uint8Array([37, 80, 68, 70]), { headers: { 'content-type': 'application/pdf' } })
+    fetchMock.mockImplementation(async () => pdf())
+    await render('typed-file')
+    await clickAttachment('Добавить файл')
+    await keyOn(document.activeElement!, 'ArrowRight')
+    expect(document.activeElement).toBe(attachmentButton('По ссылке', attachmentPanel()))
+    await submitAttachmentInput(remote)
+    expect(host.textContent).toContain('Не удалось загрузить файл')
+    expect(upload).not.toHaveBeenCalled()
+    expect(JSON.parse(localStorage.getItem('text-block-redactor:image-sources:typed-file')!)).toEqual([[firstId, remote, 'file']])
+    await clickAttachment('Повторить')
+    expect(upload).toHaveBeenCalledOnce()
+    expect(upload.mock.calls[0][0]).toMatchObject({ name: 'Annual report.pdf', type: 'application/pdf', size: 4 })
+    expect(uploadImage).not.toHaveBeenCalled()
+    await render('other')
+    await act(async () => { pending.resolve({ id: 'copied-pdf' }) })
+    expect(onChange).not.toHaveBeenCalled()
+    await render('typed-file')
+    expect(fetchMock).toHaveBeenCalledTimes(3)
+    expect(upload).toHaveBeenCalledTimes(2)
+    expect(onChange).toHaveBeenCalledExactlyOnceWith([{ ...block, props: { url: 'copied-pdf', name: 'Annual report.pdf' } }])
+    expect(JSON.stringify(onChange.mock.lastCall)).not.toContain(remote)
+  })
+
+  it('allows a new attempt in the same file block after its source could not be stored', async () => {
+    const values = new Map<string, string>()
+    const setItem = vi.fn((key: string, value: string) => { values.set(key, value) })
+      .mockImplementationOnce(() => { throw new Error('quota') })
+    const imageSourceStorage = {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem,
+      removeItem: (key: string) => { values.delete(key) },
+    }
+    const { fileService, upload } = service()
+    const onChange = vi.fn<(document: NoteDocument) => void>()
+    const block = attachment(firstId, '', 'Keep this filename')
+    await act(async () => root.render(<TextBlockRedactor noteId="panel-store-retry" blocks={[block]}
+      fileService={fileService} deliver={vi.fn<DeliverBlocks>(async () => undefined)} imageSourceStorage={imageSourceStorage} onChange={onChange} />))
+    await clickAttachment('Добавить файл')
+    await clickAttachment('По ссылке', attachmentPanel())
+    await submitAttachmentInput('https://example.test/file.pdf')
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain('Не удалось сохранить источник вложения')
+    expect(onChange).not.toHaveBeenCalled()
+    expect(fetchMock).not.toHaveBeenCalled()
+    await clickAttachment('Повторить')
+    expect(upload).toHaveBeenCalledOnce()
+    expect(onChange).toHaveBeenCalledExactlyOnceWith([{ ...block, props: { ...block.props, url: 'uploaded' } }])
+  })
+
+  it.each([
+    { ...image(firstId, 'saved-image'), props: { url: 'saved-image', caption: 'Старая подпись', name: 'image.png', width: 640 } },
+    { ...attachment(firstId, 'saved-file'), props: { url: 'saved-file', caption: 'Старая подпись', name: 'document.pdf' } },
+  ])('edits the $type caption, downloads in preview, and undoes separate edits', async block => {
+    const blob = new Blob(['download'])
+    const { fileService, download } = service(undefined, vi.fn(async (_id: string) => blob))
+    const onChange = vi.fn<(document: NoteDocument) => void>()
+    const deliver = vi.fn<DeliverBlocks>(async () => undefined)
+    const resolveImageSrc = () => '/preview.png'
+    const blocks = [block, { ...paragraph('Рядом'), id: secondId }]
+    const render = (editable: boolean) => act(async () => root.render(<TextBlockRedactor noteId="attachment-actions"
+      {...{ blocks, fileService, deliver, onChange, resolveImageSrc, editable }} />))
+    const clicks: Array<{ name: string; href: string }> = []
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      clicks.push({ name: this.download, href: this.href })
+    })
+    vi.useFakeTimers()
+    await render(false)
+    expect(attachmentButton('Скачать').disabled).toBe(false)
+    expect(host.querySelector('button[aria-label="Подпись"], button[aria-label="Удалить блок"]')).toBeNull()
+    await clickAttachment('Скачать')
+    expect(download).toHaveBeenCalledExactlyOnceWith(block.props.url)
+    expect(createUrl).toHaveBeenCalledExactlyOnceWith(blob)
+    expect(clicks).toEqual([{ name: block.props.name, href: 'blob:test-1' }])
+    await act(async () => { await vi.advanceTimersByTimeAsync(0) })
+    expect(revokeUrl).toHaveBeenCalledExactlyOnceWith('blob:test-1')
+    expect(onChange).not.toHaveBeenCalled()
+    expect(deliver).not.toHaveBeenCalled()
+
+    await render(true)
+    const scope = host.querySelector(`[data-block-id="${firstId}"]`)!
+    const trigger = attachmentButton('Подпись', scope)
+    await clickAttachment('Подпись', scope)
+    const field = attachmentPanel().querySelector<HTMLInputElement>('input')!
+    expect(field.value).toBe('Старая подпись')
+    expect(document.activeElement).toBe(field)
+    await keyOn(field, 'Escape')
+    expect(document.activeElement).toBe(trigger)
+    expect(onChange).not.toHaveBeenCalled()
+    await clickAttachment('Подпись', scope)
+    await submitAttachmentInput('Новая подпись')
+    const updated = { ...block, props: { ...block.props, caption: 'Новая подпись' } }
+    expect(onChange).toHaveBeenCalledExactlyOnceWith([updated, blocks[1]])
+    expect(scope.textContent).toContain('Новая подпись')
+    expect(document.activeElement).toBe(trigger)
+    await clickAttachment('Удалить блок', scope)
+    expect(onChange).toHaveBeenLastCalledWith([blocks[1]])
+    await keyOn(editor().view.dom, 'z', true)
+    expect(onChange).toHaveBeenLastCalledWith([updated, blocks[1]])
+    await keyOn(editor().view.dom, 'z', true)
+    expect(onChange).toHaveBeenLastCalledWith(blocks)
+  })
+
+  it('shows a service download failure without modifying the block or its draft', async () => {
+    const { fileService, download } = service(undefined, vi.fn(async (_id: string): Promise<Blob> => { throw new Error('unavailable') }))
+    const onChange = vi.fn()
+    const deliver = vi.fn<DeliverBlocks>(async () => undefined)
+    await act(async () => root.render(<TextBlockRedactor noteId="attachment-download-failed" blocks={[attachment(firstId, 'file-id')]}
+      {...{ fileService, onChange, deliver }} />))
+    await clickAttachment('Скачать')
+    expect(host.querySelector('[role="alert"]')?.textContent).toBe('Не удалось скачать вложение.')
+    expect(download).toHaveBeenCalledExactlyOnceWith('file-id')
+    expect(createUrl).not.toHaveBeenCalled()
+    expect(attachmentButton('Скачать').disabled).toBe(false)
+    expect(onChange).not.toHaveBeenCalled()
+    expect(deliver).not.toHaveBeenCalled()
+    expect(createLocalDraftStore(localStorage).read('attachment-download-failed')).toEqual([])
+  })
+
+  it('discards a late explicit download if its block was deleted', async () => {
+    const pending = deferred<Blob>()
+    const { fileService, download } = service(undefined, vi.fn((_id: string) => pending.promise))
+    const save = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined)
+    await act(async () => root.render(<TextBlockRedactor noteId="late-explicit-download" fileService={fileService}
+      blocks={[paragraph(), attachment(secondId, 'saved-file')]} />))
+    await clickAttachment('Скачать')
+    await clickAttachment('Удалить блок')
+    await act(async () => { pending.resolve(new Blob(['old'])) })
+    expect(download).toHaveBeenCalledExactlyOnceWith('saved-file')
+    expect(save).not.toHaveBeenCalled()
+    expect(createUrl).not.toHaveBeenCalled()
+  })
+
+  it.each(['light', 'dark'] as const)('clamps both attachment panels to the scrolling viewport in the %s theme', async theme => {
+    const { fileService } = service()
+    await act(async () => root.render(<TextBlockRedactor noteId="attachment-placement" blocks={[image(firstId, ''), attachment(secondId, 'file-id')]}
+      theme={theme} fileService={fileService} deliver={vi.fn<DeliverBlocks>(async () => undefined)} />))
+    const area = host.querySelector<HTMLElement>('[data-tbr-theme]')!
+    const viewport = host.querySelector<HTMLElement>('[data-tbr-editor-viewport]')!
+    vi.spyOn(area, 'getBoundingClientRect').mockReturnValue(new DOMRect(30, 30, 160, 200))
+    vi.spyOn(viewport, 'getBoundingClientRect').mockReturnValue(new DOMRect(30, 55, 160, 175))
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(130)
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(64)
+    for (const [label, dialogLabel] of [['Добавить изображение', 'Добавить изображение'], ['Подпись', 'Подпись вложения']]) {
+      const trigger = attachmentButton(label)
+      const anchor = vi.spyOn(trigger, 'getBoundingClientRect').mockReturnValue(new DOMRect(120, 200, 65, 24))
+      await clickAttachment(label)
+      const panel = attachmentPanel()
+      expect(panel.closest(`[data-tbr-theme="${theme}"]`)).toBe(area)
+      expect(panel.getAttribute('aria-label')).toBe(dialogLabel)
+      expect(panel.style.maxWidth).toBe('152px')
+      expect(panel.style.left).toBe('26px')
+      expect(panel.style.top).toBe('102px')
+      anchor.mockReturnValue(new DOMRect(120, 56, 65, 24))
+      await act(async () => { viewport.dispatchEvent(new Event('scroll')) })
+      expect(panel.style.top).toBe('54px')
+      await keyOn(document.activeElement!, 'Escape')
+      expect(document.activeElement).toBe(trigger)
+    }
+  })
+
   it('replaces a selected phrase with a PDF and stores its source through the injected adapter', async () => {
     const values = new Map<string, string>()
     const storage = {
@@ -688,7 +972,7 @@ describe('EditorFileService through TextBlockRedactor', () => {
     await act(async () => { active.resolve({ id: 'active-file' }); await Promise.resolve() })
     expect(filesIn(onChange.mock.lastCall![0] as NoteDocument)).toHaveLength(1)
     expect(imagesIn(onChange.mock.lastCall![0] as NoteDocument)[0].props.url).toBe('active-file')
-    expect(host.querySelector('[role="textbox"] button')).toBeNull()
+    expect([...host.querySelectorAll('[role="textbox"] button')].map(button => button.getAttribute('aria-label'))).toEqual(['Скачать'])
   })
 
   it('routes clipboard files through File Service when URL uploads have an explicit handler', async () => {
@@ -1040,7 +1324,7 @@ describe('EditorFileService through TextBlockRedactor', () => {
     expect(upload).not.toHaveBeenCalled()
     expect(fetchMock).not.toHaveBeenCalled()
     expect(host.querySelector('img')?.getAttribute('src')).toBe('blob:test-1')
-    expect(host.querySelector('[role="img"][aria-label="Картинка недоступна"]')).not.toBeNull()
+    expect(host.querySelector('button[aria-label="Добавить изображение"]')).not.toBeNull()
     await pasteImage('plain without delivery')
     await pasteFiles([clipboardFile('without-delivery.png')])
     await pasteFiles([pdfFile('without-delivery.pdf')])
@@ -1057,7 +1341,7 @@ describe('EditorFileService through TextBlockRedactor', () => {
     const deliver = vi.fn<DeliverBlocks>(async () => undefined)
     await act(async () => root.render(<TextBlockRedactor noteId="saved-attachment" blocks={[attachment(firstId, 'saved-pdf', 'saved.pdf'), attachment(secondId, '', 'empty.pdf')]} fileService={fileService} deliver={deliver} onChange={onChange} />))
     expect(host.textContent).toContain('saved.pdf')
-    expect(host.textContent).toContain('Файл не прикреплён')
+    expect(host.textContent).toContain('Добавить файл')
     expect(upload).not.toHaveBeenCalled()
     expect(download).not.toHaveBeenCalled()
     expect(onChange).not.toHaveBeenCalled()

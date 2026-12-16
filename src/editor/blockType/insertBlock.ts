@@ -1,6 +1,7 @@
 import { NodeSelection, Selection } from '@tiptap/pm/state'
 import type { Node, Schema } from '@tiptap/pm/model'
 import type { EditorView } from '@tiptap/pm/view'
+import type { AttachmentType } from '../attachments/uploadFeature'
 import { defaultCodeLanguage } from '../codeBlock/model'
 import { dividerBlock } from '../divider'
 import { headingBlock } from '../heading'
@@ -12,7 +13,7 @@ import { tableBlock } from '../table'
 import { createTableBlock, createTableCell } from '../table/model'
 import type { TextBlockType } from './textBlockType'
 
-export type InsertBlockType = TextBlockType | 'divider' | 'table'
+export type InsertBlockType = TextBlockType | 'divider' | 'table' | AttachmentType
 
 function isEmptyParagraph(node: Node) {
   return node.type.name === 'paragraph' && node.content.size === 0
@@ -34,6 +35,10 @@ function createNode(schema: Schema, type: InsertBlockType, id: string) {
       }))
     case 'divider':
       return schema.nodeFromJSON(dividerBlock.toNode({ id, type, props: {}, children: [] }))
+    case 'image':
+      return schema.nodeFromJSON(blockTypes.image.toNode({ id, type, props: { url: '' }, children: [] }))
+    case 'file':
+      return schema.nodeFromJSON(blockTypes.file.toNode({ id, type, props: { url: '' }, children: [] }))
     case 'table':
       return schema.nodeFromJSON(tableBlock.toNode(createTableBlock(id, {
         type: 'tableContent',
@@ -80,11 +85,22 @@ export function insertBlock(view: EditorView, type: InsertBlockType, blockId: st
   const node = createNode(state.schema, type, id)
   const transaction = isolateHistory(state.tr.replaceWith(position, position + (replaced?.nodeSize ?? 0), node))
     .setMeta('preventClearDocument', true)
-  const selection = type === 'divider'
+  const attachment = type === 'image' || type === 'file'
+  const selection = attachment ? NodeSelection.create(transaction.doc, position) : type === 'divider'
     ? Selection.findFrom(transaction.doc.resolve(position + node.nodeSize), 1, true)
       ?? NodeSelection.create(transaction.doc, position)
     : Selection.near(transaction.doc.resolve(position + 1))
   view.dispatch(transaction.setSelection(selection).scrollIntoView())
   view.focus()
+  if (attachment) {
+    // Let the React node view mount after the insertion transaction.
+    view.dom.ownerDocument.defaultView?.requestAnimationFrame(() => {
+      if (view.isDestroyed || !view.editable || !view.hasFocus()) return
+      const current = view.state.selection
+      if (!(current instanceof NodeSelection) || current.node.attrs.id !== id || current.node.type.name !== type) return
+      const dom = view.nodeDOM(current.from)
+      if (dom instanceof HTMLElement) dom.querySelector<HTMLButtonElement>('[data-tbr-add-attachment]')?.focus()
+    })
+  }
   return true
 }

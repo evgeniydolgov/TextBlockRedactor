@@ -1,17 +1,15 @@
 import type { NodeViewProps } from '@tiptap/core'
-import { NodeViewWrapper } from '@tiptap/react'
-import { useCallback, useContext, useState } from 'react'
-import { useBlockUpload } from '../attachments/uploadFeature'
-import { EditorEditabilityContext } from '../editability'
+import { useCallback, useState } from 'react'
+import { AttachmentBlock } from '../attachments/AttachmentBlock'
 import { useImageSource } from './imageSource'
 import styles from './ImageView.module.css'
 
 function ImageLoading() {
-  return <span role="status">Загрузка картинки</span>
+  return <span className={styles.notice} role="status">Загрузка картинки</span>
 }
 
 function ImageUnavailable() {
-  return <span role="img" aria-label="Картинка недоступна">Картинка недоступна</span>
+  return <span className={styles.notice} role="img" aria-label="Картинка недоступна">Картинка недоступна</span>
 }
 
 function ImagePreview({ src, waitForLoad }: { src: string; waitForLoad: boolean }) {
@@ -26,6 +24,7 @@ function ImagePreview({ src, waitForLoad }: { src: string; waitForLoad: boolean 
     <>
       {loading && <ImageLoading />}
       <img
+        className={styles.image}
         ref={waitForLoad ? checkCachedImage : undefined}
         src={src}
         alt="Картинка"
@@ -38,9 +37,7 @@ function ImagePreview({ src, waitForLoad }: { src: string; waitForLoad: boolean 
 }
 
 export function ImageView({ node, editor }: NodeViewProps) {
-  const editable = useContext(EditorEditabilityContext)
   const { id, props } = node.attrs
-  const { upload, retry } = useBlockUpload(id)
   const source = useImageSource(props.url)
   let preview = <ImageUnavailable />
   if (source?.status === 'loading') {
@@ -50,20 +47,10 @@ export function ImageView({ node, editor }: NodeViewProps) {
   }
 
   return (
-    <NodeViewWrapper className={styles.block} data-block-id={id} contentEditable={false}>
-      {props.url || !upload?.status ? preview : (
-        <>
-          {upload.status === 'waiting' && <span role="status">Ожидает сохранения</span>}
-          {upload.status === 'uploading' && <ImageLoading />}
-          {upload.status === 'error' && (
-            <div role="status">
-              <span>Не удалось загрузить картинку</span>
-              {editable && <button type="button" onClick={() => { if (editor.isEditable) retry?.(id) }}>Повторить</button>}
-            </div>
-          )}
-        </>
-      )}
-      {upload?.storageError && <span role="status">Не удалось сохранить исходный адрес картинки</span>}
-    </NodeViewWrapper>
+    <AttachmentBlock editor={editor} id={id} type="image" fileId={props.url}
+      name={typeof props.name === 'string' ? props.name : undefined}
+      caption={typeof props.caption === 'string' ? props.caption : undefined} empty={<ImageUnavailable />}>
+      {preview}
+    </AttachmentBlock>
   )
 }

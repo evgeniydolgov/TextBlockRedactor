@@ -1,7 +1,10 @@
-import type { PastedImageSource } from '../../editor/attachments/uploadFeature'
-import { readImageSourceUrl } from '../../editor/image/sourceUrl'
+import type { AttachmentType, PastedImageSource } from '../../editor/attachments/uploadFeature'
+import { readAttachmentSourceUrl } from '../../editor/attachments/sourceUrl'
 import { decodeLocalFile, type LocalFileRecord } from './fileRecord'
 import type { ImageSourceStorage } from './types'
+
+type StoredUrl = { type: AttachmentType; url: string }
+type UrlEntry = PastedImageSource & { type?: AttachmentType }
 
 export function createSourceStore(noteId: string, storage?: ImageSourceStorage) {
   const note = encodeURIComponent(noteId)
@@ -10,22 +13,35 @@ export function createSourceStore(noteId: string, storage?: ImageSourceStorage) 
   const fileKey = (blockId: string) => `text-block-redactor:image-files:${note}:${encodeURIComponent(blockId)}`
   const getStorage = () => storage ?? globalThis.localStorage
 
-  function readUrls(): Map<string, string> {
+  function readUrls(): Map<string, StoredUrl> {
     const value = getStorage().getItem(urlKey)
     if (value === null) return new Map()
     const parsed: unknown = JSON.parse(value)
     if (!Array.isArray(parsed)) throw new Error('Неверный формат источников картинок.')
 
-    const sources = new Map<string, string>()
+    const sources = new Map<string, StoredUrl>()
     for (const entry of parsed) {
       if (!Array.isArray(entry) || typeof entry[0] !== 'string' || typeof entry[1] !== 'string') {
         throw new Error('Неверная запись источника картинки.')
       }
-      const sourceUrl = readImageSourceUrl(entry[1])
+      const sourceUrl = readAttachmentSourceUrl(entry[1])
       if (!sourceUrl) throw new Error('Неподдерживаемый адрес картинки.')
-      sources.set(entry[0], sourceUrl)
+      const type = entry[2] ?? 'image'
+      if (type !== 'image' && type !== 'file') throw new Error('Неверный тип вложения.')
+      sources.set(entry[0], { type, url: sourceUrl })
     }
     return sources
+  }
+
+  function writeUrls(sources: Map<string, StoredUrl>) {
+    const backend = getStorage()
+    if (!sources.size) {
+      backend.removeItem(urlKey)
+      return
+    }
+    // Keep the existing two-field representation of image sources.
+    const entries = Array.from(sources, ([id, { url, type }]) => type === 'image' ? [id, url] : [id, url, type])
+    backend.setItem(urlKey, JSON.stringify(entries))
   }
 
   function fileIds(): string[] {
@@ -59,21 +75,21 @@ export function createSourceStore(noteId: string, storage?: ImageSourceStorage) 
 
   return {
     readUrls,
-    putUrls(entries: PastedImageSource[]) {
+    putUrls(entries: UrlEntry[]) {
       const sources = readUrls()
-      for (const { blockId, sourceUrl } of entries) sources.set(blockId, sourceUrl)
-      getStorage().setItem(urlKey, JSON.stringify([...sources]))
+      for (const { blockId, sourceUrl, type = 'image' } of entries) sources.set(blockId, { type, url: sourceUrl })
+      writeUrls(sources)
     },
-    removeUrls(entries: PastedImageSource[]) {
+    removeUrls(entries: UrlEntry[]) {
       if (!entries.length) return
       const sources = readUrls()
       let changed = false
-      for (const { blockId, sourceUrl } of entries) {
-        if (sources.get(blockId) === sourceUrl) changed = sources.delete(blockId) || changed
+      for (const { blockId, sourceUrl, type = 'image' } of entries) {
+        const source = sources.get(blockId)
+        if (source?.url === sourceUrl && source.type === type) changed = sources.delete(blockId) || changed
       }
       if (!changed) return
-      if (sources.size === 0) getStorage().removeItem(urlKey)
-      else getStorage().setItem(urlKey, JSON.stringify([...sources]))
+      writeUrls(sources)
     },
     fileIds,
     hasFile(blockId: string) {

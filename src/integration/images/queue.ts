@@ -1,14 +1,17 @@
 import type { AttachmentType, PastedImageSource, UploadFeature, UploadStatus, UploadView } from '../../editor/attachments/uploadFeature'
+import { readAttachmentSourceUrl } from '../../editor/attachments/sourceUrl'
 import type { NoteDocument } from '../../editor/model/noteDocument'
 import { encodeLocalFile } from './fileRecord'
 import { createSourceStore } from './sourceStore'
 import type { ImageSourceStorage, UploadImage, UploadLocalFile } from './types'
+import { sourceFileName } from './upload'
 
-type Source = { kind: 'url'; type: 'image'; url: string } | { kind: 'file'; type: AttachmentType; file: File }
+type Source = { kind: 'url'; type: AttachmentType; url: string } | { kind: 'file'; type: AttachmentType; file: File }
 type UploadBlock = { type: AttachmentType; url: string }
 type Attempt = { controller: AbortController; finished: boolean }
 type Connection = {
   url?: UploadImage
+  fileUrl?: UploadImage
   file?: UploadLocalFile
   attempts: Map<string, Attempt>
 }
@@ -25,6 +28,10 @@ function uploadBlocks(document: NoteDocument) {
 
 function isPending(block: UploadBlock | undefined, source: Source | undefined) {
   return block?.url === '' && block.type === source?.type
+}
+
+function urlAdapter(connection: Connection, type: AttachmentType) {
+  return type === 'image' ? connection.url : connection.fileUrl
 }
 
 export function createUploadQueue(noteId: string, initialContent: NoteDocument, storage?: ImageSourceStorage) {
@@ -54,11 +61,11 @@ export function createUploadQueue(noteId: string, initialContent: NoteDocument, 
   }
 
   function forget(blockIds: readonly string[]) {
-    const urls: PastedImageSource[] = []
+    const urls: Array<PastedImageSource & { type: AttachmentType }> = []
     const files: string[] = []
     for (const blockId of blockIds) {
       const source = sources.get(blockId)
-      if (source?.kind === 'url') urls.push({ blockId, sourceUrl: source.url })
+      if (source?.kind === 'url') urls.push({ blockId, sourceUrl: source.url, type: source.type })
       if (storedFiles.has(blockId)) files.push(blockId)
       sources.delete(blockId)
       ready.delete(blockId)
@@ -86,7 +93,8 @@ export function createUploadQueue(noteId: string, initialContent: NoteDocument, 
 
   function canStart(blockId: string, active: Connection) {
     const source = sources.get(blockId)
-    return source && Boolean(active[source.kind]) && isEligible(blockId, source)
+    const send = source?.kind === 'url' ? urlAdapter(active, source.type) : active.file
+    return source && Boolean(send) && isEligible(blockId, source)
       && !active.attempts.has(blockId) && views.get(blockId)?.status !== 'error'
   }
 
@@ -99,10 +107,13 @@ export function createUploadQueue(noteId: string, initialContent: NoteDocument, 
     try {
       const fileId = source.kind === 'file'
         ? await active.file?.(source.file, { signal })
-        : await active.url?.(source.url, { signal })
+        : await urlAdapter(active, source.type)?.(source.url, { signal })
       attempt.finished = true
       if (!stillCurrent()) return
-      if (typeof fileId !== 'string' || !fileId.trim() || !applyFileId?.(source.type, blockId, fileId)) {
+      const name = source.type === 'file'
+        ? source.kind === 'file' ? source.file.name : sourceFileName(source.url, 'file')
+        : undefined
+      if (typeof fileId !== 'string' || !fileId.trim() || !applyFileId?.(source.type, blockId, fileId, name)) {
         setView(blockId, 'error')
       }
     } catch {
@@ -149,7 +160,7 @@ export function createUploadQueue(noteId: string, initialContent: NoteDocument, 
     for (const { blockId, sourceUrl } of entries) register(blockId, { kind: 'url', type: 'image', url: sourceUrl })
   }
 
-  const feature: UploadFeature = {
+  const feature: Omit<UploadFeature, 'canAttachUrl'> = {
     stageSources(entries) {
       registerUrls(entries)
       try {
@@ -185,6 +196,37 @@ export function createUploadQueue(noteId: string, initialContent: NoteDocument, 
         return rollback
       }
     },
+    async attachSource(type, blockId, input, signal) {
+      const active = connection
+      if (!active) throw new Error('Сессия загрузки файлов закрыта.')
+      const checkTarget = () => {
+        signal.throwIfAborted()
+        const block = latest.get(blockId)
+        if (connection !== active || !applyFileId ||
+            block?.type !== type || block.url !== '' || sources.get(blockId)?.type === type) {
+          throw new Error('Вложение больше недоступно для загрузки.')
+        }
+      }
+      checkTarget()
+      if (typeof input === 'string') {
+        const url = readAttachmentSourceUrl(input)
+        if (!url || !urlAdapter(active, type)) throw new Error('Не удалось использовать адрес вложения.')
+        if (sources.has(blockId) || storedFiles.has(blockId)) forget([blockId])
+        store.putUrls([{ blockId, sourceUrl: url, type }])
+        register(blockId, { kind: 'url', type, url })
+      } else {
+        if (!active?.file) throw new Error('Выбор файла недоступен.')
+        if (type === 'image' && (!input.size || !input.type.startsWith('image/'))) throw new Error('Выберите файл изображения.')
+        const record = await encodeLocalFile(input, signal)
+        checkTarget()
+        if (sources.has(blockId) || storedFiles.has(blockId)) forget([blockId])
+        store.putFiles([{ blockId, record: { ...record, target: type } }])
+        storedFiles.add(blockId)
+        register(blockId, { kind: 'file', type, file: input })
+      }
+      setView(blockId, 'waiting', false)
+      schedule()
+    },
     attachEditor(updateFileId) {
       applyFileId = updateFileId
       schedule()
@@ -208,44 +250,50 @@ export function createUploadQueue(noteId: string, initialContent: NoteDocument, 
     if (!confirmed) return
     const completed: string[] = []
     for (const blockId of new Set([...sources.keys(), ...storedFiles])) {
-      if (confirmed.get(blockId)?.url || (!confirmed.has(blockId) && !latest.has(blockId))) completed.push(blockId)
+      const saved = confirmed.get(blockId)
+      const current = latest.get(blockId)
+      const source = sources.get(blockId)
+      if (saved?.url || (!saved && !current) ||
+          (source && saved && current?.type === saved.type && source.type !== saved.type)) {
+        completed.push(blockId)
+      }
     }
     forget(completed)
   }
 
   function restoreSources() {
-    function reportReadFailure(type?: AttachmentType) {
+    function reportReadFailure() {
       for (const [blockId, block] of latest) {
-        if (block.url === '' && (!type || block.type === type)) setView(blockId, views.get(blockId)?.status, true)
+        if (block.url === '') setView(blockId, views.get(blockId)?.status, true)
       }
     }
 
     try {
-      for (const [blockId, url] of store.readUrls()) {
-        if (!sources.has(blockId)) sources.set(blockId, { kind: 'url', type: 'image', url })
+      for (const [blockId, source] of store.readUrls()) {
+        if (!sources.has(blockId)) sources.set(blockId, { kind: 'url', ...source })
       }
     } catch {
-      reportReadFailure('image')
+      reportReadFailure()
     }
     try {
       for (const blockId of store.fileIds()) storedFiles.add(blockId)
     } catch {
       reportReadFailure()
     }
-    for (const [blockId, { type, url }] of latest) {
+    for (const [blockId, { url }] of latest) {
       try {
         if (url !== '') {
           if (!storedFiles.has(blockId) && store.hasFile(blockId)) storedFiles.add(blockId)
           continue
         }
         if (!sources.has(blockId)) {
-          const file = store.readFile(blockId)
-          if (file) {
+          const local = store.readFile(blockId)
+          if (local) {
             storedFiles.add(blockId)
-            if ((type === 'image') !== file.type.startsWith('image/')) {
+            if (local.type === 'image' && !local.file.type.startsWith('image/')) {
               throw new Error('Сохранённый файл не соответствует типу блока.')
             }
-            sources.set(blockId, { kind: 'file', type, file })
+            sources.set(blockId, { kind: 'file', ...local })
           }
         }
         if (isPending(latest.get(blockId), sources.get(blockId)) && !views.get(blockId)?.status) setView(blockId, 'waiting')
@@ -257,7 +305,7 @@ export function createUploadQueue(noteId: string, initialContent: NoteDocument, 
 
   return {
     feature,
-    connect(adapters: Pick<Connection, 'url' | 'file'>) {
+    connect(adapters: Pick<Connection, 'url' | 'file' | 'fileUrl'>) {
       const active: Connection = { ...adapters, attempts: new Map() }
       connection = active
       restoreSources()

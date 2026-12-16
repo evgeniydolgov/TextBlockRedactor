@@ -1,9 +1,12 @@
+import type { AttachmentType } from '../../editor/attachments/uploadFeature'
+
 export type LocalFileRecord = {
   version: 1
   base64: string
   name: string
   type: string
   lastModified: number
+  target?: AttachmentType
 }
 
 export async function encodeLocalFile(file: File, signal: AbortSignal): Promise<LocalFileRecord> {
@@ -34,12 +37,16 @@ export async function encodeLocalFile(file: File, signal: AbortSignal): Promise<
 
 export function decodeLocalFile(value: string) {
   const record: Partial<LocalFileRecord> | null = JSON.parse(value)
-  if (record?.version !== 1 || typeof record.base64 !== 'string' || !record.base64
+  if (record?.version !== 1 || typeof record.base64 !== 'string'
     || typeof record.name !== 'string' || typeof record.type !== 'string'
+    || (record.target !== undefined && record.target !== 'image' && record.target !== 'file')
     || typeof record.lastModified !== 'number' || !Number.isFinite(record.lastModified)) {
     throw new Error('Неверный формат сохранённого файла.')
   }
   const bytes = Uint8Array.from(atob(record.base64), character => character.charCodeAt(0))
-  if (!bytes.length) throw new Error('Сохранённый файл пуст.')
-  return new File([bytes], record.name, { type: record.type, lastModified: record.lastModified })
+  if (!bytes.length && record.target !== 'file') throw new Error('Сохранённый файл пуст.')
+  return {
+    file: new File([bytes], record.name, { type: record.type, lastModified: record.lastModified }),
+    type: record.target ?? (record.type.startsWith('image/') ? 'image' : 'file'),
+  } satisfies { file: File; type: AttachmentType }
 }

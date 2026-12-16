@@ -101,8 +101,8 @@ export function TextEditor({
 
   useLayoutEffect(() => {
     if (!editor || !uploads) return
-    return uploads.attachEditor((type, blockId, fileId) => editor.commands.command(command => {
-      if (!updateFileId(type, blockId, fileId, '')(command)) return false
+    return uploads.attachEditor((type, blockId, fileId, name) => editor.commands.command(command => {
+      if (!updateFileId(type, blockId, fileId, '', name)(command)) return false
       command.tr.setMeta(confirmedAttachment, true)
       return true
     }))
@@ -123,7 +123,7 @@ export function TextEditor({
       data-tbr-background={background}
     >
       {menuView === 'header' && toolbar}
-      <div ref={viewport} className={styles.document}>
+      <div ref={viewport} className={styles.document} data-tbr-editor-viewport="">
         <EditorEditabilityContext.Provider value={editable}>
           <div className={styles.canvas}>
             <EditorContent editor={editor} ref={content} className={styles.content} />

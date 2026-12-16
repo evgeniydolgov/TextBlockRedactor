@@ -13,7 +13,6 @@ export function BlockInsertMenu({ allowCodeBlockCreation, onSelect, ...anchor }:
     <BlockMenu {...anchor} label="Добавить блок" placement="vertical" focusKey={allowCodeBlockCreation}>
       {blockInsertItems.map(({ type, title, description, icon }) => {
         if (type === 'codeBlock' && !allowCodeBlockCreation) return null
-        const unavailable = type === 'image' || type === 'file'
         return (
           <button
             type="button"
@@ -21,9 +20,8 @@ export function BlockInsertMenu({ allowCodeBlockCreation, onSelect, ...anchor }:
             tabIndex={-1}
             className={styles.item}
             key={type}
-            disabled={unavailable}
             aria-label={title}
-            onClick={() => { if (!unavailable) onSelect(type) }}
+            onClick={() => onSelect(type)}
           >
             <span className={styles.icon} aria-hidden="true">
               <svg viewBox="0 0 20 20" fill="none" focusable="false">

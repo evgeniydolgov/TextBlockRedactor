@@ -1,7 +1,7 @@
 import { Extension } from '@tiptap/core'
 import Document from '@tiptap/extension-document'
 import Text from '@tiptap/extension-text'
-import { closeHistory, history, undo } from '@tiptap/pm/history'
+import { closeHistory, history } from '@tiptap/pm/history'
 import { Plugin } from '@tiptap/pm/state'
 import { BlockDeletionKeyboard } from './blockActions/BlockDeletionKeyboard'
 import { CodeBlockNode } from './codeBlock/CodeBlockNode'
@@ -13,7 +13,7 @@ import { BlockIdentityExtension } from './identity/BlockIdentityExtension'
 import { ImageNode } from './image/ImageNode'
 import { inlineFormattingMarks } from './inlineText/marks'
 import { LinkMark } from './link/mark'
-import { isolatedHistory } from './history'
+import { isolatedHistory, undoEditorChange } from './history'
 import { PlainParagraph } from './paragraph/PlainParagraph'
 import { tableExtensions } from './table'
 import { simpleTextExtensions } from './textBlock/nodes'
@@ -32,7 +32,7 @@ const editorHistory = Extension.create({
   ],
   addKeyboardShortcuts() {
     return {
-      'Mod-z': () => undo(this.editor.state, this.editor.view.dispatch),
+      'Mod-z': () => undoEditorChange(this.editor.view),
     }
   },
 })

@@ -2,7 +2,7 @@ import type { InsertBlockType } from '../blockType/insertBlock'
 import type { HeadingLevel } from '../heading'
 
 type Item = {
-  type: InsertBlockType | 'image' | 'file'
+  type: InsertBlockType
   title: string
   description: string
   icon: string

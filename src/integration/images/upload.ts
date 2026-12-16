@@ -1,19 +1,29 @@
-import { readImageSourceUrl } from '../../editor/image/sourceUrl'
+import { readAttachmentSourceUrl } from '../../editor/attachments/sourceUrl'
+import type { AttachmentType } from '../../editor/attachments/uploadFeature'
 import type { EditorFileService, UploadImage, UploadLocalFile } from './types'
 
-async function fetchImageFile(sourceUrl: string, signal: AbortSignal) {
+export function sourceFileName(url: string, fallback: string) {
+  const name = new URL(url).pathname.split('/').pop() || fallback
+  try {
+    return decodeURIComponent(name)
+  } catch {
+    return name
+  }
+}
+
+async function fetchSourceFile(type: AttachmentType, sourceUrl: string, signal: AbortSignal) {
   signal.throwIfAborted()
-  const url = readImageSourceUrl(sourceUrl)
-  if (!url) throw new Error('Неподдерживаемый адрес картинки.')
+  const url = readAttachmentSourceUrl(sourceUrl)
+  if (!url) throw new Error('Неподдерживаемый адрес вложения.')
 
   const response = await fetch(url, { signal, credentials: 'omit', referrerPolicy: 'no-referrer' })
-  if (!response.ok) throw new Error(`Не удалось скачать картинку: HTTP ${response.status}.`)
+  if (!response.ok) throw new Error(`Не удалось получить вложение: HTTP ${response.status}.`)
   const blob = await response.blob()
-  if (!blob.size || !blob.type.startsWith('image/')) {
+  if (type === 'image' && (!blob.size || !blob.type.startsWith('image/'))) {
     throw new Error('Исходный адрес не вернул файл изображения.')
   }
 
-  const name = new URL(url).pathname.split('/').pop() || 'image'
+  const name = type === 'file' ? sourceFileName(url, 'file') : new URL(url).pathname.split('/').pop() || 'image'
   return new File([blob], name, { type: blob.type })
 }
 
@@ -26,6 +36,7 @@ export function createFileUploads(service: EditorFileService) {
     if (typeof id !== 'string' || !id.trim()) throw new Error('Файловый сервис не вернул ID.')
     return id
   }
-  const url: UploadImage = async (sourceUrl, options) => file(await fetchImageFile(sourceUrl, options.signal), options)
-  return { file, url }
+  const byUrl = (type: AttachmentType): UploadImage =>
+    async (sourceUrl, options) => file(await fetchSourceFile(type, sourceUrl, options.signal), options)
+  return { file, url: byUrl('image'), fileUrl: byUrl('file') }
 }

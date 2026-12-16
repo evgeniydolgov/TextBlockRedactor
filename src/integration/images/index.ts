@@ -21,6 +21,7 @@ export function useNoteUploads({
   const files = useMemo(() => service && {
     upload: createFileUploads(service),
     display: createImageFileSource(service),
+    download: async (id: string) => service.download(id).result,
   }, [service])
   useLayoutEffect(() => files?.display.connect(), [files])
 
@@ -37,12 +38,16 @@ export function useNoteUploads({
       if (!send) throw new Error('Обработчик загрузки по URL отключён.')
       return send(sourceUrl, options)
     } : files?.upload.url
-    return queue.connect({ url, file: files?.upload.file })
+    return queue.connect({ url, file: files?.upload.file, fileUrl: files?.upload.fileUrl })
   }, [queue, canPaste, hasUrlOverride, files])
 
   const uploads = useMemo(() => {
     if (!canPaste) return undefined
-    return canPasteFiles ? queue.feature : { ...queue.feature, prepareFiles: undefined }
-  }, [queue, canPaste, canPasteFiles])
-  return { uploads, display: files?.display.source, update: queue.update, confirm: queue.confirm }
+    return {
+      ...queue.feature,
+      prepareFiles: canPasteFiles ? queue.feature.prepareFiles : undefined,
+      canAttachUrl: (type: 'image' | 'file') => canPasteFiles || (type === 'image' && hasUrlOverride),
+    }
+  }, [queue, canPaste, canPasteFiles, hasUrlOverride])
+  return { uploads, download: files?.download, display: files?.display.source, update: queue.update, confirm: queue.confirm }
 }

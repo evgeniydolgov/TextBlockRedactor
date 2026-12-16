@@ -13,7 +13,7 @@ export function useNoteOpening({
     const initialContent = opening.checkNoteVersion(noteId, blocks)
     return { initialContent, connect: opening.connect, update: opening.update }
   })
-  const { uploads, display, update: updateUploads, confirm: confirmUploads } = useNoteUploads({
+  const { uploads, download, display, update: updateUploads, confirm: confirmUploads } = useNoteUploads({
     noteId, initialContent, hasDelivery, service: fileService, uploadImage, storage: imageSourceStorage,
   })
   const handlers = useRef({ deliver, onIssue })
@@ -45,5 +45,5 @@ export function useNoteOpening({
     onChange?.(document)
   }
 
-  return { initialContent, onChange: handleChange, uploads, imageDisplay: display }
+  return { initialContent, onChange: handleChange, uploads, download, imageDisplay: display }
 }

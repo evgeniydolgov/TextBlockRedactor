@@ -1043,7 +1043,7 @@ describe('block menus and end of document', () => {
     expect(onChange).not.toHaveBeenCalled()
   })
 
-  it('keeps one ordered menu at the hovered block, skips unavailable items, and cancels without edits', async () => {
+  it('keeps one ordered menu at the hovered block with attachment items available', async () => {
     prepareSelection()
     const blocks = [paragraph(firstId, 'Текст'), paragraph(secondId, 'Целевой блок')]
     const onChange = vi.fn()
@@ -1068,13 +1068,13 @@ describe('block menus and end of document', () => {
       'Маркированный список', 'Чек-лист', 'Абзац', 'Разделитель', 'Таблица', 'Изображение', 'Файл',
       'Заголовок 4 уровня', 'Заголовок 5 уровня', 'Заголовок 6 уровня',
     ])
-    for (const label of ['Изображение', 'Файл']) {
-      expect(item(label).disabled).toBe(true)
-      await click(item(label))
-    }
+    expect(item('Изображение').disabled).toBe(false)
+    expect(item('Файл').disabled).toBe(false)
     await key(item('Таблица'), 'ArrowDown')
-    expect(document.activeElement).toBe(item('Заголовок 4 уровня'))
-    await key(item('Заголовок 4 уровня'), 'Escape')
+    expect(document.activeElement).toBe(item('Изображение'))
+    await key(item('Изображение'), 'ArrowDown')
+    expect(document.activeElement).toBe(item('Файл'))
+    await key(item('Файл'), 'Escape')
     expect(document.activeElement).toBe(trigger)
     expect(menu()).toBeNull()
     expect(editor.state.selection.eq(original)).toBe(true)
@@ -1090,6 +1090,33 @@ describe('block menus and end of document', () => {
     await render(false)
     expect(menu()).toBeNull()
     expect(trailing()).toBeNull()
+  })
+
+  it.each([
+    ['Файл', 'file', 'Добавить файл', false],
+    ['Изображение', 'image', 'Добавить изображение', true],
+  ] as const)('inserts %s, focuses its placeholder, and undoes creation from the placeholder', async (label, type, placeholderLabel, replace) => {
+    prepareSelection()
+    const blocks = [replace ? createParagraph(firstId) : paragraph(firstId, 'Текст')]
+    const onChange = vi.fn<(document: NoteDocument) => void>()
+    await act(async () => root.render(<TextBlockRedactor noteId="insert-attachment" blocks={blocks} onChange={onChange} />))
+    await openAt(blockElement(firstId))
+    await key(item(label), 'Enter')
+    await act(async () => { await new Promise(resolve => requestAnimationFrame(resolve)) })
+
+    expect(onChange).toHaveBeenCalledOnce()
+    const documentAfterInsert = onChange.mock.lastCall![0]
+    const inserted = documentAfterInsert.at(-1)!
+    expect(documentAfterInsert).toHaveLength(replace ? 1 : 2)
+    expect(inserted).toMatchObject({ type, props: { url: '' }, children: [] })
+    expect(version(inserted.id)).toBe(7)
+    if (replace) expect(inserted.id).toBe(firstId)
+    else expect(inserted.id).not.toBe(firstId)
+    const placeholder = button(blockElement(inserted.id), placeholderLabel)
+    expect(document.activeElement).toBe(placeholder)
+    expect(host.querySelector('[role="dialog"]')).toBeNull()
+    await key(placeholder, 'z', true)
+    expect(onChange).toHaveBeenLastCalledWith(blocks)
   })
 
   it.each([
@@ -3275,8 +3302,13 @@ describe('TextBlockRedactor', () => {
     const source = [file(firstId, 'file-123'), file(secondId, '', 'Unused name', 'An empty attachment')]
     const onInitialDocument = vi.fn()
     const onChange = vi.fn()
-    await act(async () => root.render(<TextBlockRedactor noteId="file-placeholders" blocks={source} onInitialDocument={onInitialDocument} onChange={onChange} />))
+    const render = (editable: boolean) => act(async () => root.render(
+      <TextBlockRedactor noteId="file-placeholders" blocks={source} onInitialDocument={onInitialDocument} onChange={onChange} editable={editable} />,
+    ))
+    await render(true)
     expect(host.querySelector(`[data-block-id="${firstId}"]`)?.textContent).toBe('Файл')
+    expect(host.querySelector(`[data-block-id="${secondId}"]`)?.textContent).toBe('Добавить файл')
+    await render(false)
     expect(host.querySelector(`[data-block-id="${secondId}"]`)?.textContent).toBe('Файл не прикреплёнAn empty attachment')
     expect(onInitialDocument).toHaveBeenCalledExactlyOnceWith(source)
     expect(onChange).not.toHaveBeenCalled()
