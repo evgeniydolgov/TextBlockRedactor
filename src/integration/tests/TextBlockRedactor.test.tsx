@@ -3802,6 +3802,23 @@ describe('TextBlockRedactor', () => {
     expect(browserAccess).not.toHaveBeenCalled()
   })
 
+  it.each(['', '{'])('reports malformed draft data %j without discarding it', async value => {
+    const noteId = 'malformed-draft'
+    const key = `text-block-redactor:draft:${noteId}`
+    const storage = memoryStorage()
+    storage.setItem(key, value)
+    const onIssue = vi.fn()
+    const deliver = vi.fn(async () => {})
+
+    await act(async () => root.render(<TextBlockRedactor noteId={noteId} blocks={[paragraph(firstId, 'Сервер')]}
+      storage={storage} deliver={deliver} onIssue={onIssue} />))
+
+    expect(renderedParagraphs()).toEqual([{ id: firstId, text: 'Сервер' }])
+    expect(onIssue).toHaveBeenCalledExactlyOnceWith({ kind: 'storage', error: expect.any(SyntaxError) })
+    expect(storage.getItem(key)).toBe(value)
+    expect(deliver).not.toHaveBeenCalled()
+  })
+
   it('creates the editor-assigned paragraph from an empty server document after the pause', async () => {
     const source: ParagraphBlock[] = []
     const drafts = createLocalDraftStore(window.localStorage)

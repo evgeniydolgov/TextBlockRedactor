@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { createParagraph, type NoteDocument } from '../../editor/model/noteDocument'
 import { memoryStorage } from '../../demo/memoryStorage'
 import { createLocalDraftStore } from '../index'
@@ -21,6 +21,20 @@ function storageWithoutIteration(): { storage: Storage; backing: Storage } {
 }
 
 describe('local drafts', () => {
+  it.each([null, undefined])('treats a missing record returned as %s as absent', missing => {
+    const storage = {
+      getItem: () => missing,
+      setItem: vi.fn(),
+      removeItem: vi.fn(),
+    }
+    const drafts = createLocalDraftStore(storage)
+
+    expect(drafts.read('missing')).toEqual([])
+    drafts.open('missing').clear('previous-write')
+    expect(storage.removeItem).not.toHaveBeenCalled()
+    expect(storage.setItem).not.toHaveBeenCalled()
+  })
+
   it('reads the note key directly and keeps other notes isolated', () => {
     const { storage, backing } = storageWithoutIteration()
     backing.setItem(draftKey('note/A'), JSON.stringify({

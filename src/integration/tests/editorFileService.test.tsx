@@ -7,6 +7,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { CodeBlock, FileBlock, ImageBlock, NoteBlock, NoteDocument, ParagraphBlock } from '../../editor'
 import { insertBlock } from '../../editor/blockType/insertBlock'
+import { createParagraph } from '../../editor/paragraph'
 import { createLocalDraftStore, type DeliverBlocks } from '../../transfer'
 import { TextBlockRedactor, type EditorFileService } from '../index'
 
@@ -231,7 +232,102 @@ async function submitAttachmentInput(value: string) {
   await act(async () => { input.form!.requestSubmit() })
 }
 
+function platformStorage(values = new Map<string, string>()) {
+  return {
+    getItem: vi.fn((key: string) => values.get(key)),
+    setItem: vi.fn((key: string, value: string) => { values.set(key, value) }),
+    removeItem: vi.fn((key: string) => { values.delete(key) }),
+  }
+}
+
 describe('EditorFileService through TextBlockRedactor', () => {
+  it('restores a draft whose image blocks have no sources in platform storage', async () => {
+    const noteId = 'draft-without-image-sources'
+    const savedImage = image(secondId, 'saved-file-id')
+    const restored = [image(firstId, ''), savedImage]
+    const storage = platformStorage(new Map([[
+      `text-block-redactor:draft:${noteId}`, JSON.stringify({
+        sessionId: 'earlier-session', writeId: 'earlier-write', document: restored,
+      }),
+    ]]))
+    const { fileService, upload } = service()
+    const onInitialDocument = vi.fn()
+    const onIssue = vi.fn()
+    vi.useFakeTimers()
+
+    await act(async () => root.render(<TextBlockRedactor noteId={noteId} blocks={[paragraph(), savedImage]}
+      storage={storage} deliver={vi.fn<DeliverBlocks>(async () => undefined)} fileService={fileService}
+      onInitialDocument={onInitialDocument} onIssue={onIssue} />))
+
+    expect(onInitialDocument).toHaveBeenCalledExactlyOnceWith(restored)
+    expect(attachmentButton('Добавить изображение').disabled).toBe(false)
+    expect(host.textContent).not.toContain('Не удалось сохранить исходный адрес картинки')
+    expect(onIssue).not.toHaveBeenCalled()
+    expect(upload).not.toHaveBeenCalled()
+    expect(storage.removeItem).not.toHaveBeenCalled()
+  })
+
+  it.each(['local file', 'URL'] as const)('uploads the first image from %s with empty platform storage', async input => {
+    const noteId = 'first-image'
+    const blocks = [createParagraph(firstId)]
+    const values = new Map<string, string>()
+    const storage = platformStorage(values)
+    const browserAccess = vi.spyOn(globalThis, 'localStorage', 'get')
+    const saving = deferred<void>()
+    const deliver = vi.fn<DeliverBlocks>()
+      .mockImplementationOnce(() => saving.promise)
+      .mockResolvedValue(undefined)
+    const { fileService, upload } = service()
+    const onInitialDocument = vi.fn()
+    const onChange = vi.fn<(document: NoteDocument) => void>()
+    const onIssue = vi.fn()
+    const file = clipboardFile('first.png')
+    vi.useFakeTimers()
+
+    await act(async () => root.render(<TextBlockRedactor noteId={noteId} blocks={blocks}
+      storage={storage} deliver={deliver} fileService={fileService}
+      onInitialDocument={onInitialDocument} onChange={onChange} onIssue={onIssue} />))
+    expect(onInitialDocument).toHaveBeenCalledExactlyOnceWith(blocks)
+    expect(onIssue).not.toHaveBeenCalled()
+    expect(values.size).toBe(0)
+    await act(async () => { insertBlock(editor().view, 'image', firstId) })
+    await clickAttachment('Добавить изображение')
+
+    if (input === 'local file') {
+      await selectAttachmentFile(file)
+      const fileKey = `text-block-redactor:image-files:${noteId}:${firstId}`
+      await act(async () => { await vi.waitFor(() => expect(values.has(fileKey)).toBe(true)) })
+      expect(JSON.parse(values.get(fileKey)!)).toMatchObject({ name: file.name, type: file.type })
+      expect(JSON.parse(values.get(`text-block-redactor:image-file-index:${noteId}`)!)).toEqual([firstId])
+    } else {
+      await clickAttachment('По ссылке', attachmentPanel())
+      await submitAttachmentInput(source)
+      expect(JSON.parse(values.get(`text-block-redactor:image-sources:${noteId}`)!)).toEqual([[firstId, source]])
+    }
+
+    expect(host.textContent).toContain('Ожидает сохранения')
+    expect(host.textContent).not.toContain('Не удалось')
+    expect(upload).not.toHaveBeenCalled()
+    await advance()
+    expect(deliver).toHaveBeenCalledOnce()
+    expect(upload).not.toHaveBeenCalled()
+    expect(fetchMock).not.toHaveBeenCalled()
+    await act(async () => { saving.resolve() })
+    expect(upload).toHaveBeenCalledOnce()
+    if (input === 'local file') {
+      expect(upload).toHaveBeenCalledExactlyOnceWith(file)
+    } else {
+      expect(fetchMock).toHaveBeenCalledExactlyOnceWith(source, expect.objectContaining({ signal: expect.any(AbortSignal) }))
+      expect(upload.mock.calls[0][0]).toMatchObject({ name: 'original.png', type: 'image/png' })
+    }
+    expect(onChange).toHaveBeenLastCalledWith([{ id: firstId, type: 'image', props: { url: 'uploaded' }, children: [] }])
+    await advance()
+    expect(deliver).toHaveBeenCalledTimes(2)
+    expect(values.size).toBe(0)
+    expect(onIssue).not.toHaveBeenCalled()
+    expect(browserAccess).not.toHaveBeenCalled()
+  })
+
   it.each([
     ['image', 'Добавить изображение', clipboardFile('local.png')],
     ['file', 'Добавить файл', pdfFile('local.pdf')],

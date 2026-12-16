@@ -1,6 +1,6 @@
 import type { AttachmentType, PastedImageSource } from '../../editor/attachments/uploadFeature'
 import { readAttachmentSourceUrl } from '../../editor/attachments/sourceUrl'
-import type { EditorStorage } from '../../storage'
+import { readStorageItem, type EditorStorage } from '../../storage'
 import { decodeLocalFile, type LocalFileRecord } from './fileRecord'
 
 type StoredUrl = { type: AttachmentType; url: string }
@@ -13,7 +13,7 @@ export function createSourceStore(noteId: string, storage: EditorStorage) {
   const fileKey = (blockId: string) => `text-block-redactor:image-files:${note}:${encodeURIComponent(blockId)}`
 
   function readUrls(): Map<string, StoredUrl> {
-    const value = storage.getItem(urlKey)
+    const value = readStorageItem(storage, urlKey)
     if (value === null) return new Map()
     const parsed: unknown = JSON.parse(value)
     if (!Array.isArray(parsed)) throw new Error('Неверный формат источников картинок.')
@@ -43,7 +43,7 @@ export function createSourceStore(noteId: string, storage: EditorStorage) {
   }
 
   function fileIds(): string[] {
-    const value = storage.getItem(indexKey)
+    const value = readStorageItem(storage, indexKey)
     if (value === null) return []
     const ids: unknown = JSON.parse(value)
     if (!Array.isArray(ids) || !ids.every(id => typeof id === 'string')) {
@@ -90,10 +90,10 @@ export function createSourceStore(noteId: string, storage: EditorStorage) {
     },
     fileIds,
     hasFile(blockId: string) {
-      return storage.getItem(fileKey(blockId)) !== null
+      return readStorageItem(storage, fileKey(blockId)) !== null
     },
     readFile(blockId: string) {
-      const value = storage.getItem(fileKey(blockId))
+      const value = readStorageItem(storage, fileKey(blockId))
       return value === null ? undefined : decodeLocalFile(value)
     },
     putFiles(entries: ReadonlyArray<{ blockId: string; record: LocalFileRecord }>) {

@@ -871,8 +871,10 @@ export function WritableNote({ noteId, blocks }: { noteId: string; blocks: reado
 
 `TextBlockRedactor` принимает один необязательный проп `storage`. Тип
 `EditorStorage` экспортируется из `integration`. Он включает синхронные
-`getItem(key: string): string | null`, `setItem(key: string, value: string): void`
-и `removeItem(key: string): void`. При открытии заметки редактор выбирает
+`getItem(key: string): string | null | undefined`,
+`setItem(key: string, value: string): void` и `removeItem(key: string): void`.
+Оба значения `null` и `undefined` означают, что записи по ключу нет.
+При открытии заметки редактор выбирает
 один адаптер и использует его для чтения, записи и удаления черновиков
 и источников вложений на протяжении сессии. При отсутствии пропа редактор
 использует браузерный `localStorage`. [Правило проекта](../AGENTS.md#хранение-данных-в-браузере)

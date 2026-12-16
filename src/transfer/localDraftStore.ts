@@ -1,6 +1,6 @@
 import { v4 as uuidv4, v7 as uuidv7 } from 'uuid'
 import { normalizeNoteDocument, type NoteDocument } from '../editor/model/noteDocument'
-import { browserStorage, type EditorStorage } from '../storage'
+import { browserStorage, readStorageItem, type EditorStorage } from '../storage'
 
 type DraftRecord = { sessionId: string; document: NoteDocument; writeId: string }
 
@@ -14,7 +14,7 @@ function draftKey(noteId: string) {
 }
 
 function readStoredDraft(source: EditorStorage, key: string): DraftRecord | undefined {
-  const value = source.getItem(key)
+  const value = readStorageItem(source, key)
   if (value === null) return undefined
 
   const record = JSON.parse(value)
