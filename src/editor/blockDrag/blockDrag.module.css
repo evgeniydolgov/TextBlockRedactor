@@ -1,0 +1,39 @@
+.layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 20;
+}
+
+.preview,
+.line {
+  position: absolute;
+}
+
+.preview {
+  max-inline-size: 45vw;
+  max-block-size: 35vh;
+  overflow: hidden;
+  opacity: 0.8;
+  border: 1px solid var(--tbr-focus);
+  border-radius: 0.375rem;
+  background: var(--tbr-surface);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.preview img {
+  max-inline-size: 100%;
+  max-block-size: 32vh;
+  object-fit: contain;
+}
+
+.line {
+  block-size: 2px;
+  background: var(--tbr-focus);
+}
+
+.canvas,
+.canvas * {
+  cursor: grabbing !important;
+}

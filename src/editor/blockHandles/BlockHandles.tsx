@@ -1,4 +1,4 @@
-import { useCallback, useId, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type RefObject } from 'react'
+import { useCallback, useId, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent, type RefObject } from 'react'
 import { BlockActionsMenu } from '../blockActionsMenu/BlockActionsMenu'
 import { BlockInsertMenu } from '../blockInsertMenu/BlockInsertMenu'
 import type { InsertBlockType } from '../blockType/insertBlock'
@@ -12,6 +12,8 @@ type OpenMenu = Pick<BlockMenuAnchor, 'trigger' | 'viewport' | 'openedWith'> & {
 }
 type Props = {
   contentRef: RefObject<HTMLDivElement | null>
+  dragActive: boolean
+  onDragPointerDown: (event: PointerEvent<HTMLButtonElement>, blockId: string, closeMenu: () => void) => void
   allowCodeBlockCreation: boolean
   onInsert: (type: InsertBlockType, blockId: string) => void
   getBackground: (blockId: string) => string | undefined
@@ -50,7 +52,7 @@ function firstLineCenter(block: HTMLElement, bounds: DOMRect, viewport: { top: n
   return top + Math.min(lineHeight, bottom - top) / 2
 }
 
-export function BlockHandles({ contentRef, allowCodeBlockCreation, onInsert, getBackground, onRemove, onBackground }: Props) {
+export function BlockHandles({ contentRef, dragActive, onDragPointerDown, allowCodeBlockCreation, onInsert, getBackground, onRemove, onBackground }: Props) {
   const railRef = useRef<HTMLDivElement>(null)
   const [anchor, setAnchor] = useState<Anchor | null>(null)
   const [menu, setMenu] = useState<OpenMenu | null>(null)
@@ -178,7 +180,7 @@ export function BlockHandles({ contentRef, allowCodeBlockCreation, onInsert, get
 
   return (
     <div ref={railRef} className={styles.rail}>
-      {anchor && (
+      {anchor && !dragActive && (
         <div className={styles.handles} data-tbr-block-handles={anchor.blockId} style={{ top: anchor.center }}>
           <button
             type="button"
@@ -194,9 +196,10 @@ export function BlockHandles({ contentRef, allowCodeBlockCreation, onInsert, get
               <path d="M8 3v10M3 8h10" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
             </svg>
           </button>
-          <button type="button" className={styles.button} aria-label="Открыть меню блока"
+          <button type="button" className={`${styles.button} ${styles.dragHandle}`} aria-label="Открыть меню блока"
             aria-haspopup="menu" aria-expanded={menu?.kind === 'actions'}
             aria-controls={menu?.kind === 'actions' ? menuId : undefined}
+            onPointerDown={event => onDragPointerDown(event, anchor.blockId, closeMenu)}
             onMouseDown={event => event.preventDefault()} onClick={event => toggleMenu(event, 'actions')}
           >
             <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" focusable="false">

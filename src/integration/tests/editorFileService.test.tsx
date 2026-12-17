@@ -7,6 +7,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { CodeBlock, FileBlock, ImageBlock, NoteBlock, NoteDocument, ParagraphBlock } from '../../editor'
 import { insertBlock } from '../../editor/blockType/insertBlock'
+import { moveBlock } from '../../editor/blockActions/moveBlock'
 import { createParagraph } from '../../editor/paragraph'
 import { createLocalDraftStore, type DeliverBlocks } from '../../transfer'
 import { TextBlockRedactor, type EditorFileService } from '../index'
@@ -255,6 +256,59 @@ function platformStorage(values = new Map<string, string>()) {
 }
 
 describe('EditorFileService through TextBlockRedactor', () => {
+  it.each(['move', 'close'] as const)('handles %s during preparation of a selected local file', async action => {
+    const original = FileReader.prototype.readAsDataURL
+    const pending: Array<() => void> = []
+    vi.spyOn(FileReader.prototype, 'readAsDataURL').mockImplementation(function (this: FileReader, blob: Blob) {
+      pending.push(() => original.call(this, blob))
+    })
+    const { fileService, upload } = service()
+    const onChange = vi.fn<(document: NoteDocument) => void>()
+    const file = attachment(firstId, '')
+    const neighbor = { ...paragraph('after'), id: secondId }
+    const noteId = 'move-preparing-file'
+    const deliver = vi.fn<DeliverBlocks>(async () => undefined)
+    const renderNote = (key: string) => act(async () => root.render(<TextBlockRedactor noteId={key}
+      blocks={key === noteId ? [file, neighbor] : [neighbor]} fileService={fileService} deliver={deliver} onChange={onChange} />))
+    await renderNote(noteId)
+    await clickAttachment('Добавить файл')
+    await selectAttachmentFile(pdfFile('report.pdf'))
+    expect(pending).toHaveLength(1)
+    expect(host.textContent).toContain('Подготовка вложения')
+    if (action === 'move') {
+      await act(async () => { expect(moveBlock(editor().view, firstId, { blockId: secondId, side: 'after' })).toBe(true) })
+      expect(host.textContent).toContain('Подготовка вложения')
+    } else {
+      await renderNote('another-note')
+    }
+    await act(async () => { pending[0](); await new Promise(resolve => setTimeout(resolve, 0)) })
+    if (action === 'move') {
+      await vi.waitFor(() => expect(upload).toHaveBeenCalledTimes(1))
+      expect(onChange.mock.lastCall?.[0]).toEqual([neighbor, { ...file, props: { ...file.props, url: 'uploaded' } }])
+    } else {
+      expect(upload).not.toHaveBeenCalled()
+      expect(onChange).not.toHaveBeenCalled()
+      expect(Object.keys(localStorage).some(key => key.includes(noteId))).toBe(false)
+    }
+  })
+
+  it('retries a failed upload from the moved file block', async () => {
+    const onChange = vi.fn<(document: NoteDocument) => void>()
+    const { fileService, upload } = service()
+    upload.mockRejectedValueOnce(new Error('upload failed'))
+    const file = attachment(firstId, '')
+    const neighbor = { ...paragraph('after'), id: secondId }
+    await act(async () => root.render(<TextBlockRedactor noteId="retry-moved-file" blocks={[file, neighbor]}
+      fileService={fileService} deliver={vi.fn<DeliverBlocks>(async () => undefined)} onChange={onChange} />))
+    await clickAttachment('Добавить файл')
+    await selectAttachmentFile(pdfFile('report.pdf'))
+    await vi.waitFor(() => expect(host.textContent).toContain('Не удалось загрузить файл'))
+    await act(async () => { expect(moveBlock(editor().view, firstId, { blockId: secondId, side: 'after' })).toBe(true) })
+    expect(upload).toHaveBeenCalledTimes(1)
+    await clickAttachment('Повторить')
+    expect(upload).toHaveBeenCalledTimes(2)
+    expect(onChange.mock.lastCall?.[0]).toEqual([neighbor, { ...file, props: { ...file.props, url: 'uploaded' } }])
+  })
   it('restores a draft whose image blocks have no sources in platform storage', async () => {
     const noteId = 'draft-without-image-sources'
     const savedImage = image(secondId, 'saved-file-id')
@@ -985,10 +1039,11 @@ describe('EditorFileService through TextBlockRedactor', () => {
     expect(pending).toHaveLength(1)
     await act(async () => {
       const { state, view } = editor()
-      const [first, second] = state.doc.children
-      view.dispatch(action === 'move'
-        ? state.tr.replaceWith(0, state.doc.content.size, [second, first])
-        : state.tr.delete(0, first.nodeSize))
+      if (action === 'move') {
+        expect(moveBlock(view, firstId, { blockId: secondId, side: 'after' })).toBe(true)
+      } else {
+        view.dispatch(state.tr.delete(0, state.doc.child(0).nodeSize))
+      }
     })
     await act(async () => { pending[0](); await new Promise(resolve => setTimeout(resolve, 0)) })
 

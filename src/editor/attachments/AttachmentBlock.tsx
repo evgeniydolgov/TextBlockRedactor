@@ -7,6 +7,7 @@ import { EditorEditabilityContext } from '../editability'
 import { undoEditorChange } from '../history'
 import { selectAttachment, updateAttachmentCaption } from './attachmentCommands'
 import { useAttachmentDownload } from './attachmentDownload'
+import { useAttachmentPreparation } from './attachmentPreparation'
 import { AttachmentPopover } from './AttachmentPopover'
 import { AttachmentSourcePanel } from './AttachmentSourcePanel'
 import { useAttachmentActionsPosition } from './useAttachmentActionsPosition'
@@ -54,17 +55,17 @@ export function AttachmentBlock({ editor, getPos, id, type, fileId, name, captio
 }) {
   const editable = useContext(EditorEditabilityContext)
   const { upload, feature } = useBlockUpload(id)
+  const { preparation, entry } = useAttachmentPreparation(id)
   const download = useAttachmentDownload(fileId)
   const labels = kindSettings[type]
   const panelId = useId()
   const [panel, setPanel] = useState<{ kind: 'source' | 'caption'; trigger: HTMLButtonElement }>()
   const [captionDraft, setCaptionDraft] = useState('')
-  const [preparing, setPreparing] = useState(false)
-  const [sourceError, setSourceError] = useState<{ source?: File | string; message: string }>()
+  const preparing = entry && 'controller' in entry
+  const [invalidImage, setInvalidImage] = useState(false)
   const [scope, setScope] = useState({ editable, feature, fileId })
   const [active, setActive] = useState(false)
   const block = useRef<HTMLDivElement>(null)
-  const preparation = useRef<AbortController | null>(null)
   const closePanel = useCallback(() => setPanel(undefined), [])
   const actionsVisible = Boolean(fileId && active && (editable || download.available))
   const actionsRef = useAttachmentActionsPosition(preview, actionsVisible)
@@ -72,14 +73,8 @@ export function AttachmentBlock({ editor, getPos, id, type, fileId, name, captio
   if (scope.editable !== editable || scope.feature !== feature || scope.fileId !== fileId) {
     setScope({ editable, feature, fileId })
     setPanel(undefined)
-    setPreparing(false)
-    setSourceError(undefined)
+    setInvalidImage(false)
   }
-
-  useLayoutEffect(() => () => {
-    preparation.current?.abort()
-    preparation.current = null
-  }, [editable, feature, fileId])
 
   useLayoutEffect(() => {
     if (!fileId) return
@@ -122,33 +117,21 @@ export function AttachmentBlock({ editor, getPos, id, type, fileId, name, captio
     closePanel()
   }
 
-  async function attach(source: File | string) {
-    if (!editable || !editor.isEditable || fileId || !feature || preparation.current) return
+  function attach(source: File | string) {
+    if (!editable || !editor.isEditable || fileId || !feature || !preparation || preparing) return
     returnToTrigger()
     if (typeof source !== 'string' && labels.accept && (!source.size || !source.type.startsWith('image/'))) {
-      setSourceError({ message: 'Выберите файл изображения.' })
+      setInvalidImage(true)
       return
     }
-    const controller = new AbortController()
-    preparation.current = controller
-    setSourceError(undefined)
-    setPreparing(true)
-    try {
-      await feature.attachSource(type, id, source, controller.signal)
-    } catch {
-      if (!controller.signal.aborted) setSourceError({ source, message: 'Не удалось сохранить источник вложения.' })
-    } finally {
-      if (preparation.current === controller) {
-        preparation.current = null
-        setPreparing(false)
-      }
-    }
+    setInvalidImage(false)
+    void preparation.start(feature, type, id, source)
   }
 
   const status = fileId ? undefined : upload?.status
   const hasPlaceholder = !fileId && !status && !preparing
   const captionVisible = (fileId || (!editable && hasPlaceholder)) && caption?.trim()
-  const retrySource = sourceError?.source
+  const retrySource = entry && 'source' in entry ? entry.source : undefined
   const hasActions = editable || download.available
 
   return (
@@ -220,10 +203,10 @@ export function AttachmentBlock({ editor, getPos, id, type, fileId, name, captio
           {editable && feature && <button type="button" onClick={() => feature.retry(id)}>Повторить</button>}
         </div>
       )}
-      {!fileId && sourceError && (
+      {!fileId && (invalidImage || retrySource !== undefined) && (
         <div className={styles.error} role="alert">
-          {sourceError.message}
-          {editable && retrySource !== undefined && (
+          {invalidImage ? 'Выберите файл изображения.' : 'Не удалось сохранить источник вложения.'}
+          {editable && !invalidImage && retrySource !== undefined && (
             <button type="button" onClick={() => { void attach(retrySource) }}>Повторить</button>
           )}
         </div>

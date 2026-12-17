@@ -3,8 +3,11 @@ import { EditorContent, useEditor } from '@tiptap/react'
 import { useEditorTheme, type EditorAppearanceProps } from './appearance'
 import { editorExtensions } from './extensions'
 import { UploadContext } from './attachments/uploadFeature'
+import { AttachmentPreparationContext, createAttachmentPreparation } from './attachments/attachmentPreparation'
 import { updateFileId } from './attachments/updateFileId'
 import { getBlockBackground, removeBlock, setBlockBackground } from './blockActions/commands'
+import { moveBlock } from './blockActions/moveBlock'
+import { useBlockDrag } from './blockDrag/useBlockDrag'
 import { BlockHandles } from './blockHandles/BlockHandles'
 import { confirmedAttachment, EditorEditabilityContext } from './editability'
 import { useAttachmentInsertion } from './attachments/useAttachmentInsertion'
@@ -36,8 +39,10 @@ export function TextEditor({
   const root = useRef<HTMLDivElement>(null)
   const content = useRef<HTMLDivElement>(null)
   const viewport = useRef<HTMLDivElement>(null)
+  const canvas = useRef<HTMLDivElement>(null)
   const resolvedTheme = useEditorTheme(root, theme)
   const uploads = useContext(UploadContext)
+  const [preparation] = useState(createAttachmentPreparation)
   const insertion = useAttachmentInsertion(uploads, editable)
   const [tableNotice, setTableNotice] = useState<string>()
 
@@ -75,9 +80,12 @@ export function TextEditor({
       ),
       transformPasted: transformClipboardSlice,
     },
-    onTransaction: ({ transaction, appendedTransactions }) => {
+    onTransaction: ({ editor: currentEditor, transaction, appendedTransactions }) => {
       insertion.map(transaction)
       for (const appended of appendedTransactions) insertion.map(appended)
+      if (transaction.docChanged || appendedTransactions.some(appended => appended.docChanged)) {
+        preparation.reconcile(currentEditor.state.doc)
+      }
     },
     onUpdate: ({ editor: currentEditor }) => {
       onChange(tiptapToNoteDocument(currentEditor.getJSON()))
@@ -85,6 +93,13 @@ export function TextEditor({
   })
 
   const formatting = useFormattingCommands(editor, editable, allowCodeBlockCreation)
+  useLayoutEffect(() => preparation.clear, [preparation, editable, uploads])
+  const drag = useBlockDrag({
+    content, viewport, canvas, enabled: editable && !!editor,
+    onMove: (blockId, destination) => {
+      if (editor) moveBlock(editor.view, blockId, destination)
+    },
+  })
 
   useLayoutEffect(() => {
     if (editor && editor.options.editable !== editable) editor.setEditable(editable, false)
@@ -125,10 +140,15 @@ export function TextEditor({
       {menuView === 'header' && toolbar}
       <div ref={viewport} className={styles.document} data-tbr-editor-viewport="">
         <EditorEditabilityContext.Provider value={editable}>
-          <div className={styles.canvas}>
-            <EditorContent editor={editor} ref={content} className={styles.content} />
+          <div ref={canvas} className={styles.canvas}
+            onPointerDownCapture={drag.onPointerDownCapture} onClickCapture={drag.onClickCapture}>
+            <AttachmentPreparationContext.Provider value={preparation}>
+              <EditorContent editor={editor} ref={content} className={styles.content} />
+            </AttachmentPreparationContext.Provider>
             {editable && editor && <BlockHandles
               contentRef={content}
+              dragActive={drag.active}
+              onDragPointerDown={drag.start}
               allowCodeBlockCreation={allowCodeBlockCreation}
               onInsert={(type, blockId) => insertBlock(editor.view, type, blockId, allowCodeBlockCreation)}
               getBackground={blockId => getBlockBackground(editor.state.doc, blockId)}
@@ -141,7 +161,7 @@ export function TextEditor({
         {insertion.error && <p role="alert">{insertion.error}</p>}
         {tableNotice && <p role="status">{tableNotice}</p>}
       </div>
-      {menuView === 'floating' && toolbar}
+      {menuView === 'floating' && !drag.active && toolbar}
     </div>
   )
 }
