@@ -27,12 +27,12 @@
   cursor: pointer;
 }
 
-.button:is(:hover, [aria-expanded='true']) {
-  background-color: var(--tbr-interaction);
+.button:is(:hover, :focus-visible, [aria-expanded='true']) {
+  background-color: var(--tbr-menu-hover);
 }
 
 .button:focus-visible {
-  outline: 2px solid var(--tbr-focus);
+  outline: 2px solid transparent;
   outline-offset: -2px;
 }
 

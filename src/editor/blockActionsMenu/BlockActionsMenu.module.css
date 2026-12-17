@@ -14,8 +14,17 @@
   cursor: pointer;
 }
 
-.item:is(:hover, :focus, [aria-checked='true']) {
+.item:is(:hover, :focus) {
   background: var(--tbr-menu-hover);
+}
+
+.item[aria-checked='true'] {
+  background: var(--tbr-menu-active);
+  color: var(--tbr-menu-active-text);
+}
+
+.item[aria-checked='true']:focus-visible {
+  background: var(--tbr-menu-active) var(--tbr-active-focus-mark);
 }
 
 .swatch {

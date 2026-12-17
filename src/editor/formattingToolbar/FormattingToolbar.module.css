@@ -72,7 +72,7 @@
   font: inherit;
 }
 
-.items [data-toolbar-control]:where(button:enabled:hover, [aria-expanded='true'], a:hover) {
+.items [data-toolbar-control]:where(button:enabled:hover, [aria-expanded='true'], a:hover, :focus-visible) {
   background: var(--tbr-menu-hover);
 }
 
@@ -90,6 +90,10 @@
 }
 
 .items [data-toolbar-control]:focus-visible {
-  outline: 2px solid var(--tbr-focus);
+  outline: 2px solid transparent;
   outline-offset: -2px;
+}
+
+.items [data-toolbar-control][aria-pressed='true']:focus-visible {
+  background: var(--tbr-menu-active) var(--tbr-active-focus-mark);
 }

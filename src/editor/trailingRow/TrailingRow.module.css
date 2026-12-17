@@ -11,6 +11,8 @@
 }
 
 .row:focus-visible {
-  outline: 2px solid var(--tbr-focus);
+  outline: 2px solid transparent;
   outline-offset: -2px;
+  background: linear-gradient(var(--tbr-menu-hover), var(--tbr-menu-hover))
+    calc(var(--tbr-column-padding) + var(--tbr-column-actions)) top / 3em 1.6em no-repeat;
 }

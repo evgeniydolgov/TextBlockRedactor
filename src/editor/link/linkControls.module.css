@@ -73,6 +73,12 @@
   font: inherit;
 }
 
+.form input:focus {
+  outline: 2px solid transparent;
+  outline-offset: -2px;
+  background-color: var(--tbr-menu-hover);
+}
+
 .error {
   margin: 0;
   overflow-wrap: anywhere;

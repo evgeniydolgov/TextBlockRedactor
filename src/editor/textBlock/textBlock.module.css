@@ -28,6 +28,12 @@
 
 .listItem > input {
   margin: 0;
+  accent-color: var(--tbr-menu-active);
+}
+
+.listItem > input:focus-visible {
+  outline: 2px solid transparent;
+  box-shadow: 0 0 0 0.2rem var(--tbr-menu-hover);
 }
 
 .listContent {

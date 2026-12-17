@@ -18,13 +18,8 @@
   line-height: 1.25;
 }
 
-.block button:enabled:hover {
-  background: var(--tbr-interaction);
-}
-
-.block .actions button:enabled:hover,
-.popover button:enabled:hover,
-.popover button[aria-selected='true'] {
+.block button:enabled:hover,
+.popover button:enabled:hover {
   background: var(--tbr-menu-hover);
 }
 
@@ -32,13 +27,6 @@
 .popover button:disabled {
   opacity: 0.52;
   cursor: default;
-}
-
-.block button:focus-visible,
-.ready:focus-visible,
-.popover :is(button, input):focus-visible {
-  outline: 1px solid var(--tbr-focus);
-  outline-offset: -1px;
 }
 
 .block .placeholder {
@@ -103,6 +91,27 @@
   inset-inline-end: auto;
   left: 0;
   overflow: auto;
+}
+
+.ready:focus-visible ~ .actions {
+  background-color: var(--tbr-menu-hover);
+}
+
+.block button:focus-visible,
+.ready:focus-visible,
+.popover :is(button, input):focus-visible {
+  outline: 2px solid transparent;
+  outline-offset: -2px;
+  background-color: var(--tbr-menu-hover);
+}
+
+.popover .tabs button[aria-selected='true'] {
+  background: var(--tbr-menu-active);
+  color: var(--tbr-menu-active-text);
+}
+
+.popover .tabs button[aria-selected='true']:focus-visible {
+  background: var(--tbr-menu-active) var(--tbr-active-focus-mark);
 }
 
 .actions button {

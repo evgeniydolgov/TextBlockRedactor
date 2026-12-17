@@ -16,6 +16,12 @@
   color: var(--tbr-menu-text);
 }
 
+.control select:focus-visible {
+  outline: 2px solid transparent;
+  outline-offset: -2px;
+  background-color: var(--tbr-menu-hover);
+}
+
 .control:has(> .compact) {
   max-inline-size: none;
 }
@@ -57,12 +63,16 @@
   .control select.compact::picker(select) {
     box-sizing: border-box;
     inline-size: min(max(12.5rem, 26ch), calc(100dvi - 16px));
-    scrollbar-gutter: stable;
   }
 
   .control option {
     background: var(--tbr-menu-surface);
     color: var(--tbr-menu-text);
+  }
+
+  .control option:enabled:focus-visible {
+    outline: 2px solid transparent;
+    outline-offset: -2px;
   }
 
   .control option:enabled:is(:hover, :focus-visible) {

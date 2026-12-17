@@ -5,8 +5,7 @@
   --tbr-surface: #fff;
   --tbr-surface-muted: #f0f3f5;
   --tbr-border: #ccd2d8;
-  --tbr-interaction: #e9effa;
-  --tbr-interaction-border: #9aadd2;
+  --tbr-active-focus-mark: linear-gradient(currentColor, currentColor) center bottom 1px / 0.75em 2px no-repeat;
   --tbr-focus: #315fba;
   --tbr-link: #2456a6;
   --tbr-error: #9c2525;
@@ -32,8 +31,6 @@
   --tbr-surface: #1b222a;
   --tbr-surface-muted: #242d37;
   --tbr-border: #536274;
-  --tbr-interaction: #303e54;
-  --tbr-interaction-border: #849bc4;
   --tbr-focus: #a1bbf0;
   --tbr-link: #a4c4ff;
   --tbr-error: #ffaba8;
