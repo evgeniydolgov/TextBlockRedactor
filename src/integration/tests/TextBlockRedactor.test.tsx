@@ -3489,7 +3489,9 @@ describe('TextBlockRedactor', () => {
     const onChange = vi.fn()
     const onInitialDocument = vi.fn()
     const renderAtHeight = (height: number) => root.render(
-      <div style={{ height }}>
+      <div style={{ display: 'flex', flexDirection: 'column', minHeight: 0, height }}>
+        <header style={{ flex: 'none' }}>Заметка</header>
+        <div style={{ flex: 'none' }}>Счётчик</div>
         <TextBlockRedactor noteId={noteId} blocks={source} storage={storage}
           deliver={withDelivery ? deliver : undefined} onChange={onChange} onInitialDocument={onInitialDocument} />
       </div>,
@@ -3505,6 +3507,8 @@ describe('TextBlockRedactor', () => {
     const editor = (host.querySelector<HTMLElement>('.tiptap') as HTMLElement & { editor?: Editor }).editor
     expect(editor).toBeDefined()
     expect(parent.style.height).toBe('500px')
+    expect(scroll.parentElement).toBe(parent)
+    expect(scroll.previousElementSibling?.textContent).toBe('Счётчик')
     expect(renderedParagraphs()).toHaveLength(source.length)
     expect(onInitialDocument).toHaveBeenCalledExactlyOnceWith(source)
 

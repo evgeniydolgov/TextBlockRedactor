@@ -6,8 +6,10 @@
   position: relative;
   display: flex;
   flex-direction: column;
+  flex: 1;
   block-size: 100%;
   min-block-size: 0;
+  min-inline-size: 0;
 }
 
 .document {

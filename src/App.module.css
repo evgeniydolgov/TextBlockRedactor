@@ -82,8 +82,11 @@
 }
 
 .noteSurface {
+  display: flex;
+  flex-direction: column;
   flex: 1;
   min-height: 0;
+  min-width: 0;
   background: #eaf0f6;
 }
 
