@@ -1,4 +1,4 @@
-import { useCallback, useId, useRef, useState, type RefObject } from 'react'
+import { useCallback, useId, useImperativeHandle, useRef, useState, type RefObject } from 'react'
 import type { LinkFields, LinkTarget, getLinkControls } from './commands'
 import { LinkForm } from './LinkForm'
 import { openableHref } from './url'
@@ -9,17 +9,30 @@ type Props = {
   compact?: boolean
   viewportRef: RefObject<HTMLDivElement | null>
   getTarget: () => LinkTarget | undefined
+  openRef: RefObject<((target: LinkTarget) => void) | null>
   onSubmit: (target: LinkTarget, fields: LinkFields) => string | undefined
   onClose: () => void
 }
 
-export function LinkControls({ state, compact = false, viewportRef, getTarget, onSubmit, onClose }: Props) {
+export function LinkControls({ state, compact = false, viewportRef, getTarget, openRef, onSubmit, onClose }: Props) {
   const [form, setForm] = useState<{ trigger: HTMLButtonElement; target: LinkTarget; initial: LinkFields } | null>(null)
   const formId = useId()
   const formRef = useRef<HTMLDivElement>(null)
+  const createButton = useRef<HTMLButtonElement>(null)
+  const editButton = useRef<HTMLButtonElement>(null)
   const dismiss = useCallback(() => setForm(null), [])
   const row = state?.row
   const href = row && openableHref(row.href)
+
+  function openForm(target: LinkTarget) {
+    const trigger = target.kind === 'edit' ? editButton.current : createButton.current
+    if (!trigger || trigger.disabled) return
+    const initial = target.kind === 'edit'
+      ? { url: target.row.href, caption: target.row.text === target.row.href ? '' : target.row.text }
+      : { url: state?.href ?? '', caption: '' }
+    setForm({ trigger, target, initial })
+  }
+  useImperativeHandle(openRef, () => openForm)
 
   function closeForm() {
     dismiss()
@@ -39,17 +52,17 @@ export function LinkControls({ state, compact = false, viewportRef, getTarget, o
         }
       }}
     >
-      <button type="button" className={styles.action} data-toolbar-control
+      <button ref={createButton} type="button" className={styles.action} data-toolbar-control
         title="Создать ссылку" aria-label="Создать ссылку" aria-haspopup="dialog"
         aria-expanded={form?.target.kind === 'selection'}
         aria-controls={form?.target.kind === 'selection' ? formId : undefined} disabled={!state?.canCreate}
-        onMouseDown={event => event.preventDefault()} onClick={event => {
+        onMouseDown={event => event.preventDefault()} onClick={() => {
           if (form?.target.kind === 'selection') {
             closeForm()
             return
           }
           const target = getTarget()
-          if (target) setForm({ trigger: event.currentTarget, target, initial: { url: state?.href ?? '', caption: '' } })
+          if (target) openForm(target)
         }}
       >
         <span className={styles.chain} aria-hidden="true" />
@@ -60,21 +73,17 @@ export function LinkControls({ state, compact = false, viewportRef, getTarget, o
         >{compact ? <span aria-hidden="true">↗</span> : 'Открыть ссылку'}</a>
       )}
       {row && (
-        <button className={styles.action} data-toolbar-control type="button"
+        <button ref={editButton} className={styles.action} data-toolbar-control type="button"
           aria-label="Редактировать ссылку" title="Редактировать ссылку"
           aria-haspopup="dialog" aria-expanded={form?.target.kind === 'edit'}
           aria-controls={form?.target.kind === 'edit' ? formId : undefined}
           onMouseDown={event => event.preventDefault()}
-          onClick={event => {
+          onClick={() => {
             if (form?.target.kind === 'edit') {
               closeForm()
               return
             }
-            setForm({
-              trigger: event.currentTarget,
-              target: { kind: 'edit', row },
-              initial: { url: row.href, caption: row.text === row.href ? '' : row.text },
-            })
+            openForm({ kind: 'edit', row })
           }}
         >{compact ? <span aria-hidden="true">✎</span> : 'Редактировать ссылку'}</button>
       )}

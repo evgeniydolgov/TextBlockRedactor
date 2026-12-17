@@ -56,7 +56,9 @@ export function useFormattingCommands(editor: Editor | null, editable: boolean, 
     toggleStyle(style: InlineStyle) {
       if (editor?.isEditable && toggleInlineStyle(editor.state, editor.view.dispatch, style, allowCodeBlockCreation)) {
         editor.view.focus()
+        return true
       }
+      return false
     },
     setAlignment(value: SelectableAlignment) {
       if (!editor?.isEditable) return
@@ -66,10 +68,13 @@ export function useFormattingCommands(editor: Editor | null, editable: boolean, 
     rememberColor: colors.remember,
     discardColor: colors.discard,
     applyColor: colors.apply,
-    getLinkTarget(): LinkTarget | undefined {
+    getLinkTarget(source?: 'shortcut'): LinkTarget | undefined {
       if (!editor?.isEditable) return
       const { state } = editor
-      if (getLinkSelection(state).length) return { kind: 'selection', doc: state.doc, selection: state.selection }
+      const ranges = getLinkSelection(state)
+      const row = source === 'shortcut' && getLinkControls(state, ranges).row
+      if (row) return { kind: 'edit', row }
+      if (ranges.length) return { kind: 'selection', doc: state.doc, selection: state.selection }
     },
     saveLink(target: LinkTarget, fields: LinkFields) {
       return editor?.isEditable

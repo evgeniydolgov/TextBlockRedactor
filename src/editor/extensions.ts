@@ -13,7 +13,7 @@ import { BlockIdentityExtension } from './identity/BlockIdentityExtension'
 import { ImageNode } from './image/ImageNode'
 import { inlineFormattingMarks } from './inlineText/marks'
 import { LinkMark } from './link/mark'
-import { isolatedHistory, undoEditorChange } from './history'
+import { handleHistoryKey, isolatedHistory } from './history'
 import { PlainParagraph } from './paragraph/PlainParagraph'
 import { tableExtensions } from './table'
 import { simpleTextExtensions } from './textBlock/nodes'
@@ -23,6 +23,7 @@ const editorHistory = Extension.create({
   addProseMirrorPlugins: () => [
     history(),
     new Plugin({
+      props: { handleKeyDown: handleHistoryKey },
       appendTransaction(transactions, _, state) {
         if (transactions.some(transaction => transaction.getMeta(isolatedHistory))) {
           return closeHistory(state.tr)
@@ -30,11 +31,6 @@ const editorHistory = Extension.create({
       },
     }),
   ],
-  addKeyboardShortcuts() {
-    return {
-      'Mod-z': () => undoEditorChange(this.editor.view),
-    }
-  },
 })
 
 export const editorExtensions = [

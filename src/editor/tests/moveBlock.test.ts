@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { moveBlock } from '../blockActions/moveBlock'
 import { updateFileId } from '../attachments/updateFileId'
 import { editorExtensions } from '../extensions'
-import { undoEditorChange } from '../history'
+import { redoEditorChange, undoEditorChange } from '../history'
 import { table } from '../table/tests/tableFixture'
 import { createParagraph, normalizeNoteDocument, type NoteDocument } from '../model/noteDocument'
 import { noteDocumentToTiptap, tiptapToNoteDocument } from '../model/noteDocumentConverter'
@@ -92,6 +92,28 @@ describe('block move', () => {
     })
   })
 
+  it('replays a move from second to fifth independently of adjacent edits', () => {
+    withEditor([1, 2, 3, 4, 5].map(n => paragraph(n)), (editor, update) => {
+      const { view } = editor
+      view.dispatch(view.state.tr.insertText('a', 1))
+      const before = snapshot(editor)
+      moveBlock(view, id(2), { blockId: id(5), side: 'after' })
+      const moved = snapshot(editor)
+      expect(moved).toEqual([before[0], ...before.slice(2), before[1]])
+      view.dispatch(view.state.tr.insertText('b', 1))
+      const after = snapshot(editor)
+      undoEditorChange(view)
+      expect(snapshot(editor)).toEqual(moved)
+      undoEditorChange(view)
+      expect(snapshot(editor)).toEqual(before)
+      redoEditorChange(view)
+      expect(snapshot(editor)).toEqual(moved)
+      redoEditorChange(view)
+      expect(snapshot(editor)).toEqual(after)
+      expect(update).toHaveBeenCalledTimes(7)
+    })
+  })
+
   it('collapses a cross-block selection that would include different content', () => {
     withEditor([paragraph(1), paragraph(2), paragraph(3)], editor => {
       const { view } = editor
@@ -113,6 +135,8 @@ describe('block move', () => {
       expect(undoEditorChange(view)).toBe(true)
       expect(snapshot(editor).map(block => block.id)).toEqual([id(1), id(2), id(3)])
       expect(snapshot(editor)[1].props).toMatchObject({ url: 'ready', name: 'document.pdf' })
+      expect(redoEditorChange(view)).toBe(true)
+      expect(snapshot(editor).find(block => block.id === id(2))?.props).toMatchObject({ url: 'ready', name: 'document.pdf' })
     })
   })
 

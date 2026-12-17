@@ -4,7 +4,7 @@ import { NodeViewWrapper } from '@tiptap/react'
 import { useCallback, useContext, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { removeBlock } from '../blockActions/commands'
 import { EditorEditabilityContext } from '../editability'
-import { undoEditorChange } from '../history'
+import { handleHistoryKey } from '../history'
 import { selectAttachment, updateAttachmentCaption } from './attachmentCommands'
 import { useAttachmentDownload } from './attachmentDownload'
 import { useAttachmentPreparation } from './attachmentPreparation'
@@ -138,10 +138,9 @@ export function AttachmentBlock({ editor, getPos, id, type, fileId, name, captio
     <NodeViewWrapper ref={block} className={styles.block} data-block-id={id} contentEditable={false} onKeyDown={(event: KeyboardEvent<HTMLElement>) => {
       // When a block control has focus, ProseMirror leaves its keyboard events to the control.
       if (!editable || !editor.isEditable || !(event.target instanceof HTMLButtonElement) ||
-          event.defaultPrevented || !(event.ctrlKey || event.metaKey) || event.shiftKey ||
-          event.altKey || event.key.toLowerCase() !== 'z') return
+          !handleHistoryKey(editor.view, event.nativeEvent)) return
       event.preventDefault()
-      if (undoEditorChange(editor.view)) editor.view.focus()
+      editor.view.focus()
     }}>
       {fileId && (
         <div className={styles.ready} data-tbr-ready-attachment="" tabIndex={hasActions ? 0 : undefined}

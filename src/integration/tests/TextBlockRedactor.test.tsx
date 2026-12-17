@@ -198,6 +198,145 @@ async function copyFrom(textbox: HTMLElement) {
   return clipboard
 }
 
+async function shortcut(target: Element, letter: string, key = letter, shiftKey = false, extra: KeyboardEventInit = {}) {
+  const code = letter.toUpperCase()
+  const event = new KeyboardEvent('keydown', {
+    bubbles: true, cancelable: true, ctrlKey: true, shiftKey, key,
+    code: 'Key' + code, keyCode: code.charCodeAt(0), ...extra,
+  })
+  await act(async () => { target.dispatchEvent(event) })
+  return event.defaultPrevented
+}
+
+describe('editor shortcuts', () => {
+  const textbox = () => host.querySelector<HTMLElement & { editor: Editor }>('[role="textbox"]')!
+
+  const styles = [
+    ['b', 'и', 'Жирный', 'bold'],
+    ['i', 'ш', 'Курсив', 'italic'],
+    ['u', 'г', 'Подчёркнутый', 'underline'],
+    ['s', 'Ы', 'Зачёркнутый', 'strike'],
+    ['e', 'у', 'Встроенный код', 'code'],
+  ] as const
+
+  it.each(styles)('matches the toolbar and next input for Ctrl %s', async (letter, russian, label, style) => {
+    prepareSelection()
+    const blocks = [paragraph(firstId, 'abc')]
+    const onChange = vi.fn()
+    await act(async () => root.render(<TextBlockRedactor noteId="hotkeys" blocks={blocks} onChange={onChange} />))
+    const box = await selectParagraph(0)
+    const editor = textbox().editor
+    const shift = letter === 's'
+    await act(async () => formatButton(label).click())
+    const formatted = onChange.mock.lastCall![0]
+    expect(formatted[0]).toMatchObject({ id: firstId, content: [{ styles: { [style]: true } }] })
+    await shortcut(box, 'z')
+    for (const key of [shift ? 'S' : letter, russian]) {
+      expect(await shortcut(box, letter, key, shift)).toBe(true)
+      expect(onChange).toHaveBeenLastCalledWith(formatted)
+      await shortcut(box, 'z')
+      expect(onChange).toHaveBeenLastCalledWith(blocks)
+    }
+    await shortcut(box, 'y')
+    expect(onChange).toHaveBeenLastCalledWith(formatted)
+    await shortcut(box, 'z')
+    expect(onChange).toHaveBeenCalledTimes(8)
+    await act(async () => { editor.commands.setTextSelection(2) })
+    await shortcut(box, letter, russian, shift)
+    expect(onChange).toHaveBeenCalledTimes(8)
+    expect(editor.state.storedMarks?.map(mark => mark.type.name)).toEqual([style])
+    await act(async () => { editor.commands.insertContent('x') })
+    expect(onChange.mock.lastCall![0][0].content[1]).toMatchObject({ text: 'x', styles: { [style]: true } })
+  })
+
+  it('handles mixed styles, code permissions and read-only history without remounting', async () => {
+    prepareSelection()
+    const blocks = [{ ...paragraph(firstId, ''), content: [
+      { type: 'text', text: 'a', styles: { bold: true } }, { type: 'text', text: 'b', styles: {} },
+    ] }]
+    const onChange = vi.fn()
+    const render = (editable: boolean, allowCodeBlockCreation: boolean) => act(async () => root.render(
+      <TextBlockRedactor noteId="permissions" {...{ blocks, onChange, editable, allowCodeBlockCreation }} />,
+    ))
+    await render(true, false)
+    const box = await selectParagraph(0)
+    await shortcut(box, 'e')
+    await shortcut(box, 'b', 'и')
+    expect(onChange).toHaveBeenCalledTimes(1)
+    expect(onChange.mock.lastCall![0][0].content).toEqual([{ type: 'text', text: 'ab', styles: { bold: true } }])
+    await shortcut(box, 'z')
+    await render(false, true)
+    for (const [letter, key] of styles) await shortcut(box, letter, key, letter === 's')
+    await shortcut(box, 'k')
+    await shortcut(box, 'y')
+    await shortcut(box, 'z', 'Я', true)
+    await shortcut(box, 'z')
+    expect(onChange).toHaveBeenCalledTimes(2)
+    expect(linkDialog()).toBeNull()
+    expect(textbox().editor.state.storedMarks).toBeNull()
+    await render(true, true)
+    expect(textbox()).toBe(box)
+    await shortcut(box, 'y')
+    expect(onChange).toHaveBeenCalledTimes(3)
+    await selectParagraph(0)
+    expect(await shortcut(box, 'e')).toBe(true)
+    expect(onChange.mock.lastCall![0][0].content).toEqual([{ type: 'text', text: 'ab', styles: { code: true } }])
+  })
+
+  it('keeps shortcuts local and ignores composition and unrelated modifiers', async () => {
+    prepareSelection()
+    const blocks = [paragraph(firstId, 'abc')]
+    const first = vi.fn()
+    const second = vi.fn()
+    await act(async () => root.render(<>
+      <TextBlockRedactor noteId="first" blocks={blocks} onChange={first} />
+      <TextBlockRedactor noteId="second" blocks={blocks} onChange={second} />
+    </>))
+    const box = await selectParagraph(0)
+    await shortcut(box, 'b', 'b', false, { isComposing: true })
+    await shortcut(box, 'b', 'b', false, { altKey: true })
+    await shortcut(box, 's')
+    await shortcut(box, 's', 's', false, { ctrlKey: false })
+    await shortcut(document.body, 'b')
+    expect(await shortcut(box, 'c')).toBe(false)
+    expect(await shortcut(box, 'v')).toBe(false)
+    expect(await shortcut(box, 'a')).toBe(true)
+    expect(textbox().editor.state.selection.from).toBe(0)
+    expect(textbox().editor.state.selection.to).toBe(textbox().editor.state.doc.content.size)
+    expect(first).not.toHaveBeenCalled()
+    await shortcut(box, 'b')
+    expect(first).toHaveBeenCalledOnce()
+    expect(second).not.toHaveBeenCalled()
+  })
+
+  it.each([['y', 'y'], ['y', 'н'], ['z', 'Z'], ['z', 'Я']])('restores an empty block with Ctrl %s (%s)', async (letter, key) => {
+    prepareSelection()
+    const blocks = [paragraph(firstId, 'a')]
+    const onChange = vi.fn<(document: NoteDocument) => void>()
+    await act(async () => root.render(<TextBlockRedactor noteId="history" blocks={blocks} onChange={onChange} />))
+    const box = textbox()
+    const redo = () => shortcut(box, letter, key, letter === 'z')
+    await act(async () => {
+      box.focus()
+      box.editor.commands.setTextSelection(2)
+      box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
+    })
+    const created = onChange.mock.lastCall![0]
+    expect(created).toHaveLength(2)
+    expect(version(created[1].id)).toBe(7)
+    expect(await shortcut(box, 'z', 'я')).toBe(true)
+    expect(onChange).toHaveBeenLastCalledWith(blocks)
+    expect(await redo()).toBe(true)
+    expect(onChange).toHaveBeenLastCalledWith(created)
+    await redo()
+    expect(onChange).toHaveBeenCalledTimes(3)
+    await shortcut(box, 'z')
+    await act(async () => { box.editor.commands.insertContent('b') })
+    await redo()
+    expect(onChange).toHaveBeenCalledTimes(5)
+  })
+})
+
 describe('editor clipboard format', () => {
   const note: NoteDocument = [
     { ...paragraph(firstId, ''), content: [
@@ -666,6 +805,57 @@ describe('shared formatting toolbar', () => {
     return (top: number) => { selected = box(55, top, 105, 18) }
   }
 
+  it.each(['header', 'floating'] as const)('opens link shortcuts in %s and restores dismissed controls', async menuView => {
+    mockSelectionGeometry()
+    const blocks = [paragraph(firstId, 'abc')]
+    const onChange = vi.fn()
+    await act(async () => root.render(<TextBlockRedactor noteId="link-keys" {...{ blocks, onChange, menuView }} />))
+    const box = textbox()
+    await act(async () => box.focus())
+    await shortcut(box, 'k')
+    expect(linkDialog()).toBeNull()
+    const p = box.querySelector('p')!
+    await selectTextRange(p, 0, p, 2)
+    if (menuView === 'floating') {
+      await cancelLinkForm()
+      expect(toolbar()).toBeNull()
+    }
+    expect(await shortcut(box, 'k', 'л')).toBe(true)
+    const input = linkDialog().querySelector('input')!
+    expect(document.activeElement).toBe(input)
+    expect(await shortcut(input, 'z')).toBe(false)
+    expect(await shortcut(input, 'y')).toBe(false)
+    expect(await shortcut(input, 'b')).toBe(false)
+    await submitLinkForm('')
+    expect(linkDialog().querySelector('[role="alert"]')).not.toBeNull()
+    expect(onChange).not.toHaveBeenCalled()
+    await submitLinkForm('https://one.test')
+    expect(onChange).toHaveBeenCalledOnce()
+    await selectTextRange(p, 0, p, 2)
+    expect(await shortcut(box, 'k')).toBe(true)
+    expect(linkDialog().querySelector('input')?.value).toBe('https://one.test')
+    await submitLinkForm('https://two.test')
+    expect(onChange.mock.lastCall![0][0].content[0].href).toBe('https://two.test')
+    await selectParagraph(0)
+    await shortcut(box, 'k')
+    await submitLinkForm('https://row.test')
+    if (menuView === 'header') await act(async () => { box.editor.commands.setTextSelection(2) })
+    else await selectParagraph(0)
+    await shortcut(box, 'k', 'л')
+    expect(linkDialog().querySelectorAll('input')).toHaveLength(2)
+    await cancelLinkForm()
+    expect(document.activeElement).toBe(box)
+    expect(onChange).toHaveBeenCalledTimes(3)
+    await shortcut(box, 'k')
+    await submitLinkForm('https://edited.test', 'Edited')
+    const edited = onChange.mock.lastCall![0]
+    expect(edited[0]).toMatchObject({ id: firstId, content: [{ href: 'https://edited.test', content: [{ text: 'Edited' }] }] })
+    await shortcut(box, 'z')
+    expect(onChange.mock.lastCall![0][0].content[0].href).toBe('https://row.test')
+    await shortcut(box, 'y')
+    expect(onChange).toHaveBeenLastCalledWith(edited)
+  })
+
   it('keeps the native type labels and uses accessible link icons in the floating layout', async () => {
     mockSelectionGeometry()
     const blocks: NoteDocument = [{
@@ -1116,8 +1306,11 @@ describe('block menus and end of document', () => {
     const placeholder = button(blockElement(inserted.id), placeholderLabel)
     expect(document.activeElement).toBe(placeholder)
     expect(host.querySelector('[role="dialog"]')).toBeNull()
-    await key(placeholder, 'z', true)
+    expect(await shortcut(placeholder, 'z', replace ? 'я' : 'z')).toBe(true)
+    expect(onChange).toHaveBeenCalledTimes(2)
     expect(onChange).toHaveBeenLastCalledWith(blocks)
+    expect(await shortcut(textbox(), 'y', 'н')).toBe(true)
+    expect(onChange).toHaveBeenLastCalledWith(documentAfterInsert)
   })
 
   it.each([

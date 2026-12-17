@@ -275,6 +275,22 @@ describe('block drag in the editor', () => {
     expect(send).toHaveBeenCalledTimes(1)
   })
 
+  it.each(['н', 'Я'])('replays a drag once via %s', async key => {
+    await render()
+    geometry()
+    await drag(1, 155)
+    const moved = [base[0], ...base.slice(2, 5), base[1], ...base.slice(5)]
+    const press = async (key: string, keyCode: number, shiftKey = false) => {
+      const event = new KeyboardEvent('keydown', { key, keyCode, shiftKey, ctrlKey: true, bubbles: true, cancelable: true })
+      await act(async () => { editor.dispatchEvent(event) })
+      expect(event.defaultPrevented).toBe(true)
+    }
+    await press('я', 90)
+    await press(key, key === 'Я' ? 90 : 89, key === 'Я')
+    expect(onChange.mock.calls.map(([doc]) => doc)).toEqual([moved, base, moved])
+    expect(drafts()[0].document).toEqual(moved)
+  })
+
   it('skips delivery when Ctrl+Z restores the baseline before debounce', async () => {
     await render()
     geometry()

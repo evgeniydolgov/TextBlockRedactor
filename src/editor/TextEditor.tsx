@@ -1,5 +1,6 @@
 import { useContext, useLayoutEffect, useRef, useState } from 'react'
 import { EditorContent, useEditor } from '@tiptap/react'
+import type { keydownHandler } from '@tiptap/pm/keymap'
 import { useEditorTheme, type EditorAppearanceProps } from './appearance'
 import { editorExtensions } from './extensions'
 import { UploadContext } from './attachments/uploadFeature'
@@ -40,6 +41,7 @@ export function TextEditor({
   const content = useRef<HTMLDivElement>(null)
   const viewport = useRef<HTMLDivElement>(null)
   const canvas = useRef<HTMLDivElement>(null)
+  const formattingKeys = useRef<ReturnType<typeof keydownHandler>>(null)
   const resolvedTheme = useEditorTheme(root, theme)
   const uploads = useContext(UploadContext)
   const [preparation] = useState(createAttachmentPreparation)
@@ -51,6 +53,11 @@ export function TextEditor({
     content: initialDocument,
     editable,
     editorProps: {
+      handleKeyDown(view, event) {
+        if (!view.editable || view.composing || event.isComposing || event.defaultPrevented ||
+            event.target !== view.dom) return false
+        return formattingKeys.current?.(view, event) ?? false
+      },
       attributes: {
         class: styles.editable,
         role: 'textbox',
@@ -125,7 +132,7 @@ export function TextEditor({
 
   const toolbar = editable && (
     <FormattingToolbar menuView={menuView} allowCodeBlockCreation={allowCodeBlockCreation}
-      commands={formatting} contentRef={content} viewportRef={viewport}
+      commands={formatting} contentRef={content} viewportRef={viewport} shortcutRef={formattingKeys}
     />
   )
 

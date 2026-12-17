@@ -41,7 +41,8 @@ export function useFloatingToolbar({ enabled, viewportRef, contentRef, selection
   const [focused, setFocused] = useState(false)
   const [selecting, setSelecting] = useState(false)
   const [dismissed, setDismissed] = useState<typeof selection>()
-  const shown = enabled && focused && !selecting && Boolean(selection?.length) && dismissed !== selection
+  const available = enabled && focused && !selecting && Boolean(selection?.length)
+  const shown = available && dismissed !== selection
 
   useEffect(() => {
     if (!enabled) return
@@ -125,5 +126,11 @@ export function useFloatingToolbar({ enabled, viewportRef, contentRef, selection
     }
   }, [shown, viewportRef, contentRef, selection, getSelectionRects, focusEditor])
 
-  return { shown, toolbarRef }
+  function reopen() {
+    if (!available || shown) return false
+    setDismissed(undefined)
+    return true
+  }
+
+  return { shown, toolbarRef, reopen }
 }

@@ -1,4 +1,6 @@
-import type { RefObject } from 'react'
+import { useImperativeHandle, useLayoutEffect, useRef, type RefObject } from 'react'
+import { keydownHandler } from '@tiptap/pm/keymap'
+import type { LinkTarget } from '../link/commands'
 import { TextBlockTypeSelector } from '../blockType/TextBlockTypeSelector'
 import { InlineColorControls } from '../inlineText/InlineColorControls'
 import { InlineFormattingControls } from '../inlineText/InlineFormattingControls'
@@ -15,19 +17,43 @@ type Props = {
   menuView: MenuView
   allowCodeBlockCreation: boolean
   commands: FormattingCommands
+  shortcutRef: RefObject<ReturnType<typeof keydownHandler> | null>
   viewportRef: RefObject<HTMLDivElement | null>
   contentRef: RefObject<HTMLDivElement | null>
 }
 
-export function FormattingToolbar({ menuView, allowCodeBlockCreation, commands, viewportRef, contentRef }: Props) {
+export function FormattingToolbar({ menuView, allowCodeBlockCreation, commands, viewportRef, contentRef, shortcutRef }: Props) {
   const { status } = commands
-  const { shown, toolbarRef } = useFloatingToolbar({
+  const openLink = useRef<(target: LinkTarget) => void>(null)
+  const pendingLink = useRef<LinkTarget | null>(null)
+  const { shown, toolbarRef, reopen } = useFloatingToolbar({
     enabled: menuView === 'floating',
     viewportRef,
     contentRef,
     selection: status?.selection,
     getSelectionRects: commands.getSelectionRects,
     focusEditor: commands.focusEditor,
+  })
+  useImperativeHandle(shortcutRef, () => keydownHandler({
+    'Ctrl-b': () => commands.toggleStyle('bold'),
+    'Ctrl-i': () => commands.toggleStyle('italic'),
+    'Ctrl-u': () => commands.toggleStyle('underline'),
+    'Ctrl-Shift-s': () => commands.toggleStyle('strike'),
+    'Ctrl-e': () => commands.toggleStyle('code'),
+    'Ctrl-k': () => {
+      const target = commands.getLinkTarget('shortcut')
+      if (!target || (menuView === 'floating' && !status?.selection.length)) return false
+      if (openLink.current) openLink.current(target)
+      else if (reopen()) pendingLink.current = target
+      else return false
+      return true
+    },
+  }))
+  // Escape unmounts the floating controls. Wait for their anchors to mount again.
+  useLayoutEffect(() => {
+    const target = pendingLink.current
+    pendingLink.current = null
+    if (target) openLink.current?.(target)
   })
   if (menuView === 'floating' && !shown) return null
 
@@ -50,7 +76,7 @@ export function FormattingToolbar({ menuView, allowCodeBlockCreation, commands, 
             onDismiss={commands.discardColor} onSelect={commands.applyColor}
           />
           <LinkControls state={status?.links} compact={menuView === 'floating'} viewportRef={viewportRef} getTarget={commands.getLinkTarget}
-            onSubmit={commands.saveLink} onClose={commands.focusEditor}
+            openRef={openLink} onSubmit={commands.saveLink} onClose={commands.focusEditor}
           />
         </div>
       </div>

@@ -598,6 +598,12 @@ describe('EditorFileService through TextBlockRedactor', () => {
     const field = attachmentPanel().querySelector<HTMLInputElement>('input')!
     expect(field.value).toBe('Старая подпись')
     expect(document.activeElement).toBe(field)
+    for (const key of ['z', 'y', 'k', 'b']) {
+      const event = new KeyboardEvent('keydown', { key, ctrlKey: true, bubbles: true, cancelable: true })
+      await act(async () => { field.dispatchEvent(event) })
+      expect(event.defaultPrevented).toBe(false)
+      expect(document.activeElement).toBe(field)
+    }
     await keyOn(field, 'Escape')
     expect(document.activeElement).toBe(trigger)
     expect(onChange).not.toHaveBeenCalled()
