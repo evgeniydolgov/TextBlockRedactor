@@ -3500,6 +3500,7 @@ describe('TextBlockRedactor', () => {
 
     const parent = host.firstElementChild as HTMLElement
     const scroll = scrollRegion()!
+    const viewport = scroll.querySelector<HTMLElement>('[data-tbr-editor-viewport]')!
     const textbox = host.querySelector<HTMLElement>('[role="textbox"]')!
     const editor = (host.querySelector<HTMLElement>('.tiptap') as HTMLElement & { editor?: Editor }).editor
     expect(editor).toBeDefined()
@@ -3515,10 +3516,11 @@ describe('TextBlockRedactor', () => {
     const pendingDraft = drafts.read(noteId)
 
     await act(async () => renderAtHeight(280))
-    await act(async () => { scroll.scrollTop = 100; scroll.dispatchEvent(new Event('scroll')) })
+    await act(async () => { viewport.scrollTop = 100; viewport.dispatchEvent(new Event('scroll')) })
     expect(host.firstElementChild).toBe(parent)
     expect(parent.style.height).toBe('280px')
     expect(scrollRegion()).toBe(scroll)
+    expect(scroll.querySelector('[data-tbr-editor-viewport]')).toBe(viewport)
     expect(host.querySelector('[role="textbox"]')).toBe(textbox)
     expect((host.querySelector<HTMLElement>('.tiptap') as HTMLElement & { editor?: Editor }).editor).toBe(editor)
     expect(renderedParagraphs()).toEqual(edited.map(block => ({ id: block.id, text: inlineContentText(block.content) })))

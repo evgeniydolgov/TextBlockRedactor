@@ -39,63 +39,65 @@ function App() {
 
   return (
     <main className={styles.page}>
-      <header>
-        <h1>Текстовый редактор</h1>
-        <p>Обычный текст. Enter — новый абзац, Backspace — объединение в начале абзаца.</p>
-      </header>
-      <div className={styles.selector} role="group" aria-label="Пример заметки">
-        {exampleNotes.map(example => (
-          <button
-            key={example.id}
-            type="button"
-            aria-pressed={selectedExample.id === example.id}
-            onClick={() => selectExample(example)}
-          >
-            {example.label}
-          </button>
-        ))}
+      <div className={styles.workspace}>
+        <header>
+          <h1>Текстовый редактор</h1>
+          <p>Обычный текст. Enter — новый абзац, Backspace — объединение в начале абзаца.</p>
+        </header>
+        <div className={styles.selector} role="group" aria-label="Пример заметки">
+          {exampleNotes.map(example => (
+            <button
+              key={example.id}
+              type="button"
+              aria-pressed={selectedExample.id === example.id}
+              onClick={() => selectExample(example)}
+            >
+              {example.label}
+            </button>
+          ))}
+        </div>
+        <div className={styles.settings} role="group" aria-label="Настройки демонстрации">
+          <label>
+            Тема
+            <select value={theme} onChange={event => setTheme(event.currentTarget.value === 'dark' ? 'dark' : 'light')}>
+              <option value="light">Светлая</option>
+              <option value="dark">Тёмная</option>
+            </select>
+          </label>
+          <label>
+            Панель форматирования
+            <select aria-label="Панель форматирования" value={menuView}
+              onChange={event => setMenuView(event.currentTarget.value === 'floating' ? 'floating' : 'header')}
+            >
+              <option value="header">В шапке</option>
+              <option value="floating">У выделения</option>
+            </select>
+          </label>
+          <label>
+            <input type="checkbox" checked={transparent} onChange={event => setTransparent(event.currentTarget.checked)} />
+            Прозрачный фон
+          </label>
+          <label>
+            <input type="checkbox" checked={!editable} onChange={event => setEditable(!event.currentTarget.checked)} />
+            Только просмотр
+          </label>
+        </div>
+        <section className={styles.noteSurface} data-color-scheme={theme} aria-label="Демонстрация редактора">
+          <TextBlockRedactor
+            noteId={selectedExample.id}
+            blocks={selectedExample.blocks}
+            theme={theme}
+            background={transparent ? 'transparent' : 'surface'}
+            editable={editable}
+            menuView={menuView}
+            deliver={deliver}
+            storage={storage}
+            onInitialDocument={setDocument}
+            onChange={setDocument}
+            onIssue={reportTransferIssue}
+          />
+        </section>
       </div>
-      <div className={styles.settings} role="group" aria-label="Настройки демонстрации">
-        <label>
-          Тема
-          <select value={theme} onChange={event => setTheme(event.currentTarget.value === 'dark' ? 'dark' : 'light')}>
-            <option value="light">Светлая</option>
-            <option value="dark">Тёмная</option>
-          </select>
-        </label>
-        <label>
-          Панель форматирования
-          <select aria-label="Панель форматирования" value={menuView}
-            onChange={event => setMenuView(event.currentTarget.value === 'floating' ? 'floating' : 'header')}
-          >
-            <option value="header">В шапке</option>
-            <option value="floating">У выделения</option>
-          </select>
-        </label>
-        <label>
-          <input type="checkbox" checked={transparent} onChange={event => setTransparent(event.currentTarget.checked)} />
-          Прозрачный фон
-        </label>
-        <label>
-          <input type="checkbox" checked={!editable} onChange={event => setEditable(!event.currentTarget.checked)} />
-          Только просмотр
-        </label>
-      </div>
-      <section className={styles.noteSurface} data-color-scheme={theme} aria-label="Демонстрация редактора">
-        <TextBlockRedactor
-          noteId={selectedExample.id}
-          blocks={selectedExample.blocks}
-          theme={theme}
-          background={transparent ? 'transparent' : 'surface'}
-          editable={editable}
-          menuView={menuView}
-          deliver={deliver}
-          storage={storage}
-          onInitialDocument={setDocument}
-          onChange={setDocument}
-          onIssue={reportTransferIssue}
-        />
-      </section>
       <section className={styles.preview} aria-labelledby="document-preview-title">
         <h2 id="document-preview-title">Документ</h2>
         <pre>{JSON.stringify(document, null, 2)}</pre>

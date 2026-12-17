@@ -1,15 +1,27 @@
 .page {
+  height: 100%;
   max-width: 880px;
   margin: 0 auto;
-  padding: 40px 24px;
+  padding-inline: 24px;
 }
 
-.page > header > h1 {
+.workspace {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding-block: 40px;
+}
+
+.workspace > :not(.noteSurface) {
+  flex-shrink: 0;
+}
+
+.workspace > header > h1 {
   margin: 0 0 8px;
   font-size: 28px;
 }
 
-.page > header > p {
+.workspace > header > p {
   margin: 0 0 24px;
   color: #52606d;
 }
@@ -70,6 +82,8 @@
 }
 
 .noteSurface {
+  flex: 1;
+  min-height: 0;
   background: #eaf0f6;
 }
 

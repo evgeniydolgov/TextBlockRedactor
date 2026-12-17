@@ -186,6 +186,11 @@ describe('unified editor demo', () => {
       },
     ]
     expect(host.querySelectorAll('[role="textbox"][aria-label="Текст заметки"]')).toHaveLength(1)
+    const surface = host.querySelector('[aria-label="Демонстрация редактора"]')!
+    const workspace = surface.parentElement!
+    expect(workspace.querySelector('header')).not.toBeNull()
+    expect(workspace.querySelector('[aria-label="Настройки демонстрации"]')).toBe(surface.previousElementSibling)
+    expect(workspace.nextElementSibling).toBe(host.querySelector('#document-preview-title')!.closest('section'))
     expect(preview()).toEqual(initial)
     expect(paragraphs()).toEqual(initial.map(block => ({ id: block.id, text: paragraphText(asParagraph(block)) })))
     expectNoRequest()
