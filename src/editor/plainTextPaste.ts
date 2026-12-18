@@ -1,6 +1,9 @@
 import { Fragment, Slice, type Node } from '@tiptap/pm/model'
 import { TextSelection } from '@tiptap/pm/state'
 import type { EditorView } from '@tiptap/pm/view'
+import { availableCharacters, safeTextPrefix } from './contentLimits/model'
+import { reportTextLimit } from './contentLimits/extension'
+import { isolateHistory } from './history'
 
 function withoutMarks(content: Fragment): Fragment {
   const children: Node[] = []
@@ -19,8 +22,19 @@ export function pastePlainText(view: EditorView, event: ClipboardEvent): boolean
   const text = event.clipboardData?.getData('text/plain')
   if (!text) return false
 
-  const lines = text.replace(/\r\n?/g, '\n').split('\n')
-  const transaction = view.state.tr.deleteSelection()
+  const lines: string[] = []
+  let remaining = availableCharacters(view.state)
+  for (const line of text.replace(/\r\n?/g, '\n').split('\n')) {
+    const accepted = safeTextPrefix(line, remaining)
+    if (accepted || !line) lines.push(accepted)
+    remaining -= accepted.length
+    if (accepted.length < line.length) {
+      reportTextLimit(view)
+      break
+    }
+  }
+  if (!lines.length) return true
+  const transaction = isolateHistory(view.state.tr).deleteSelection()
   transaction.setStoredMarks([]).insertText(lines[0])
 
   for (const line of lines.slice(1)) {

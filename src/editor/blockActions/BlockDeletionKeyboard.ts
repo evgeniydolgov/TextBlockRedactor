@@ -7,6 +7,7 @@ import { setTextBlockType } from '../blockType/textBlockType'
 import { isolateHistory } from '../history'
 import { isSimpleTextBlockType } from '../textBlock/model'
 import { removeBlockTransaction } from './commands'
+import { MAX_BLOCK_LENGTH } from '../contentLimits/model'
 
 function handleKeyDown(view: EditorView, event: KeyboardEvent): boolean {
   const { key } = event
@@ -63,7 +64,8 @@ function handleKeyDown(view: EditorView, event: KeyboardEvent): boolean {
 
   const upper = backward ? neighbor : current
   const lower = backward ? current : neighbor
-  if (!upper.type.validContent(upper.content.append(lower.content))) return true
+  if (upper.textContent.length + lower.textContent.length > MAX_BLOCK_LENGTH ||
+      !upper.type.validContent(upper.content.append(lower.content))) return true
 
   // Removing just the boundary preserves both fragments, including literal newlines and marks.
   const transaction = isolateHistory(state.tr).step(new ReplaceStep(boundary - 1, boundary + 1, Slice.empty, true))

@@ -3,6 +3,8 @@ import type { EditorView } from '@tiptap/pm/view'
 import { isolateHistory } from '../history'
 import { linkMarkAttributes, linkMarkName } from './markModel'
 import { openableHref } from './url'
+import { limitText } from '../contentLimits/model'
+import { reportTextLimit } from '../contentLimits/extension'
 
 export function pasteLink(view: EditorView, event: ClipboardEvent): boolean {
   const { state } = view
@@ -16,7 +18,10 @@ export function pasteLink(view: EditorView, event: ClipboardEvent): boolean {
   const href = openableHref(event.clipboardData?.getData('text/plain') ?? '')
   if (!href) return false
 
-  const text = schema.text(href, [link.create(linkMarkAttributes(href))])
+  const accepted = limitText(state, href)
+  if (accepted.length < href.length) reportTextLimit(view)
+  if (!accepted) return true
+  const text = schema.text(accepted, [link.create(linkMarkAttributes(href))])
   const transaction = isolateHistory(state.tr)
     .replaceSelectionWith(text, false)
     .setStoredMarks([])

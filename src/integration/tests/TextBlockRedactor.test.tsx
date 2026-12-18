@@ -148,6 +148,59 @@ async function pasteIntoParagraph(index: number, text: string) {
   await pasteText(await selectParagraph(index), text)
 }
 
+describe('content limits integration', () => {
+  it.each(['html', 'markdown', 'native'] as const)('limits %s paste without losing existing content', async mode => {
+    prepareSelection()
+    const source = Array.from({ length: 7 }, (_, index) =>
+      paragraph(`019a0000-0000-7000-8000-00000000000${index + 1}`, 'a'.repeat(index === 6 ? 1900 : 8000)),
+    )
+    const onChange = vi.fn()
+    await act(async () => root.render(<TextBlockRedactor noteId="formatted-limits" blocks={source} onChange={onChange} />))
+    const textbox = host.querySelector<HTMLElement & { editor: Editor }>('[role="textbox"]')!
+    await act(async () => { textbox.editor.commands.setTextSelection(1) })
+    const text = 'b'.repeat(500)
+    await pasteText(textbox, mode === 'markdown' ? '**' + text + '**' : text,
+      mode === 'html' ? '<strong>' + text + '</strong>' : '',
+      mode === 'native' ? JSON.stringify({ version: 1, kind: 'inline', content: [{ type: 'text', text, styles: { bold: true } }] }) : '')
+    expect(textbox.editor.state.doc.textContent).toBe('b'.repeat(100) + 'a'.repeat(49900))
+    expect(textbox.editor.state.doc.firstChild?.firstChild?.marks.some(mark => mark.type.name === 'bold')).toBe(true)
+    expect(onChange).toHaveBeenCalledTimes(1)
+  })
+
+  it('publishes the final split once, saves it, and reports the count on edit and history', async () => {
+    prepareSelection()
+    vi.useFakeTimers()
+    const noteId = 'content-limits'
+    const storage = memoryStorage()
+    const drafts = createLocalDraftStore(storage)
+    const deliver = vi.fn(async () => undefined)
+    const onChange = vi.fn()
+    const onCharacterCountChange = vi.fn()
+    const source = [paragraph(firstId, 'a'.repeat(8000)), paragraph(secondId, 'next')]
+    await act(async () => root.render(<TextBlockRedactor {...{ noteId, storage, deliver, onChange, onCharacterCountChange }} blocks={source} />))
+    expect(onCharacterCountChange).toHaveBeenCalledExactlyOnceWith(8004)
+    const textbox = host.querySelector<HTMLElement & { editor: Editor }>('[role="textbox"]')!
+    await act(async () => { textbox.editor.commands.setTextSelection(8001) })
+    await pasteText(textbox, 'b')
+    expect(onChange).toHaveBeenCalledTimes(1)
+    const result = onChange.mock.lastCall![0]
+    expect(result.map((block: ParagraphBlock) => inlineContentText(block.content))).toEqual(['a'.repeat(8000), 'b', 'next'])
+    expect(drafts.read(noteId)[0].document).toEqual(result)
+    expect(onCharacterCountChange.mock.calls).toEqual([[8004], [8005]])
+    await flushDebounce()
+    expect(deliver).toHaveBeenCalledExactlyOnceWith(noteId, { kind: 'range', deletedIds: [], blocks: [result[1]], after: firstId, before: secondId })
+    await act(async () => textbox.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true })))
+    await act(async () => textbox.dispatchEvent(new KeyboardEvent('keydown', { key: 'y', ctrlKey: true, bubbles: true })))
+    expect(onCharacterCountChange.mock.calls).toEqual([[8004], [8005], [8004], [8005]])
+    await act(async () => root.render(<TextBlockRedactor noteId="other-limits" blocks={result} onCharacterCountChange={onCharacterCountChange} editable={false} />))
+    expect(onCharacterCountChange.mock.calls).toEqual([[8004], [8005], [8004], [8005], [8005]])
+    drafts.open('restored-limits').write(result)
+    await act(async () => root.render(<TextBlockRedactor noteId="restored-limits" blocks={source} {...{ storage, deliver, onCharacterCountChange }} />))
+    expect(onCharacterCountChange).toHaveBeenLastCalledWith(8005)
+    expect(onCharacterCountChange).toHaveBeenCalledTimes(6)
+  })
+})
+
 async function flushDebounce() {
   await act(async () => { await vi.advanceTimersByTimeAsync(1000) })
 }

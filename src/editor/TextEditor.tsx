@@ -25,16 +25,19 @@ import { useFormattingCommands } from './useFormattingCommands'
 import { TrailingRow } from './trailingRow/TrailingRow'
 import styles from './TextEditor.module.css'
 import appearanceStyles from './appearance.module.css'
+import { ContentLimits } from './contentLimits/extension'
+import { characterCount } from './contentLimits/model'
 
 export type TextEditorProps = EditorAppearanceProps & {
   initialContent: NoteDocument
   allowCodeBlockCreation?: boolean
   menuView?: MenuView
   onChange: (document: NoteDocument) => void
+  onCharacterCountChange?: (count: number) => void
 }
 
 export function TextEditor({
-  initialContent, allowCodeBlockCreation = true, theme, background = 'surface', fontFamily, editable = true, menuView = 'header', onChange,
+  initialContent, allowCodeBlockCreation = true, theme, background = 'surface', fontFamily, editable = true, menuView = 'header', onChange, onCharacterCountChange,
 }: TextEditorProps) {
   const [initialDocument] = useState(() => noteDocumentToTiptap(normalizeNoteDocument(initialContent)))
   const root = useRef<HTMLDivElement>(null)
@@ -47,9 +50,17 @@ export function TextEditor({
   const [preparation] = useState(createAttachmentPreparation)
   const insertion = useAttachmentInsertion(uploads, editable)
   const [tableNotice, setTableNotice] = useState<string>()
+  const [limitNotice, setLimitNotice] = useState<string>()
+  const lastCount = useRef<number | undefined>(undefined)
+  const reportCount = (count: number) => {
+    if (lastCount.current === count) return
+    lastCount.current = count
+    onCharacterCountChange?.(count)
+  }
 
   const editor = useEditor({
-    extensions: editorExtensions,
+    extensions: editorExtensions.map(extension => extension === ContentLimits
+      ? ContentLimits.configure({ notify: setLimitNotice }) : extension),
     content: initialDocument,
     editable,
     editorProps: {
@@ -96,8 +107,17 @@ export function TextEditor({
     },
     onUpdate: ({ editor: currentEditor }) => {
       onChange(tiptapToNoteDocument(currentEditor.getJSON()))
+      reportCount(characterCount(currentEditor.state.doc))
     },
   })
+  useLayoutEffect(() => {
+    if (editor) reportCount(characterCount(editor.state.doc))
+  }, [editor])
+  useLayoutEffect(() => {
+    if (!limitNotice) return
+    const timer = setTimeout(() => setLimitNotice(undefined), 3000)
+    return () => clearTimeout(timer)
+  }, [limitNotice])
 
   const formatting = useFormattingCommands(editor, editable, allowCodeBlockCreation)
   useLayoutEffect(() => preparation.clear, [preparation, editable, uploads])
@@ -167,6 +187,7 @@ export function TextEditor({
         </EditorEditabilityContext.Provider>
         {insertion.error && <p role="alert">{insertion.error}</p>}
         {tableNotice && <p role="status">{tableNotice}</p>}
+        {limitNotice && <p role="status">{limitNotice}</p>}
       </div>
       {menuView === 'floating' && !drag.active && toolbar}
     </div>

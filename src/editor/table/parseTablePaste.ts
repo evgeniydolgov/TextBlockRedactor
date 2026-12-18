@@ -1,5 +1,6 @@
 import { layoutTable, maxTableColumns, maxTableRows } from './layout'
 import { createTableCell, type TableContent } from './model'
+import { MAX_BLOCK_LENGTH } from '../contentLimits/model'
 
 const ignored = new Set(['head', 'link', 'meta', 'script', 'style', 'title', 'template', 'noscript'])
 const standaloneContent = new Set(['img', 'svg', 'iframe', 'object', 'video', 'audio', 'canvas', 'input', 'hr'])
@@ -82,12 +83,17 @@ export function parseTablePaste(html: string, document: Document) {
     columnWidths: [],
     rows: rows.slice(0, maxTableRows).map(() => ({ cells: [] })),
   }
+  let characters = 0
+  let exceedsCellLimit = false
   const original = layoutTable(
     rows.map((row, index) => readCells(row, groupEnds.get(row.parentElement)! - index)),
     ({ cell, rowspan, colspan }, row, column) => {
       if (row >= maxTableRows || column >= maxTableColumns) return
+      const text = readCellText(cell)
+      characters += text.length
+      exceedsCellLimit ||= text.length > MAX_BLOCK_LENGTH
       content.rows[row].cells.push(createTableCell(
-        readCellText(cell), Math.min(rowspan, maxTableRows - row), Math.min(colspan, maxTableColumns - column),
+        text, Math.min(rowspan, maxTableRows - row), Math.min(colspan, maxTableColumns - column),
       ))
     },
   )
@@ -96,5 +102,5 @@ export function parseTablePaste(html: string, document: Document) {
   const inserted = layoutTable(content.rows.map(row => row.cells.map(cell => cell.props)))
   if (!inserted) return undefined
 
-  return { content, original, inserted }
+  return { content, original, inserted, characters, exceedsCellLimit }
 }

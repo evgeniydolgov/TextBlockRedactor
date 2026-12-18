@@ -20,6 +20,7 @@ export type TextBlockRedactorProps = EditorAppearanceProps & {
   uploadImage?: UploadImage
   onInitialDocument?: (document: NoteDocument) => void
   onChange?: (document: NoteDocument) => void
+  onCharacterCountChange?: (count: number) => void
   onIssue?: (issue: TransferIssue) => void
 }
 
@@ -44,6 +45,7 @@ function NoteEditor(props: TextBlockRedactorProps) {
                 fontFamily={props.fontFamily}
                 editable={props.editable}
                 onChange={onChange}
+                onCharacterCountChange={props.onCharacterCountChange}
               />
             </div>
           </AttachmentDownloadContext.Provider>

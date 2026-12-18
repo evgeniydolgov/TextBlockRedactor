@@ -3,6 +3,9 @@ import type { Node, NodeType } from '@tiptap/pm/model'
 import type { EditorState, Selection, Transaction } from '@tiptap/pm/state'
 import { findTable } from '@tiptap/pm/tables'
 import type { EditorView } from '@tiptap/pm/view'
+import { limitText } from '../contentLimits/model'
+import { reportTextLimit } from '../contentLimits/extension'
+import { isolateHistory } from '../history'
 
 function isWithinOneCell({ $from, $to }: Selection) {
   return $from.sameParent($to) && $from.parent.type.name === 'tableCellText'
@@ -19,7 +22,9 @@ export function pasteCellText(view: EditorView, event: ClipboardEvent, clipboard
   event.preventDefault()
   const text = clipboard.getData('text/plain').replace(/\r\n?/g, '\n')
   if (text && isWithinOneCell(selection)) {
-    view.dispatch(tr.insertText(text).setMeta('paste', true).setMeta('uiEvent', 'paste').scrollIntoView())
+    const accepted = limitText(view.state, text)
+    if (accepted.length < text.length) reportTextLimit(view)
+    if (accepted) view.dispatch(isolateHistory(tr).insertText(accepted).setMeta('paste', true).setMeta('uiEvent', 'paste').scrollIntoView())
   }
   return true
 }

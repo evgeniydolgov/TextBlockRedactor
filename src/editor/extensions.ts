@@ -17,6 +17,7 @@ import { handleHistoryKey, isolatedHistory } from './history'
 import { PlainParagraph } from './paragraph/PlainParagraph'
 import { tableExtensions } from './table'
 import { simpleTextExtensions } from './textBlock/nodes'
+import { ContentLimits } from './contentLimits/extension'
 
 const editorHistory = Extension.create({
   name: 'editorHistory',
@@ -36,5 +37,5 @@ const editorHistory = Extension.create({
 export const editorExtensions = [
   Document, PlainParagraph, HeadingNode, ImageNode, FileNode, ...tableExtensions, DividerNode, Text,
   ...simpleTextExtensions, CodeBlockNode, LinkMark, ...inlineFormattingMarks,
-  EditorEditability, BlockIdentityExtension, BlockDeletionKeyboard, editorHistory,
+  EditorEditability, ContentLimits, BlockIdentityExtension, BlockDeletionKeyboard, editorHistory,
 ]

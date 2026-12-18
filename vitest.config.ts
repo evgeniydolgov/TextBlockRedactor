@@ -6,6 +6,7 @@ export default defineConfig({
     include: [
       'src/editor/model/tests/noteDocumentConverter.test.ts',
       'src/editor/inlineText/colorPalette.test.ts',
+      'src/editor/contentLimits/contentLimits.test.ts',
       'src/editor/identity/tests/paragraphIdentity.test.ts',
       'src/editor/tests/htmlPaste.test.ts',
       'src/editor/markdownPaste/tests/parser.test.ts',

@@ -3,6 +3,9 @@ import { TextSelection, type EditorState } from '@tiptap/pm/state'
 import type { EditorView } from '@tiptap/pm/view'
 import { defaultCodeLanguage } from './model'
 import styles from './CodeBlockNode.module.css'
+import { limitText } from '../contentLimits/model'
+import { reportTextLimit } from '../contentLimits/extension'
+import { isolateHistory } from '../history'
 
 function isWithinCodeBlock(state: EditorState): boolean {
   const { $from, $to } = state.selection
@@ -15,7 +18,10 @@ export function pasteCodeBlockText(view: EditorView, event: ClipboardEvent): boo
   if (!text) return false
 
   event.preventDefault()
-  view.dispatch(view.state.tr.insertText(text.replace(/\r\n?/g, '\n')).scrollIntoView().setMeta('paste', true))
+  const normalized = text.replace(/\r\n?/g, '\n')
+  const accepted = limitText(view.state, normalized)
+  if (accepted.length < normalized.length) reportTextLimit(view)
+  if (accepted) view.dispatch(isolateHistory(view.state.tr).insertText(accepted).scrollIntoView().setMeta('paste', true))
   return true
 }
 

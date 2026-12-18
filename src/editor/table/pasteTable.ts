@@ -5,6 +5,8 @@ import { tableBlock } from './block'
 import { pasteCellText } from './cellEditing'
 import { createTableBlock } from './model'
 import { parseTablePaste } from './parseTablePaste'
+import { availableCharacters } from '../contentLimits/model'
+import { showTableLimit } from '../contentLimits/extension'
 
 export function pasteTable(
   view: EditorView,
@@ -23,6 +25,10 @@ export function pasteTable(
   if (beforeTable?.()) return true
 
   event.preventDefault()
+  if (parsed.exceedsCellLimit || parsed.characters > availableCharacters(view.state)) {
+    showTableLimit(view)
+    return true
+  }
   const { original, inserted, content } = parsed
   const accepted = insertBlockFragment(view, [{
     type: 'block',

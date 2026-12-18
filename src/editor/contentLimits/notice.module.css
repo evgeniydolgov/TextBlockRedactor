@@ -1,0 +1,6 @@
+.notice {
+  color: inherit;
+  background: var(--tbr-menu-hover);
+  padding: 4px 8px;
+  border-radius: 4px;
+}

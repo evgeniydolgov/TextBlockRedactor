@@ -9,6 +9,8 @@ import { stripExternalTextMarks } from '../plainTextPaste'
 import { parseFormattedHtml } from '../htmlPaste/parseHtml'
 import { parseFormattedMarkdown } from '../markdownPaste/parseMarkdown'
 import { editorClipboardType, readEditorFragment } from './nativeFormat'
+import { availableCharacters, characterCount, limitFragment } from '../contentLimits/model'
+import { reportTextLimit } from '../contentLimits/extension'
 
 // ProseMirror passes the paste preference here, but not to handlePaste.
 const plainSlices = new WeakSet<Slice>()
@@ -29,7 +31,10 @@ function withoutCode(content: Fragment) {
 
 function applyInline(view: EditorView, content: Fragment, allowCode: boolean) {
   const { state } = view
-  const slice = new Slice(allowCode ? content : withoutCode(content), 0, 0)
+  const limited = limitFragment(content, availableCharacters(state))
+  if (limited !== content) reportTextLimit(view)
+  if (content.size && !limited.size) return true
+  const slice = new Slice(allowCode ? limited : withoutCode(limited), 0, 0)
   const tr = isolateHistory(state.tr).replaceSelection(slice).setStoredMarks([])
   view.dispatch(tr.setMeta('paste', true).setMeta('uiEvent', 'paste').scrollIntoView())
   return true
@@ -42,7 +47,11 @@ function applyBlocks(
   edges: true | FormattedFragmentEdges,
 ) {
   const { schema, selection } = view.state
-  return insertBlockFragment(view, blocks.map(block => ({
+  const source = Fragment.fromArray([...blocks])
+  const limited = limitFragment(source, availableCharacters(view.state))
+  if (limited !== source) reportTextLimit(view)
+  if (!limited.childCount && blocks.some(block => characterCount(block))) return true
+  return insertBlockFragment(view, limited.content.map(block => ({
     type: 'block',
     create: id => {
       if (allowCode) return block.type.create({ ...block.attrs, id }, block.content)
