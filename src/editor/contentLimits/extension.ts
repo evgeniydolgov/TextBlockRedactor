@@ -1,12 +1,14 @@
 import { Extension } from '@tiptap/core'
 import { isHistoryTransaction } from '@tiptap/pm/history'
-import { Plugin, PluginKey } from '@tiptap/pm/state'
+import { Plugin, PluginKey, TextSelection, type Transaction } from '@tiptap/pm/state'
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view'
 import { v7 } from 'uuid'
 import { characterCount, MAX_BLOCK_LENGTH, MAX_NOTE_LENGTH, safeTextPrefix } from './model'
 import styles from './notice.module.css'
 
 const noticeKey = new PluginKey<DecorationSet>('contentLimitNotice')
+const continuationKey = new PluginKey<ReadonlyMap<string, ReadonlySet<string>>>('contentLimitContinuations')
+type Continuation = readonly [source: string, target: string]
 const timers = new WeakMap<EditorView, ReturnType<typeof setTimeout>>()
 const notifications = new WeakMap<EditorView, (message: string) => void>()
 
@@ -30,6 +32,22 @@ function splitPoint(text: string) {
     if (/\s/u.test(prefix[index])) return index + 1
   }
   return prefix.length
+}
+
+function prependOverflow(tr: Transaction, start: number, cut: number, end: number) {
+  const source = tr.doc.nodeAt(start - 1)!
+  const overflow = source.content.cut(cut - start)
+  const selection = tr.selection
+  const step = tr.mapping.maps.length
+  tr.delete(cut, end)
+  const destination = cut + 2
+  tr.insert(destination, overflow)
+  if (selection instanceof TextSelection) {
+    const map = (position: number) => position > cut && position <= end
+      ? destination + position - cut
+      : tr.mapping.slice(step).map(position)
+    tr.setSelection(TextSelection.create(tr.doc, map(selection.anchor), map(selection.head)))
+  }
 }
 
 export const ContentLimits = Extension.create<{ notify: (message: string) => void }>({
@@ -67,6 +85,19 @@ export const ContentLimits = Extension.create<{ notify: (message: string) => voi
         },
       }),
       new Plugin({
+        key: continuationKey,
+        state: {
+          init: () => new Map<string, ReadonlySet<string>>(),
+          apply(tr, previous) {
+            const added: Continuation[] | undefined = tr.getMeta(continuationKey)
+            if (!added?.length) return previous
+            const next = new Map(previous)
+            for (const [source, target] of added) {
+              next.set(source, new Set([...(next.get(source) ?? []), target]))
+            }
+            return next
+          },
+        },
         filterTransaction(tr, state) {
           if (!tr.docChanged) return true
           const before = characterCount(state.doc)
@@ -101,24 +132,45 @@ export const ContentLimits = Extension.create<{ notify: (message: string) => voi
           if (!transactions.some(tr => tr.docChanged) || transactions.some(isHistoryTransaction)) return null
           const prior = new Map(oldState.doc.children.map(node => [node.attrs.id, node]))
           const tr = state.tr
+          const known = continuationKey.getState(state)!
+          const added: Continuation[] = []
+          const isContinuation = (source: string, target: string) =>
+            known.get(source)?.has(target) || added.some(([from, to]) => from === source && to === target)
           state.doc.forEach((node, position) => {
-            if (!node.isTextblock || node.textContent.length <= MAX_BLOCK_LENGTH) return
             const old = prior.get(node.attrs.id)
-            if (old && old.textContent.length > MAX_BLOCK_LENGTH && node.textContent.length <= old.textContent.length) return
+            if (old === node || !node.isTextblock) return
             let rest = node.textContent
+            if (rest.length <= MAX_BLOCK_LENGTH) return
+            if (old && old.textContent.length > MAX_BLOCK_LENGTH && rest.length <= old.textContent.length) return
             let offset = tr.mapping.map(position, 1) + 1
+            let sourceId: string = node.attrs.id
+            if (!sourceId) {
+              sourceId = v7()
+              tr.setNodeAttribute(offset - 1, 'id', sourceId)
+            }
             while (rest.length > MAX_BLOCK_LENGTH) {
               const length = splitPoint(rest)
+              const end = offset + rest.length
+              const following = tr.doc.nodeAt(end + 1)
+              const continuation = following?.type === node.type &&
+                isContinuation(sourceId, following.attrs.id) ? following : undefined
+              if (continuation && rest.length - length + continuation.textContent.length <= MAX_BLOCK_LENGTH) {
+                prependOverflow(tr, offset, offset + length, end)
+                break
+              }
               const props = { ...node.attrs.props }
               if (node.type.name === 'checkListItem') props.checked = false
               if (node.type.name === 'numberedListItem') delete props.start
               const attrs = { ...node.attrs, id: v7(), ...(node.attrs.props || node.type.name === 'checkListItem' ? { props } : {}) }
               tr.split(offset + length, 1, [{ type: node.type, attrs }])
+              added.push([sourceId, attrs.id])
+              if (continuation) added.push([attrs.id, continuation.attrs.id])
+              sourceId = attrs.id
               offset += length + 2
               rest = rest.slice(length)
             }
           })
-          return tr.docChanged ? tr : null
+          return tr.docChanged ? tr.setMeta(continuationKey, added) : null
         },
       }),
     ]

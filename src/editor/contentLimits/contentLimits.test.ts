@@ -26,6 +26,83 @@ const event = (text: string, html = '') => ({
 }) as unknown as ClipboardEvent
 
 describe('content limits', () => {
+  it('reuses the next generated continuation for successive whole words', () => {
+    const source = 'a'.repeat(7992) + ' one two'
+    const editor = create([createParagraph(id, source), createParagraph(nextId, 'after')])
+    try {
+      editor.commands.setTextSelection(1)
+      editor.view.dispatch(editor.state.tr.insertText('!!!'))
+      const continuation = editor.state.doc.child(1).attrs.id
+      expect(editor.state.doc.child(1).textContent).toBe('two')
+      editor.view.dispatch(editor.state.tr.insertText('zz'))
+      expect(editor.state.doc.childCount).toBe(3)
+      expect(editor.state.doc.child(1).attrs.id).toBe(continuation)
+      expect(editor.state.doc.child(1).textContent).toBe('one two')
+      expect(editor.state.doc.textContent).toBe('!!!zz' + source + 'after')
+      expect(editor.state.selection.from).toBe(6)
+      expect(editor.state.doc.lastChild?.attrs.id).toBe(nextId)
+    } finally { editor.destroy() }
+  })
+
+  it('accumulates overflow from an unbroken word, with undo and redo restoring the continuation', () => {
+    const source = 'a'.repeat(8000)
+    const editor = create([createParagraph(id, source), createParagraph(nextId, 'after')])
+    try {
+      editor.commands.setTextSelection(2)
+      pastePlainText(editor.view, event('b'))
+      const continuation = editor.state.doc.child(1).attrs.id
+      for (const letter of 'cde') pastePlainText(editor.view, event(letter))
+      expect(editor.state.doc.childCount).toBe(3)
+      expect(editor.state.doc.child(1).textContent).toBe('aaaa')
+      undoEditorChange(editor.view)
+      redoEditorChange(editor.view)
+      editor.commands.setTextSelection(6)
+      pastePlainText(editor.view, event('f'))
+      expect(editor.state.doc.child(1).attrs.id).toBe(continuation)
+      expect(editor.state.doc.child(1).textContent).toBe('aaaaa')
+      expect(editor.state.doc.textContent).toBe('abcdef' + source.slice(1) + 'after')
+    } finally { editor.destroy() }
+  })
+
+  it('moves the caret into the reused continuation when it follows the transferred text', () => {
+    const editor = create([createParagraph(id, 'a'.repeat(8000))])
+    try {
+      editor.commands.setTextSelection(1)
+      pastePlainText(editor.view, event('b'))
+      const continuation = editor.state.doc.child(1).attrs.id
+      editor.commands.setTextSelection(8001)
+      pastePlainText(editor.view, event('c'))
+      expect(editor.state.doc.childCount).toBe(2)
+      expect(editor.state.doc.child(1).attrs.id).toBe(continuation)
+      expect(editor.state.doc.child(1).textContent).toBe('ca')
+      expect(editor.state.selection.$from.parent.attrs.id).toBe(continuation)
+      expect(editor.state.selection.$from.parentOffset).toBe(1)
+    } finally { editor.destroy() }
+  })
+
+  it('creates an extra block before a full continuation without moving any further text', () => {
+    const editor = create([createParagraph(id, 'a'.repeat(8000)), createParagraph(nextId, 'after')])
+    try {
+      editor.commands.setTextSelection(1)
+      pastePlainText(editor.view, event('b'.repeat(8000)))
+      const full = editor.state.doc.child(1)
+      editor.commands.setTextSelection(2)
+      pastePlainText(editor.view, event('c'))
+      expect(editor.state.doc.childCount).toBe(4)
+      expect(editor.state.doc.child(1).textContent).toBe('b')
+      expect(editor.state.doc.child(2)).toEqual(full)
+      expect(editor.state.doc.lastChild?.attrs.id).toBe(nextId)
+      const insertedId = editor.state.doc.child(1).attrs.id
+      undoEditorChange(editor.view)
+      redoEditorChange(editor.view)
+      editor.commands.setTextSelection(3)
+      pastePlainText(editor.view, event('d'))
+      expect(editor.state.doc.child(1).attrs.id).toBe(insertedId)
+      expect(editor.state.doc.child(1).textContent).toBe('bb')
+      expect(editor.state.doc.child(2)).toEqual(full)
+    } finally { editor.destroy() }
+  })
+
   it('counts UTF-16 and safely cuts Unicode', () => {
     const editor = create([createParagraph(id, 'a 😀\n'), { id: nextId, type: 'image', props: { url: 'abc' }, children: [] }])
     try {

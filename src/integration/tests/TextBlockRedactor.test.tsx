@@ -149,6 +149,34 @@ async function pasteIntoParagraph(index: number, text: string) {
 }
 
 describe('content limits integration', () => {
+  it('publishes the two existing UUIDs once on repeated overflow and delivers their range', async () => {
+    prepareSelection()
+    vi.useFakeTimers()
+    const noteId = 'reused-continuation'
+    const storage = memoryStorage()
+    const drafts = createLocalDraftStore(storage)
+    const deliver = vi.fn(async () => undefined)
+    const onChange = vi.fn()
+    const source = [paragraph(firstId, 'a'.repeat(8000)), paragraph(secondId, 'next')]
+    await act(async () => root.render(<TextBlockRedactor {...{ noteId, storage, deliver, onChange }} blocks={source} />))
+    const textbox = host.querySelector<HTMLElement & { editor: Editor }>('[role="textbox"]')!
+    await act(async () => { textbox.editor.commands.setTextSelection(1) })
+    await pasteText(textbox, 'b')
+    const continuationId = onChange.mock.lastCall![0][1].id
+    await flushDebounce()
+    onChange.mockClear()
+    deliver.mockClear()
+    await pasteText(textbox, 'c')
+    expect(onChange).toHaveBeenCalledTimes(1)
+    const result = onChange.mock.lastCall![0]
+    expect(result.map((block: ParagraphBlock) => block.id)).toEqual([firstId, continuationId, secondId])
+    expect(result.map((block: ParagraphBlock) => inlineContentText(block.content))).toEqual(['bc' + 'a'.repeat(7998), 'aa', 'next'])
+    expect(drafts.read(noteId)[0].document).toEqual(result)
+    await flushDebounce()
+    expect(deliver).toHaveBeenCalledExactlyOnceWith(noteId, {
+      kind: 'range', deletedIds: [firstId, continuationId], blocks: result.slice(0, 2), after: null, before: secondId,
+    })
+  })
   it.each(['html', 'markdown', 'native'] as const)('limits %s paste without losing existing content', async mode => {
     prepareSelection()
     const source = Array.from({ length: 7 }, (_, index) =>
