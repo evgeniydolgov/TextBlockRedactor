@@ -10,8 +10,8 @@ const items = [
 
 const backgrounds = [
   { value: 'default', label: 'По умолчанию', swatch: undefined },
-  ...Object.values(colorPalette).map(({ label, backgroundColor }) =>
-    ({ value: backgroundColor, label, swatch: backgroundColor }),
+  ...Object.entries(colorPalette).map(([name, { label, backgroundColor }]) =>
+    ({ value: name, label, swatch: backgroundColor }),
   ),
 ]
 

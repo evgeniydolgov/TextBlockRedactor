@@ -2,6 +2,9 @@ import type { BlockDefinition } from '../model/blockModel'
 import { equalJson, isJsonObject, type JsonObject } from '../model/jsonValue'
 import { inlineContentFromNode, inlineContentToNodes, normalizeInlineContent, sameInlineContent, type InlineContent } from '../inlineText/content'
 import type { ParagraphBlock } from '../paragraph/model'
+import { normalizeColor } from '../inlineText/colorPalette'
+import { inlineColors } from '../inlineText/model'
+import { isBlockColor } from './blockColors'
 import { isTextAlignment } from '../textAlignment/model'
 
 export const simpleTextBlockTypes = ['quote', 'bulletListItem', 'numberedListItem', 'checkListItem'] as const
@@ -12,8 +15,8 @@ export type SimpleTextBlock<Type extends SimpleTextBlockType = SimpleTextBlockTy
 type PropValidator = (value: unknown) => boolean
 
 const colorProps = {
-  textColor: (value: unknown) => typeof value === 'string',
-  backgroundColor: (value: unknown) => typeof value === 'string',
+  textColor: isBlockColor,
+  backgroundColor: isBlockColor,
 }
 const listProps = {
   ...colorProps,
@@ -55,7 +58,17 @@ export function defineSimpleTextBlock<Type extends SimpleTextBlockType>(type: Ty
           if (Object.hasOwn(props, name) && !validate(props[name])) return invalid(`неверное значение props.${name}`)
         }
       }
-      return createTextBlock(type, id, normalizeInlineContent(content, invalid), props)
+      const normalized = props && { ...props }
+      if (normalized) {
+        for (const name of inlineColors) {
+          const value = normalized[name]
+          if (!isBlockColor(value) || value === 'default') continue
+          const color = normalizeColor(name, value)
+          if (color) normalized[name] = color
+          else delete normalized[name]
+        }
+      }
+      return createTextBlock(type, id, normalizeInlineContent(content, invalid), normalized)
     },
     sameData: (left, right) => sameInlineContent(left.content, right.content) &&
       equalJson(left.props ?? null, right.props ?? null),

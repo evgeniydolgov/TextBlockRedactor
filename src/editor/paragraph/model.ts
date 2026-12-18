@@ -1,6 +1,7 @@
 import { isRecord, type BlockModel } from '../model/blockModel'
 import { inlineContentText, normalizeInlineContent, sameInlineContent, type InlineContent } from '../inlineText/content'
 import { plainText } from '../inlineText/model'
+import { normalizeColor } from '../inlineText/colorPalette'
 import { isBlockColor } from '../textBlock/blockColors'
 import { isTextAlignment, type TextAlignment } from '../textAlignment/model'
 
@@ -43,7 +44,11 @@ export const paragraphModel: BlockModel<ParagraphBlock> = {
     return {
       id,
       type: 'paragraph',
-      props: { textColor, backgroundColor, ...(textAlignment && { textAlignment }) },
+      props: {
+        textColor: normalizeColor('textColor', textColor) ?? 'default',
+        backgroundColor: normalizeColor('backgroundColor', backgroundColor) ?? 'default',
+        ...(textAlignment && { textAlignment }),
+      },
       content: normalizeInlineContent(content, invalid),
       children: [],
     }

@@ -16,7 +16,7 @@ function currentLabel(status: InlineColorStatus | undefined) {
   if (status?.kind === 'mixed') return 'Разные цвета'
   if (status?.kind !== 'value') return undefined
   if (status.value === null) return automatic
-  return isPaletteColor(status.value) ? colorPalette[status.value].label : 'Другой цвет'
+  return isPaletteColor(status.value) ? colorPalette[status.value].label : automatic
 }
 
 function previewColor(channel: InlineColor, status: InlineColorStatus | undefined) {

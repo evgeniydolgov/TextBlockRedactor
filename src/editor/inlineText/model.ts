@@ -1,5 +1,6 @@
 import type { JSONContent } from '@tiptap/core'
 import { isRecord } from '../model/blockModel'
+import { normalizeColor } from './colorPalette'
 import { equalJson } from '../model/jsonValue'
 
 export const inlineStyleNames = ['bold', 'italic', 'underline', 'strike', 'code'] as const
@@ -60,7 +61,17 @@ export function normalizeInlineText(content: unknown, invalid: (reason: string) 
     return { ...part, styles }
   })
   if (!parts.every(isTextPart)) return invalid('неподдерживаемый текстовый фрагмент или сочетание стилей')
-  return canonicalizeText(parts)
+  return canonicalizeText(parts.map(part => {
+    const styles = { ...part.styles }
+    for (const name of inlineColors) {
+      const value = styles[name]
+      if (value === undefined) continue
+      const color = normalizeColor(name, value)
+      if (color) styles[name] = color
+      else delete styles[name]
+    }
+    return { ...part, styles }
+  }))
 }
 
 export function inlineTextToNodes(parts: InlineText[]): JSONContent[] {

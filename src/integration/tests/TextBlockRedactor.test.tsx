@@ -13,6 +13,7 @@ import { createParagraph } from '../../editor/paragraph'
 import { createLocalDraftStore, createRestDelivery, DeliveryRejected } from '../../transfer'
 import { memoryStorage } from '../../demo/memoryStorage'
 import { TextBlockRedactor } from '../TextBlockRedactor'
+import { createNoteOpening } from '../checkNoteVersion'
 import styles from '../noteScroll.module.css'
 import handlesStyles from '../../editor/blockHandles/BlockHandles.module.css'
 import { table } from '../../editor/table/tests/tableFixture'
@@ -347,7 +348,7 @@ describe('editor clipboard format', () => {
     { ...paragraph(secondId, ''), content: [{ type: 'text', text: '', styles: {} }] },
     {
       ...heading(thirdId, 'Уровень', 3),
-      props: { level: 3, textColor: '#112233', backgroundColor: '#ffeecc', textAlignment: 'justify' },
+      props: { level: 3, textColor: 'brown', backgroundColor: 'yellow', textAlignment: 'justify' },
     },
     ...([
       ['quote', 'Цитата', { textColor: 'green' }],
@@ -1592,7 +1593,7 @@ describe('block menus and end of document', () => {
     const noteId = 'block-background'
     const block: ParagraphBlock = {
       ...paragraph(secondId, 'Подложка'),
-      props: { textColor: '#123456', backgroundColor: 'default', textAlignment: 'right' },
+      props: { textColor: 'red', backgroundColor: 'default', textAlignment: 'right' },
       content: [{ type: 'text', text: 'Подложка', styles: { bold: true, textColor: 'red', backgroundColor: 'yellow' } }],
     }
     const blocks = [paragraph(firstId, 'Курсор здесь'), block]
@@ -1603,18 +1604,18 @@ describe('block menus and end of document', () => {
     await act(async () => root.render(<TextBlockRedactor {...{ noteId, blocks, storage, deliver, onChange }} />))
     await act(async () => textbox().editor.commands.setTextSelection(1))
     const selection = textbox().editor.state.selection
-    await click(button(await openPalette(secondId), 'Синий'))
-    const colored = { ...block, props: { ...block.props, backgroundColor: '#DDEBF1' } }
+    await click(button(await openPalette(secondId), 'Красный'))
+    const colored = { ...block, props: { ...block.props, backgroundColor: 'red' } }
     expect(onChange).toHaveBeenCalledExactlyOnceWith([blocks[0], colored])
-    expect(blockElement(secondId).style.backgroundColor).toBe('rgb(221, 235, 241)')
+    expect(blockElement(secondId).style.backgroundColor).toBe('rgb(251, 228, 228)')
     expect(textbox().editor.state.selection.eq(selection)).toBe(true)
     expect(drafts.read(noteId)[0].document).toEqual([blocks[0], colored])
     await flushDebounce()
     expect(deliver).toHaveBeenCalledExactlyOnceWith(noteId, { kind: 'edit', block: colored })
 
-    const blue = button(await openPalette(secondId), 'Синий')
-    expect(blue.getAttribute('aria-checked')).toBe('true')
-    await click(blue)
+    const red = button(await openPalette(secondId), 'Красный')
+    expect(red.getAttribute('aria-checked')).toBe('true')
+    await click(red)
     await flushDebounce()
     expect(onChange).toHaveBeenCalledTimes(1)
     expect(deliver).toHaveBeenCalledTimes(1)
@@ -1624,11 +1625,13 @@ describe('block menus and end of document', () => {
     expect(blockElement(secondId).style.backgroundColor).toBe('')
     await key(textbox(), 'z', true)
     expect(onChange).toHaveBeenLastCalledWith([blocks[0], colored])
+    await key(textbox(), 'y', true)
+    expect(onChange).toHaveBeenLastCalledWith(blocks)
   })
 
   const textBlocks: NoteDocument = [
     heading(firstId, 'Заголовок', 4),
-    { ...createParagraph(firstId, 'Цитата'), type: 'quote', props: { textColor: '#123456' } },
+    { ...createParagraph(firstId, 'Цитата'), type: 'quote', props: { textColor: 'red' } },
     { ...createParagraph(firstId, 'Пункт'), type: 'bulletListItem', props: undefined },
     { ...createParagraph(firstId, 'Пункт'), type: 'numberedListItem', props: { start: 5 } },
     { ...createParagraph(firstId, 'Задача'), type: 'checkListItem', props: { checked: true } },
@@ -1640,7 +1643,7 @@ describe('block menus and end of document', () => {
     const onChange = vi.fn()
     await act(async () => root.render(<TextBlockRedactor noteId="block-color-types" {...{ blocks, onChange }} />))
     await click(button(await openPalette(firstId), 'Розовый'))
-    expect(onChange).toHaveBeenCalledExactlyOnceWith([{ ...block, props: { ...block.props, backgroundColor: '#F4DFEB' } }])
+    expect(onChange).toHaveBeenCalledExactlyOnceWith([{ ...block, props: { ...block.props, backgroundColor: 'pink' } }])
     expect(blockElement(firstId).style.backgroundColor).toBe('rgb(244, 223, 235)')
     await click(button(await openPalette(firstId), 'По умолчанию'))
     expect(onChange).toHaveBeenLastCalledWith(blocks)
@@ -1817,8 +1820,8 @@ describe('Markdown clipboard paste', () => {
   it('keeps both paragraph properties when inline Markdown replaces an across-block selection', async () => {
     prepareSelection()
     const source = [
-      { ...paragraph(firstId, 'До убрать'), props: { textColor: '#112233', backgroundColor: 'default', textAlignment: 'right' as const } },
-      { ...paragraph(secondId, 'убрать После'), props: { textColor: 'default', backgroundColor: '#ffeecc', textAlignment: 'center' as const } },
+      { ...paragraph(firstId, 'До убрать'), props: { textColor: 'brown', backgroundColor: 'default', textAlignment: 'right' as const } },
+      { ...paragraph(secondId, 'убрать После'), props: { textColor: 'default', backgroundColor: 'yellow', textAlignment: 'center' as const } },
     ]
     const onChange = vi.fn<(document: NoteDocument) => void>()
     await act(async () => root.render(<TextBlockRedactor noteId="markdown-appearance" blocks={source} onChange={onChange} />))
@@ -1859,25 +1862,72 @@ describe('Markdown clipboard paste', () => {
 
 
 describe('formatted HTML clipboard paste', () => {
+  it('normalizes legacy colors in confirmed and restored snapshots before delivery', async () => {
+    vi.useFakeTimers()
+    const noteId = 'legacy-colors'
+    const drafts = createLocalDraftStore(memoryStorage())
+    const updateBlock = vi.fn(async () => undefined)
+    const updateBlocksOperations = vi.fn(async () => undefined)
+    const deliver = createRestDelivery({ updateBlock, updateBlocksOperations })
+    const issue = vi.fn()
+    const legacy = {
+      ...paragraph(firstId, 'Первый'),
+      props: { textColor: '#E03E3E', backgroundColor: '#DDEBF1' },
+      content: [{ type: 'text' as const, text: 'Первый', styles: { textColor: 'rgb(224, 62, 62)', backgroundColor: '#FBF3DB' } }],
+    }
+    const canonical = {
+      ...legacy, props: { textColor: 'red', backgroundColor: 'blue' },
+      content: [{ type: 'text' as const, text: 'Первый', styles: { textColor: 'red', backgroundColor: 'yellow' } }],
+    }
+    const second = paragraph(secondId, 'Второй')
+    const session = createNoteOpening(true, drafts)
+    expect(session.checkNoteVersion(noteId, [legacy, second])).toEqual([canonical, second])
+    const close = session.connect(deliver, issue)
+    await flushDebounce()
+    expect(updateBlock).not.toHaveBeenCalled()
+    expect(drafts.read(noteId)).toEqual([])
+    const edited = paragraph(secondId, 'Правка')
+    session.update([canonical, edited])
+    await flushDebounce()
+    expect(updateBlock).toHaveBeenCalledExactlyOnceWith(secondId, { ...edited, noteId })
+    close?.()
+
+    const changed = { ...legacy, content: [{ ...legacy.content[0], text: 'Изменено' }] }
+    drafts.open(noteId).write([changed, edited])
+    const restored = createNoteOpening(true, drafts)
+    const result = restored.checkNoteVersion(noteId, [legacy, second])
+    expect(result).toEqual([{ ...canonical, content: [{ ...canonical.content[0], text: 'Изменено' }] }, edited])
+    const disconnect = restored.connect(deliver, issue)
+    await flushDebounce()
+    expect(updateBlocksOperations).toHaveBeenCalledExactlyOnceWith({
+      noteId, operations: [
+        { operation: 'DELETE', ids: [firstId, secondId] },
+        { operation: 'CREATE', blocks: result, position: { after: null, before: null } },
+      ],
+    })
+    expect(issue).not.toHaveBeenCalled()
+    disconnect?.()
+  })
+
   it('keeps literal colors and alignment separated from inline marks and source CSS', async () => {
     prepareSelection()
     const onChange = vi.fn()
     await act(async () => root.render(<TextBlockRedactor noteId="external-appearance" blocks={[]} onChange={onChange} />))
     const textbox = await selectParagraph(0)
     await pasteText(textbox, 'fallback', `
-      <p style="color: red; background-color: #112233; text-align: center; font-size: 99px">До
-        <strong><a href="https://example.test/guide" style="color: hsl(120, 100%, 25%); background-color: rgba(0, 0, 255, 0.4)">ссылка</a></strong>
+      <p style="color: #E03E3E; background-color: #DDEBF1; text-align: center; font-size: 99px">До
+        <strong><a href="https://example.test/guide" style="color: #4D6461; background-color: rgba(0, 0, 255, 0.4)">ссылка</a></strong>
         <code style="color: red">код</code> <em style="color: var(--secret); background-color: Canvas">текст</em>
       </p>`)
     const [block] = onChange.mock.lastCall![0]
     expect(block.type).toBe('paragraph')
     expect(block.props).toMatchObject({
-      textColor: 'rgb(255, 0, 0)', backgroundColor: 'rgb(17, 34, 51)', textAlignment: 'center',
+      textColor: 'red', backgroundColor: 'blue', textAlignment: 'center',
     })
     expect(block.content).toEqual([
       { type: 'text', text: 'До ', styles: {} },
       { type: 'link', href: 'https://example.test/guide', content: [
-        { type: 'text', text: 'ссылка', styles: { bold: true, textColor: 'rgb(0, 128, 0)', backgroundColor: 'rgba(0, 0, 255, 0.4)' } },
+        { type: 'text', text: 'ссылка', styles: { bold: true, textColor: 'green' } },
       ] },
       { type: 'text', text: ' ', styles: {} },
       { type: 'text', text: 'код', styles: { code: true } },
@@ -1885,8 +1935,8 @@ describe('formatted HTML clipboard paste', () => {
       { type: 'text', text: 'текст', styles: { italic: true } },
     ])
     const element = textbox.querySelector('p')!
-    expect(element.style.color).toBe('rgb(255, 0, 0)')
-    expect(element.style.backgroundColor).toBe('rgb(17, 34, 51)')
+    expect(element.style.color).toBe('rgb(224, 62, 62)')
+    expect(element.style.backgroundColor).toBe('rgb(221, 235, 241)')
     expect(element.getAttribute('data-text-alignment')).toBe('center')
     expect(element.style.fontSize).toBe('')
   })
@@ -1897,23 +1947,23 @@ describe('formatted HTML clipboard paste', () => {
     await act(async () => root.render(<TextBlockRedactor noteId="external-blocks" blocks={[]} onChange={onChange} />))
     const textbox = await selectParagraph(0)
     const headings = [1, 2, 3, 4, 5, 6].map(level =>
-      `<h${level} style="color: blue; background-color: transparent; text-align: justify">Заголовок ${level}</h${level}>`,
+      `<h${level} style="color: #0B6E99; background-color: transparent; text-align: justify">Заголовок ${level}</h${level}>`,
     ).join('')
     await pasteText(textbox, 'fallback', headings + `
-      <blockquote style="background-color: pink"><p style="color: green">Цитата</p></blockquote>
-      <ol start="5"><li style="color: blue; text-align: right">Родитель
-        <ul><li style="background-color: orange; text-align: center"><em>Вложенный</em></li>
-        <li style="color: green; text-align: justify"><input type="checkbox" checked>Флажок</li></ul>
+      <blockquote style="background-color: #F4DFEB"><p style="color: #4D6461">Цитата</p></blockquote>
+      <ol start="5"><li style="color: #0B6E99; text-align: right">Родитель
+        <ul><li style="background-color: #F6E9D9; text-align: center"><em>Вложенный</em></li>
+        <li style="color: #4D6461; text-align: justify"><input type="checkbox" checked>Флажок</li></ul>
       </li><li>Сосед</li></ol>`)
     const snapshot: NoteDocument = onChange.mock.lastCall![0]
     expect(snapshot.slice(0, 6)).toMatchObject([1, 2, 3, 4, 5, 6].map(level => ({
-      type: 'heading', props: { level, textColor: 'rgb(0, 0, 255)', backgroundColor: 'rgba(0, 0, 0, 0)', textAlignment: 'justify' },
+      type: 'heading', props: { level, textColor: 'blue', backgroundColor: 'default', textAlignment: 'justify' },
     })))
     expect(snapshot.slice(6)).toMatchObject([
-      { type: 'quote', props: { backgroundColor: 'rgb(255, 192, 203)' }, content: [{ text: 'Цитата', styles: { textColor: 'rgb(0, 128, 0)' } }] },
-      { type: 'numberedListItem', props: { start: 5, textColor: 'rgb(0, 0, 255)', textAlignment: 'right' }, content: [{ text: 'Родитель' }] },
-      { type: 'bulletListItem', props: { backgroundColor: 'rgb(255, 165, 0)', textAlignment: 'center' }, content: [{ text: 'Вложенный', styles: { italic: true } }] },
-      { type: 'checkListItem', props: { checked: true, textColor: 'rgb(0, 128, 0)', textAlignment: 'justify' }, content: [{ text: 'Флажок' }] },
+      { type: 'quote', props: { backgroundColor: 'pink' }, content: [{ text: 'Цитата', styles: { textColor: 'green' } }] },
+      { type: 'numberedListItem', props: { start: 5, textColor: 'blue', textAlignment: 'right' }, content: [{ text: 'Родитель' }] },
+      { type: 'bulletListItem', props: { backgroundColor: 'orange', textAlignment: 'center' }, content: [{ text: 'Вложенный', styles: { italic: true } }] },
+      { type: 'checkListItem', props: { checked: true, textColor: 'green', textAlignment: 'justify' }, content: [{ text: 'Флажок' }] },
       { type: 'numberedListItem', content: [{ text: 'Сосед', styles: {} }] },
     ])
     expect(snapshot.every(block => block.children.length === 0)).toBe(true)
@@ -1926,7 +1976,7 @@ describe('formatted HTML clipboard paste', () => {
     prepareSelection()
     const before: ParagraphBlock = {
       ...paragraph(firstId, ''),
-      props: { textColor: '#123456', backgroundColor: '#ffeecc', textAlignment: 'center' },
+      props: { textColor: 'red', backgroundColor: 'yellow', textAlignment: 'center' },
       content: [{ type: 'text', text: 'ДоПосле', styles: { italic: true } }],
     }
     const onChange = vi.fn()
@@ -1947,7 +1997,7 @@ describe('formatted HTML clipboard paste', () => {
   it.each(['paragraph', 'heading'] as const)('delivers a color-only edit of a %s and reopens its draft and confirmed snapshot', async type => {
     prepareSelection()
     vi.useFakeTimers()
-    const appearance = { textColor: '#123456', backgroundColor: '#eef1ff', textAlignment: 'center' as const }
+    const appearance = { textColor: 'red', backgroundColor: 'blue', textAlignment: 'center' as const }
     const source: (ParagraphBlock | HeadingBlock)[] = type === 'heading'
       ? [{ ...heading(firstId, 'Строка', 6), props: { ...appearance, level: 6 } }]
       : [{ ...paragraph(firstId, 'Строка'), props: appearance }]
@@ -1962,24 +2012,24 @@ describe('formatted HTML clipboard paste', () => {
     }
     const renderedColor = () => host.querySelector<HTMLElement>(`.tiptap ${type === 'heading' ? 'h6' : 'p'}`)?.style.color
     await renderNote(source)
-    expect(renderedColor()).toBe('rgb(18, 52, 86)')
+    expect(renderedColor()).toBe('rgb(224, 62, 62)')
     const textbox = host.querySelector<HTMLElement>('.tiptap') as HTMLElement & { editor: Editor }
     const { state, view } = textbox.editor
-    await act(async () => view.dispatch(state.tr.setNodeMarkup(0, undefined, { ...state.doc.firstChild!.attrs, textColor: '#445566' })))
+    await act(async () => view.dispatch(state.tr.setNodeMarkup(0, undefined, { ...state.doc.firstChild!.attrs, textColor: 'brown' })))
     const saved = structuredClone(source)
-    saved[0].props.textColor = '#445566'
+    saved[0].props.textColor = 'brown'
     expect(onChange).toHaveBeenCalledExactlyOnceWith(saved)
     expect(drafts.read(noteId)[0]?.document).toEqual(saved)
     await act(async () => root.render(<TextBlockRedactor noteId="different" blocks={[]} />))
     await renderNote(source)
     expect(onInitialDocument).toHaveBeenLastCalledWith(saved)
-    expect(renderedColor()).toBe('rgb(68, 85, 102)')
+    expect(renderedColor()).toBe('rgb(100, 71, 58)')
     await flushDebounce()
     expect(deliver).toHaveBeenCalledExactlyOnceWith(noteId, { kind: 'edit', block: saved[0] })
     await act(async () => root.render(<TextBlockRedactor noteId="different" blocks={[]} />))
     await renderNote(saved)
     expect(onInitialDocument).toHaveBeenLastCalledWith(saved)
-    expect(renderedColor()).toBe('rgb(68, 85, 102)')
+    expect(renderedColor()).toBe('rgb(100, 71, 58)')
   })
 
   it.each(['draft', 'confirmed'] as const)('reopens imported formatting from the %s snapshot', async mode => {
@@ -1995,15 +2045,15 @@ describe('formatted HTML clipboard paste', () => {
     await act(async () => root.render(<TextBlockRedactor {...{ noteId, storage, deliver, onChange }} blocks={source} />))
     const textbox = await selectParagraph(0)
     await pasteText(textbox, 'fallback', `
-      <h2 style="text-align: center; background-color: #112233"><span style="color: yellow">Заголовок</span></h2>
-      <ul><li style="text-align: right; color: red">Родитель<ul><li style="background-color: pink">Пункт</li></ul></li></ul>
+      <h2 style="text-align: center; background-color: #DDEBF1"><span style="color: #DFAB01">Заголовок</span></h2>
+      <ul><li style="text-align: right; color: #E03E3E">Родитель<ul><li style="background-color: #F4DFEB">Пункт</li></ul></li></ul>
     `)
     const [snapshot] = onChange.mock.lastCall!
     expect(snapshot).toMatchObject([
-      { type: 'heading', props: { level: 2, backgroundColor: 'rgb(17, 34, 51)', textAlignment: 'center' },
-        content: [{ text: 'Заголовок', styles: { textColor: 'rgb(255, 255, 0)' } }] },
-      { type: 'bulletListItem', props: { textColor: 'rgb(255, 0, 0)', textAlignment: 'right' }, children: [] },
-      { type: 'bulletListItem', props: { backgroundColor: 'rgb(255, 192, 203)' }, children: [] },
+      { type: 'heading', props: { level: 2, backgroundColor: 'blue', textAlignment: 'center' },
+        content: [{ text: 'Заголовок', styles: { textColor: 'yellow' } }] },
+      { type: 'bulletListItem', props: { textColor: 'red', textAlignment: 'right' }, children: [] },
+      { type: 'bulletListItem', props: { backgroundColor: 'pink' }, children: [] },
     ])
     if (mode === 'confirmed') {
       await flushDebounce()
@@ -2018,7 +2068,7 @@ describe('formatted HTML clipboard paste', () => {
     const blocks = mode === 'confirmed' ? snapshot : source
     await act(async () => root.render(<TextBlockRedactor {...{ noteId, storage, deliver, onInitialDocument, blocks }} />))
     expect(onInitialDocument).toHaveBeenCalledExactlyOnceWith(snapshot)
-    expect(host.querySelector('h2')?.style.backgroundColor).toBe('rgb(17, 34, 51)')
+    expect(host.querySelector('h2')?.style.backgroundColor).toBe('rgb(221, 235, 241)')
   })
 
   it.each([true, false])('keeps styled neighbors and code whitespace with allowCodeBlockCreation=%s', async allowCodeBlockCreation => {
@@ -2651,7 +2701,7 @@ describe('TextBlockRedactor', () => {
   it('saves only the selected color and roundtrips both colors through a draft and PUT', async () => {
     const source: ParagraphBlock = {
       ...paragraph(firstId, 'Текст'),
-      content: [{ type: 'text', text: 'Текст', styles: { textColor: 'future-ink', backgroundColor: '#112233' } }],
+      content: [{ type: 'text', text: 'Текст', styles: { textColor: 'future-ink', backgroundColor: '#DDEBF1' } }],
     }
     const noteId = 'saved-inline-colors'
     const storage = memoryStorage()
@@ -2670,27 +2720,25 @@ describe('TextBlockRedactor', () => {
     prepareSelection()
     vi.useFakeTimers()
     await act(async () => root.render(<TextBlockRedactor blocks={[server]} {...{ noteId, storage, deliver, onChange }} />))
-    const legacy = host.querySelector<HTMLElement>('[data-tbr-color="textColor"]')!
-    expect(legacy.style.color).toBe('')
-    expect(legacy.getAttribute('data-tbr-color-value')).toBe('future-ink')
+    expect(host.querySelector('[data-tbr-color="textColor"]')).toBeNull()
     const background = host.querySelector<HTMLElement>('[data-tbr-color="backgroundColor"]')!
-    expect(background.style.backgroundColor).toBe('rgb(17, 34, 51)')
+    expect(background.style.backgroundColor).toBe('rgb(221, 235, 241)')
     expect(onChange).not.toHaveBeenCalled()
     await selectParagraph(0)
     const trigger = formatButton('Цвета')
     const preview = trigger.querySelector('span')!
     expect(preview.style.color).toBe('')
-    expect(preview.style.backgroundColor).toBe('rgb(17, 34, 51)')
+    expect(preview.style.backgroundColor).toBe('rgb(221, 235, 241)')
     await act(async () => {
       expect(trigger.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }))).toBe(false)
       trigger.click()
     })
-    expect(colorSection('Цвет текста').textContent).toContain('Другой цвет')
-    expect(colorSection('Подложка текста').textContent).toContain('Другой цвет')
+    expect(colorSection('Цвет текста').textContent).toContain('Авто')
+    expect(colorOption(colorSection('Подложка текста'), 'Синий').getAttribute('aria-checked')).toBe('true')
     const red = colorOption(colorSection('Цвет текста'), 'Красный')
     await act(async () => red.click())
     const saved: ParagraphBlock = {
-      ...source, content: [{ type: 'text', text: 'Текст', styles: { textColor: 'red', backgroundColor: '#112233' } }],
+      ...source, content: [{ type: 'text', text: 'Текст', styles: { textColor: 'red', backgroundColor: 'blue' } }],
     }
     expect(drafts.read(noteId)[0].document).toEqual([saved])
     await reopen()

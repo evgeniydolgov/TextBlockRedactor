@@ -18,14 +18,25 @@ export function isPaletteColor(value: string): value is PaletteColor {
   return Object.hasOwn(colorPalette, value)
 }
 
-export function displayColor(kind: InlineColor, value: string): string | undefined {
-  if (isPaletteColor(value)) return colorPalette[value][kind]
-  const literal = value.trim()
-  if (/^#(?:[\da-f]{3,4}|[\da-f]{6}|[\da-f]{8})$/i.test(literal)) return literal
-  if (!/^(?:rgba?|hsla?)\([\d.,%+\-/\s]*(?:(?:deg|grad|rad|turn)[\d.,%+\-/\s]*)?\)$/i.test(literal) ||
-      typeof document === 'undefined') return
+export function normalizeColor(kind: InlineColor, value: string): PaletteColor | undefined {
+  if (isPaletteColor(value)) return value
+  const literal = value.trim().toLowerCase()
+  let hex = literal
+  if (/^#(?:[\da-f]{3,4}|[\da-f]{6}|[\da-f]{8})$/.test(literal)) {
+    if (hex.length === 4 || hex.length === 5) hex = '#' + [...hex.slice(1)].map(char => char.repeat(2)).join('')
+    if (hex.length === 9 && hex.endsWith('ff')) hex = hex.slice(0, 7)
+  } else {
+    if (!/^(?:rgba?|hsla?)\([\d.,%+\-/\s]*(?:(?:deg|grad|rad|turn)[\d.,%+\-/\s]*)?\)$/.test(literal)) return
+    const probe = typeof document === 'undefined' ? undefined : document.createElement('span')
+    if (probe) probe.style.color = literal
+    const rgb = (probe?.style.color ?? literal).match(/^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)(?:\s*,\s*1(?:\.0+)?)?\s*\)$/)
+    if (!rgb || rgb.slice(1, 4).some(value => Number(value) > 255)) return
+    hex = '#' + rgb.slice(1, 4).map(value => Number(value).toString(16).padStart(2, '0')).join('')
+  }
+  return (Object.keys(colorPalette) as PaletteColor[]).find(name => colorPalette[name][kind].toLowerCase() === hex)
+}
 
-  const { style } = document.createElement('span')
-  style.setProperty('color', literal)
-  return style.color || undefined
+export function displayColor(kind: InlineColor, value: string): string | undefined {
+  const name = normalizeColor(kind, value)
+  return name && colorPalette[name][kind]
 }

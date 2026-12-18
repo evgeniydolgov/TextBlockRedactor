@@ -9,7 +9,7 @@ export function textBlockAppearance(node: Node) {
   return {
     id: node.attrs.id as string,
     textAlignment: getTextAlignment(node),
-    color: displayBlockColor(textColor),
-    backgroundColor: displayBlockColor(backgroundColor),
+    color: displayBlockColor('textColor', textColor),
+    backgroundColor: displayBlockColor('backgroundColor', backgroundColor),
   }
 }

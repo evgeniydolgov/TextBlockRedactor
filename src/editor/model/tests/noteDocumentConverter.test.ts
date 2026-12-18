@@ -69,7 +69,7 @@ describe('NoteDocument ↔ Tiptap JSON', () => {
     const normalized = normalizeNoteDocument([raw])
     expect(tiptapToNoteDocument(noteDocumentToTiptap(normalized))).toEqual([{
       ...raw,
-      content: [{ ...raw.content[0], styles: {} }, { ...raw.content[1], text: 'bc' }, ...raw.content.slice(4)],
+      content: [{ ...raw.content[0], styles: {} }, { ...raw.content[1], text: 'bc' }, { ...raw.content[4], styles: { underline: true, strike: true } }, ...raw.content.slice(5)],
     }])
     expect(raw.content[1]).toMatchObject({ text: 'b' })
   })

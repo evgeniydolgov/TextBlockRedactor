@@ -40,7 +40,7 @@ function pasteParser(schema: Schema, appearance: ReturnType<typeof createHtmlApp
       style: colorProperties[mark],
       mark,
       getAttrs(value: string) {
-        const color = appearance.readColor(value)
+        const color = appearance.readColor(mark, value)
         return color ? { value: color } : false
       },
     })),

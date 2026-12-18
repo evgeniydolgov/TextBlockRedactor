@@ -1,3 +1,4 @@
+import { normalizeColor } from '../inlineText/colorPalette'
 import { inlineColors, type InlineColor } from '../inlineText/model'
 import { colorProperties } from '../textBlock/blockColors'
 import { isTextAlignment, type TextAlignment } from '../textAlignment/model'
@@ -47,17 +48,18 @@ export function createHtmlAppearance(document: Document) {
     }
   }
 
-  function readColor(value: string) {
+  function readColor(kind: InlineColor, value: string) {
     const key = value.trim().toLowerCase()
     if (!cache.has(key)) cache.set(key, resolveColor(key))
-    return cache.get(key)
+    const literal = cache.get(key)
+    return literal ? normalizeColor(kind, literal) : undefined
   }
 
   function readBlock(element: HTMLElement, aligned: boolean): HtmlBlockAppearance {
     const props: HtmlBlockAppearance = {}
     for (const name of inlineColors) {
       const property = colorProperties[name]
-      const color = readColor(element.style.getPropertyValue(property))
+      const color = readColor(name, element.style.getPropertyValue(property))
       if (color) props[name] = color
       // The DOM parser reads remaining declarations as inline marks.
       element.style.removeProperty(property)
