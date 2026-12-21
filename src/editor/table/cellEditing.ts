@@ -6,6 +6,7 @@ import type { EditorView } from '@tiptap/pm/view'
 import { limitText } from '../contentLimits/model'
 import { reportTextLimit } from '../contentLimits/extension'
 import { isolateHistory } from '../history'
+import { removedBlockId } from '../blockActions/transaction'
 import { tableCommand } from './transaction'
 
 function isWithinOneCell({ $from, $to }: Selection) {
@@ -100,6 +101,7 @@ export function preservesTableGeometry(transaction: Transaction, state: EditorSt
     const updated = after.get(table.attrs.id)
     if (updated) return transaction.getMeta(tableCommand) === table.attrs.id ||
       isHistoryTransaction(transaction) || sameGeometry(table, updated)
-    return !partialSelection.includes(table) || isHistoryTransaction(transaction)
+    return transaction.getMeta(removedBlockId) === table.attrs.id ||
+      !partialSelection.includes(table) || isHistoryTransaction(transaction)
   })
 }

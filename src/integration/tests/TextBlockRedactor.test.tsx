@@ -2,6 +2,7 @@
 
 import { act, StrictMode } from 'react'
 import type { Editor } from '@tiptap/core'
+import { CellSelection, TableMap } from '@tiptap/pm/tables'
 import { createRoot } from 'react-dom/client'
 import type { Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -1649,6 +1650,71 @@ describe('block menus and end of document', () => {
     })
     await key(textbox(), 'z', true)
     expect(onChange).toHaveBeenLastCalledWith(blocks)
+  })
+
+  it.each(['caret', 'cell range'])('deletes a table through its menu with a %s inside it', async selection => {
+    prepareSelection()
+    const blocks = [paragraph(firstId, 'Before'), table(secondId), paragraph(thirdId, 'After')]
+    const onChange = vi.fn<(document: NoteDocument) => void>()
+    await act(async () => root.render(<TextBlockRedactor noteId="remove-active-table" {...{ blocks, onChange }} />))
+    const { editor } = textbox()
+    await act(async () => {
+      const { state, view } = editor
+      const start = state.doc.child(0).nodeSize + 1
+      const map = TableMap.get(state.doc.child(1))
+      if (selection === 'caret') {
+        editor.commands.setTextSelection(start + map.map[3] + 2)
+      } else {
+        view.dispatch(state.tr.setSelection(CellSelection.create(state.doc, start + map.map[4], start + map.map[5])))
+      }
+    })
+    const before = editor.state.selection
+    await openActions(secondId)
+    expect(editor.state.selection.eq(before)).toBe(true)
+    await click(button(actionMenu()!, 'Удалить блок'))
+    expect(onChange).toHaveBeenCalledExactlyOnceWith([blocks[0], blocks[2]])
+    expect(blockElement(secondId)).toBeNull()
+    expect(document.activeElement).toBe(textbox())
+    await key(textbox(), 'z', true)
+    expect(onChange).toHaveBeenLastCalledWith(blocks)
+  })
+
+  it('deletes the table whose menu was opened while the caret is in another table', async () => {
+    prepareSelection()
+    const blocks = [table(firstId), table(secondId), paragraph(thirdId, 'After')]
+    const onChange = vi.fn<(document: NoteDocument) => void>()
+    await act(async () => root.render(<TextBlockRedactor noteId="remove-other-table" {...{ blocks, onChange }} />))
+    const { editor } = textbox()
+    await act(async () => editor.commands.setTextSelection(1 + TableMap.get(editor.state.doc.child(0)).map[0] + 2))
+    await openActions(secondId)
+    await click(button(actionMenu()!, 'Удалить блок'))
+    expect(onChange).toHaveBeenCalledExactlyOnceWith([blocks[0], blocks[2]])
+    expect(blockElement(firstId)).not.toBeNull()
+    expect(blockElement(secondId)).toBeNull()
+  })
+
+  it('replaces the sole table from its menu and restores both UUIDs through undo and redo', async () => {
+    prepareSelection()
+    const blocks = [table(firstId)]
+    const onChange = vi.fn<(document: NoteDocument) => void>()
+    await act(async () => root.render(<TextBlockRedactor noteId="remove-last-table" {...{ blocks, onChange }} />))
+    const { editor } = textbox()
+    await act(async () => editor.commands.setTextSelection(1 + TableMap.get(editor.state.doc.child(0)).map[0] + 2))
+    await openActions(firstId)
+    await click(button(actionMenu()!, 'Удалить блок'))
+    expect(onChange).toHaveBeenCalledTimes(1)
+    const [replacement] = onChange.mock.lastCall![0]
+    expect(replacement).toEqual(createParagraph(replacement.id))
+    expect(version(replacement.id)).toBe(7)
+    expect(replacement.id).not.toBe(firstId)
+    expect(editor.state.selection.$from.parent.attrs.id).toBe(replacement.id)
+    expect(document.activeElement).toBe(textbox())
+    await key(textbox(), 'z', true)
+    expect(onChange).toHaveBeenCalledTimes(2)
+    expect(onChange).toHaveBeenLastCalledWith(blocks)
+    await key(textbox(), 'y', true)
+    expect(onChange).toHaveBeenCalledTimes(3)
+    expect(onChange).toHaveBeenLastCalledWith([replacement])
   })
 
   it('replaces the sole removed block with a new paragraph and restores it on undo', async () => {

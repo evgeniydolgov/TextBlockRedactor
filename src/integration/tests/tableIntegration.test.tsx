@@ -2,13 +2,15 @@
 
 import { act } from 'react'
 import type { Editor } from '@tiptap/core'
-import { NodeSelection } from '@tiptap/pm/state'
+import { NodeSelection, Plugin } from '@tiptap/pm/state'
 import { CellSelection, TableMap } from '@tiptap/pm/tables'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { version } from 'uuid'
 import type { NoteDocument } from '../../editor'
 import { createParagraph } from '../../editor/model/noteDocument'
+import { removedBlockId } from '../../editor/blockActions/transaction'
+import { removeBlock } from '../../editor/blockActions/commands'
 import { table, tableId } from '../../editor/table/tests/tableFixture'
 import { currentTableTarget, runTableAction } from '../../editor/table/commands'
 import { createLocalDraftStore, createRestDelivery } from '../../transfer'
@@ -480,6 +482,40 @@ describe('TextBlockRedactor table integration', () => {
     await press('z', { ctrlKey: true })
     expect(onChange).toHaveBeenLastCalledWith(blocks)
     expect(renderedTable()?.querySelector('td[rowspan="2"]')?.textContent).toBe('Слева')
+  })
+
+  it.each(['view mode', 'rejected transaction'])('reports unsuccessful table removal in %s', async reason => {
+    const source = [createParagraph(firstId, 'Before'), table(), createParagraph(lastId, 'After')]
+    const onChange = vi.fn<(document: NoteDocument) => void>()
+    await act(async () => root.render(<TextBlockRedactor noteId="rejected-table-removal" blocks={source} editable={reason !== 'view mode'} onChange={onChange} />))
+    const instance = editor()
+    if (reason === 'rejected transaction') {
+      await act(async () => { instance.registerPlugin(new Plugin({ filterTransaction: transaction => !transaction.docChanged })) })
+    }
+    const before = instance.state.doc
+    await act(async () => { expect(removeBlock(instance.view, tableId)).toBe(false) })
+    expect(instance.state.doc.eq(before)).toBe(true)
+    expect(onChange).not.toHaveBeenCalled()
+    if (reason === 'view mode') expect(host.querySelector('[aria-label="Открыть меню блока"]')).toBeNull()
+  })
+
+  it.each([undefined, lastId])('protects the active table from removal with metadata %s', async removalId => {
+    const source = [createParagraph(firstId, 'Before'), table(), table(lastId)]
+    const onChange = vi.fn<(document: NoteDocument) => void>()
+    await act(async () => root.render(<TextBlockRedactor noteId="protect-active-table" blocks={source} onChange={onChange} />))
+    const instance = editor()
+    const position = cellTextPosition(1, 1)
+    await act(async () => { instance.commands.setTextSelection(position) })
+    const before = instance.state.doc
+    await act(async () => {
+      const { state, view } = instance
+      const start = state.doc.child(0).nodeSize
+      const transaction = state.tr.delete(start, state.doc.content.size)
+      if (removalId !== undefined) transaction.setMeta(removedBlockId, removalId)
+      view.dispatch(transaction)
+    })
+    expect(instance.state.doc.eq(before)).toBe(true)
+    expect(onChange).not.toHaveBeenCalled()
   })
 
   it('rejects a raw text replacement across cells without changing the table or publishing a snapshot', async () => {

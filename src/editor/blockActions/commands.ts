@@ -4,6 +4,7 @@ import type { EditorView } from '@tiptap/pm/view'
 import { isolateHistory } from '../history'
 import { normalizeBlockIds } from '../identity/blockIdentity'
 import { isSimpleTextBlockType } from '../textBlock/model'
+import { removedBlockId } from './transaction'
 
 function findBlock(doc: Node, blockId: string) {
   let block: { node: Node; position: number } | undefined
@@ -25,12 +26,13 @@ export function removeBlock(view: EditorView, blockId: string) {
   if (!block) return false
 
   view.dispatch(removeBlockTransaction(state, block).scrollIntoView())
+  if (findBlock(view.state.doc, blockId)) return false
   view.focus()
   return true
 }
 
 export function removeBlockTransaction(state: EditorState, { node, position }: { node: Node; position: number }) {
-  const transaction = blockAction(state.tr)
+  const transaction = blockAction(state.tr).setMeta(removedBlockId, node.attrs.id)
   if (state.doc.childCount === 1) {
     const [, id] = normalizeBlockIds([node.attrs.id, null])
     transaction.replaceWith(position, position + node.nodeSize, state.schema.nodes.paragraph.create({ id }))
