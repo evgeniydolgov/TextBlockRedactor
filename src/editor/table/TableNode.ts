@@ -3,6 +3,7 @@ import { NodeSelection, Plugin } from '@tiptap/pm/state'
 import { TableView, tableEditing, TableMap } from '@tiptap/pm/tables'
 import { insertCellBreak, navigateCell, preservesTableGeometry, protectCellBoundary } from './cellEditing'
 import { clearCells } from './commands'
+import { defaultColumnWidth } from './layout'
 import { blockColorAttributes, displayBlockColor } from '../textBlock/blockColors'
 import { textAlignmentAttribute } from '../textAlignment/model'
 import styles from './TableNode.module.css'
@@ -37,7 +38,7 @@ const TableNode = Node.create({
 
   addNodeView() {
     return ({ node }) => {
-      const view = new TableView(node, 120)
+      const view = new TableView(node, defaultColumnWidth)
       view.dom.className = styles.block
       const update = view.update.bind(view)
       const applyAttrs = () => {
@@ -51,17 +52,17 @@ const TableNode = Node.create({
             const width = view.node.nodeAt(position)?.attrs.colwidth?.[column - map.findCell(position).left]
             if (width) return width as number
           }
-          return 0
+          return defaultColumnWidth
         })
         while (view.colgroup.children.length > widths.length) view.colgroup.lastElementChild?.remove()
         widths.forEach((width, column) => {
           const element = view.colgroup.children[column] as HTMLElement | undefined ??
             view.colgroup.appendChild(view.dom.ownerDocument.createElement('col'))
-          element.style.width = width ? `${width}px` : ''
+          element.style.width = `${width}px`
         })
-        const total = widths.reduce((sum, width) => sum + (width || 120), 0)
-        view.table.style.width = widths.every(Boolean) ? `${total}px` : ''
-        view.table.style.minWidth = widths.every(Boolean) ? '' : `${total}px`
+        const total = widths.reduce((sum, width) => sum + width, 0)
+        view.table.style.width = `${total}px`
+        view.table.style.minWidth = ''
       }
       applyAttrs()
       view.update = next => {

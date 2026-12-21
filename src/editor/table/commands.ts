@@ -142,6 +142,27 @@ export function runTableAction(view: EditorView, target: TableTarget, action: Ta
   let position = -1
   state.doc.forEach((node, pos) => { if (node === target.node && node.attrs.id === target.id) position = pos })
   if (position < 0) return false
+  if (action.kind === 'fill' && action.axis === 'cell') {
+    const map = TableMap.get(target.node)
+    if (target.row < 0 || target.row >= map.height || target.column < 0 || target.column >= map.width) return false
+    const offset = map.map[target.row * map.width + target.column]
+    if (!offset) return false
+    const cellPosition = position + 1 + offset
+    const node = state.doc.nodeAt(cellPosition)
+    if (!node) return false
+    const selected = selectedCells(state)
+    const cells = selected.some(cell => cell.position === cellPosition) ? selected : [{ node, position: cellPosition }]
+    const transaction = isolateHistory(state.tr)
+    for (const cell of cells) {
+      if (cell.node.attrs.backgroundColor !== action.value) {
+        transaction.setNodeAttribute(cell.position, 'backgroundColor', action.value)
+      }
+    }
+    if (!transaction.docChanged) return false
+    view.dispatch(transaction)
+    view.focus()
+    return true
+  }
   const block = tableBlock.fromNode(target.node.toJSON(), target.id)
   let { cells, rows, columns } = tableCells(block)
   const chosen = at(cells, target.row, target.column)
@@ -170,7 +191,7 @@ export function runTableAction(view: EditorView, target: TableTarget, action: Ta
     content.columnWidths = Array.from({ length: columns }, (_, i) => i === action.column ? action.width : content.columnWidths[i] ?? null)
   } else if (action.kind === 'fill') {
     for (const item of cells) {
-      if (action.axis === 'cell' ? item === chosen : action.axis === 'row'
+      if (action.axis === 'row'
         ? target.row >= item.row && target.row < item.row + item.cell.props.rowspan
         : target.column >= item.column && target.column < item.column + item.cell.props.colspan) {
         item.cell.props.backgroundColor = action.value

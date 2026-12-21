@@ -9,6 +9,7 @@ import type { CodeBlock, FileBlock, ImageBlock, NoteBlock, NoteDocument, Paragra
 import { insertBlock } from '../../editor/blockType/insertBlock'
 import { moveBlock } from '../../editor/blockActions/moveBlock'
 import { createParagraph } from '../../editor/paragraph'
+import { table } from '../../editor/table/tests/tableFixture'
 import { createLocalDraftStore, type DeliverBlocks } from '../../transfer'
 import { TextBlockRedactor, type EditorFileService } from '../index'
 
@@ -941,6 +942,70 @@ describe('EditorFileService through TextBlockRedactor', () => {
     expect(deliver).toHaveBeenCalled()
     expect(upload.mock.calls.map(([file]) => file.name)).toEqual(['first.png', 'middle.pdf', 'second.png'])
     expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('drops a mixed batch after the last table through the continuation button', async () => {
+    const pending = deferred<{ id: string }>()
+    const { fileService, upload } = service(vi.fn(() => pending.promise))
+    const onChange = vi.fn()
+    const deliver = vi.fn<DeliverBlocks>(async () => undefined)
+    const blocks = [paragraph('before'), table()]
+    await act(async () => root.render(<TextBlockRedactor noteId="trailing-drop" blocks={blocks} fileService={fileService} deliver={deliver} onChange={onChange} />))
+    const target = host.querySelector<HTMLElement>('[data-tbr-trailing-row]')!
+    await act(async () => editor().commands.setTextSelection(1))
+    const hovering = await dropFiles([], { target, eventType: 'dragover', pos: null })
+    expect(hovering.event.defaultPrevented).toBe(true)
+    expect(hovering.dataTransfer.dropEffect).toBe('copy')
+    expect(onChange).not.toHaveBeenCalled()
+    expect(upload).not.toHaveBeenCalled()
+    const { event } = await dropFiles([clipboardFile('photo.png'), pdfFile('document.pdf')], { target, pos: null })
+    expect(event.defaultPrevented).toBe(true)
+    await vi.waitFor(() => expect(onChange).toHaveBeenCalledTimes(1))
+    const result = onChange.mock.lastCall![0] as NoteDocument
+    expect(result.slice(0, 2)).toEqual(blocks)
+    expect(result.map(block => block.type)).toEqual(['paragraph', 'table', 'image', 'file'])
+    expect(upload).not.toHaveBeenCalled()
+    await waitForDelivery()
+    expect(deliver).toHaveBeenCalled()
+    expect(upload.mock.calls.map(([file]) => file.name)).toEqual(['photo.png', 'document.pdf'])
+  })
+
+  it.each(['empty', 'typed', 'switched', 'read-only'] as const)('resolves a trailing drop after preparation in a %s note', async mode => {
+    const original = FileReader.prototype.readAsDataURL
+    const pending: Array<() => void> = []
+    vi.spyOn(FileReader.prototype, 'readAsDataURL').mockImplementation(function (this: FileReader, blob: Blob) { pending.push(() => original.call(this, blob)) })
+    const onChange = vi.fn()
+    const { fileService } = service()
+    const deliver = vi.fn<DeliverBlocks>(async () => undefined)
+    const blocks = [paragraph()]
+    const render = (noteId: string, editable = true) => act(async () => root.render(
+      <TextBlockRedactor {...{ noteId, editable, blocks, fileService, deliver, onChange }} />))
+    await render('trailing-preparation')
+    await dropFiles([clipboardFile('photo.png')], { target: host.querySelector<HTMLElement>('[data-tbr-trailing-row]')!, pos: null })
+    expect(pending).toHaveLength(1)
+    if (mode === 'typed') await act(async () => editor().commands.insertContentAt(1, 'kept'))
+    if (mode === 'switched') await render('other-note')
+    if (mode === 'read-only') await render('trailing-preparation', false)
+    await act(async () => { pending[0](); await new Promise(resolve => setTimeout(resolve, 0)) })
+    if (mode === 'switched' || mode === 'read-only') {
+      expect(onChange).not.toHaveBeenCalled()
+      return
+    }
+    await vi.waitFor(() => expect(imagesIn(onChange.mock.lastCall?.[0] ?? [])).toHaveLength(1))
+    const result = onChange.mock.lastCall![0] as NoteDocument
+    expect(result.map(block => block.type)).toEqual(mode === 'typed' ? ['paragraph', 'image'] : ['image'])
+    if (mode === 'typed') expect(result[0]).toMatchObject({ content: [{ text: 'kept' }] })
+  })
+
+  it('suppresses an unavailable file drop on the continuation button', async () => {
+    const onChange = vi.fn()
+    await act(async () => root.render(<TextBlockRedactor noteId="trailing-unavailable" blocks={[paragraph('safe')]} onChange={onChange} />))
+    const target = host.querySelector<HTMLElement>('[data-tbr-trailing-row]')!
+    const hover = await dropFiles([], { target, eventType: 'dragover' })
+    expect(hover.event.defaultPrevented).toBe(true)
+    expect(hover.dataTransfer.dropEffect).toBe('none')
+    expect((await dropFiles([clipboardFile('file.png')], { target })).event.defaultPrevented).toBe(true)
+    expect(onChange).not.toHaveBeenCalled()
   })
 
   it('does not edit on dragover or cancelled drag, and suppresses unsupported file drops', async () => {

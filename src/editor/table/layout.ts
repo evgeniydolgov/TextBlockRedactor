@@ -1,5 +1,6 @@
 export const maxTableRows = 50
 export const maxTableColumns = 50
+export const defaultColumnWidth = 120
 
 type CellSpan = { rowspan: number; colspan: number }
 type Occupied = { column: number; endColumn: number; endRow: number }

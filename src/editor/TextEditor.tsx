@@ -184,7 +184,9 @@ export function TextEditor({
               onBackground={(blockId, value) => setBlockBackground(editor.view, blockId, value)}
             />}
             {editable && editor && !drag.active && <TableControls editor={editor} contentRef={content} viewportRef={viewport} />}
-            {editable && editor && <TrailingRow onContinue={() => continueDocument(editor.view)} />}
+            {editable && editor && <TrailingRow onContinue={() => continueDocument(editor.view)}
+              onDragOver={event => insertion.events.dragover(editor.view, event.nativeEvent)}
+              onDrop={event => insertion.dropAtEnd(editor.view, event.nativeEvent)} />}
           </div>
         </EditorEditabilityContext.Provider>
         {insertion.error && <p role="alert">{insertion.error}</p>}

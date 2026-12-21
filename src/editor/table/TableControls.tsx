@@ -6,6 +6,7 @@ import { BlockMenu } from '../blockHandles/BlockMenu'
 import { colorPalette, type PaletteColor } from '../inlineText/colorPalette'
 import { currentTableTarget, runTableAction, type Axis, type TableAction, type TableTarget } from './commands'
 import type { TableColor } from './model'
+import { defaultColumnWidth } from './layout'
 import styles from './TableControls.module.css'
 
 type Scope = Axis | 'cell'
@@ -219,7 +220,7 @@ export function TableControls({ editor, contentRef, viewportRef }: {
     const previous = element.style.width
     const previousWidth = table.style.width
     const previousMin = table.style.minWidth
-    const width = element.getBoundingClientRect().width || cell.getBoundingClientRect().width / cell.colSpan || 120
+    const width = element.getBoundingClientRect().width || cell.getBoundingClientRect().width / cell.colSpan || defaultColumnWidth
     const total = table.getBoundingClientRect().width
     const start = event.clientX
     let finalWidth = width

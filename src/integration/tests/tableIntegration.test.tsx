@@ -233,6 +233,56 @@ describe('TextBlockRedactor table integration', () => {
     expect(rendered.querySelector('[data-tbr-color="backgroundColor"]')?.getAttribute('data-tbr-color-value')).toBe('green')
   })
 
+  it('fills a selected range through its cell menu and targets a cell outside the range separately', async () => {
+    mockTableGeometry()
+    const original = table()
+    const blocks = [createParagraph(firstId), original, createParagraph(lastId)]
+    const onChange = vi.fn()
+    await act(async () => root.render(<TextBlockRedactor noteId="range-fill" blocks={blocks} onChange={onChange} />))
+    const instance = editor()
+    const start = instance.state.doc.child(0).nodeSize + 1
+    const map = TableMap.get(instance.state.doc.child(1))
+    await act(async () => instance.view.dispatch(instance.state.tr.setSelection(
+      CellSelection.create(instance.state.doc, start + map.map[4], start + map.map[8]))))
+    const selection = instance.state.selection
+    async function fill(color: string) {
+      await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Действия ячейки"]')!.click())
+      await act(async () => [...host.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(item => item.textContent === 'Заливка ячейки')!.click())
+      await act(async () => [...host.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(item => item.textContent === color)!.click())
+    }
+    await fill('Красный')
+    expect(onChange).toHaveBeenCalledTimes(1)
+    expect(instance.state.selection.eq(selection)).toBe(true)
+    const expected = structuredClone(original)
+    for (const cell of [...expected.content.rows[1].cells.slice(1), ...expected.content.rows[2].cells]) cell.props.backgroundColor = 'red'
+    expect(onChange.mock.lastCall![0][1]).toEqual(expected)
+    await act(async () => renderedTable()!.querySelector('td')!.dispatchEvent(new MouseEvent('mousemove', { bubbles: true })))
+    await fill('Жёлтый')
+    expected.content.rows[0].cells[0].props.backgroundColor = 'yellow'
+    expect(onChange).toHaveBeenCalledTimes(2)
+    expect(onChange.mock.lastCall![0][1]).toEqual(expected)
+  })
+
+  it.each([{ widths: [] }, { widths: [null, 180, null] }])('keeps rendered column widths fixed for $widths during typing', async ({ widths }) => {
+    const original = table()
+    original.content.columnWidths = widths
+    const blocks = [createParagraph(firstId), original, createParagraph(lastId)]
+    const onChange = vi.fn()
+    await act(async () => root.render(<TextBlockRedactor noteId="fixed-width" blocks={blocks} onChange={onChange} />))
+    const expected = [120, widths[1] ?? 120, 120]
+    const checkWidths = () => {
+      expect([...renderedTable()!.querySelectorAll('col')].map(col => col.style.width)).toEqual(expected.map(width => `${width}px`))
+      expect(renderedTable()!.style.width).toBe(`${expected.reduce((sum, width) => sum + width, 0)}px`)
+    }
+    checkWidths()
+    await act(async () => editor().commands.insertContentAt(cellTextPosition(1, 1), 'longword'.repeat(60)))
+    checkWidths()
+    const saved = onChange.mock.lastCall![0]
+    expect(saved[1].content.columnWidths).toEqual(widths)
+    await act(async () => root.render(<TextBlockRedactor noteId="fixed-width-reopened" blocks={saved} />))
+    checkWidths()
+  })
+
   it('uses the row menu and commits a resize only on pointer release', async () => {
     mockTableGeometry()
     const blocks = [createParagraph(firstId, 'Before'), table(), createParagraph(lastId, 'After')]

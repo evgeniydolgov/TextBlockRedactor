@@ -12,6 +12,7 @@ import type { PastedImageSource, UploadFeature } from './uploadFeature'
 type PendingTarget =
   | { event: 'paste'; bookmark: SelectionBookmark; selected: Slice }
   | { event: 'drop'; position: number }
+  | { event: 'drop'; atEnd: true }
   | ({ event: 'paste' | 'drop' } & AfterBlockTarget)
 
 type PendingInsertion = {
@@ -24,6 +25,13 @@ type PrepareFiles = NonNullable<UploadFeature['prepareFiles']>
 type PasteBeforeAttachments = (hasFilesAfterBlock: boolean) => boolean
 
 function resolveTarget(view: EditorView, target: PendingTarget): InsertionTarget | undefined {
+  if ('atEnd' in target) {
+    const { doc } = view.state
+    const last = doc.lastChild
+    const position = last?.type.name === 'paragraph' && last.content.size === 0
+      ? doc.content.size - 1 : doc.content.size
+    return { event: 'drop', position }
+  }
   if ('afterBlockId' in target) {
     const position = resolveAfterBlock(view.state.doc, target)
     if (position !== undefined) return { event: target.event, position }
@@ -44,7 +52,7 @@ function createInsertionHandler(reportError: (message?: string) => void) {
     if (!transaction.docChanged) return
     for (const insertion of pending) {
       const { target } = insertion
-      if ('afterBlockId' in target) continue
+      if ('afterBlockId' in target || 'atEnd' in target) continue
       if (target.event === 'drop') {
         const mapped = transaction.mapping.mapResult(target.position)
         target.position = mapped.pos
@@ -137,14 +145,14 @@ function createInsertionHandler(reportError: (message?: string) => void) {
     return true
   }
 
-  function drop(view: EditorView, event: DragEvent, feature?: UploadFeature) {
+  function drop(view: EditorView, event: DragEvent, feature?: UploadFeature, atEnd = false) {
     const transfer = event.dataTransfer
     if (!transfer || !isExternalFileDrag(view, transfer, true)) return false
     event.preventDefault()
     if (!view.editable || !feature?.prepareFiles) return true
     const files = localFiles(transfer)
     if (!files.length) return true
-    const target = getAttachmentDropTarget(view, event)
+    const target = atEnd ? { atEnd: true as const } : getAttachmentDropTarget(view, event)
     if (!target) return true
     reportError()
     void insertFiles(view, files, feature.prepareFiles, { event: 'drop', ...target })
@@ -165,6 +173,7 @@ export function useAttachmentInsertion(feature?: UploadFeature, editable = true)
       dragover: (view: EditorView, event: DragEvent) => handler.dragover(view, event, feature),
       drop: (view: EditorView, event: DragEvent) => handler.drop(view, event, feature),
     },
+    dropAtEnd: (view: EditorView, event: DragEvent) => handler.drop(view, event, feature, true),
     map: handler.map,
     error,
   }

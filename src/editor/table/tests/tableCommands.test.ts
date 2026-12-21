@@ -162,6 +162,31 @@ describe('table commands', () => {
     } finally { editor.destroy() }
   })
 
+  it('fills and resets a selected range including a merged cell in one history step', () => {
+    const original = table()
+    original.content.rows[1].cells[0].props.backgroundColor = 'blue'
+    original.content.rows[1].cells[1].props.backgroundColor = 'yellow'
+    const editor = create(original)
+    try {
+      range(editor, 1, 0, 2, 1)
+      const selection = editor.state.selection
+      const filled = structuredClone(original)
+      for (const cell of [filled.content.rows[1].cells[0], filled.content.rows[1].cells[1], filled.content.rows[2].cells[0]]) {
+        cell.props.backgroundColor = 'red'
+      }
+      expect(apply(editor, { kind: 'fill', axis: 'cell', value: 'red' })).toBe(true)
+      expect(snapshot(editor)).toEqual(filled)
+      expect(editor.state.selection.eq(selection)).toBe(true)
+      expect(apply(editor, { kind: 'fill', axis: 'cell', value: 'red' })).toBe(false)
+      undoEditorChange(editor.view)
+      expect(snapshot(editor)).toEqual(original)
+      redoEditorChange(editor.view)
+      expect(snapshot(editor)).toEqual(filled)
+      expect(apply(editor, { kind: 'fill', axis: 'cell', value: 'default' })).toBe(true)
+      expect(snapshot(editor)).toEqual(table())
+    } finally { editor.destroy() }
+  })
+
   it('merges and splits styled contents, clears cells and restores history', () => {
     const original = table()
     original.content.rows = [{ cells: [cell('A'), cell('')] }, { cells: [cell(''), cell('B')] }]
