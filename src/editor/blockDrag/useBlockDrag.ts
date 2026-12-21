@@ -1,5 +1,7 @@
 import { useLayoutEffect, useRef, useState, type MouseEvent, type PointerEvent, type RefObject } from 'react'
 import type { BlockDestination } from '../blockActions/moveBlock'
+import type { EditorView } from '@tiptap/pm/view'
+import { blockMoveRange, blockMoveSource } from '../blockActions/blockMoveSource'
 import { blockElements, dropPosition, scrollVelocity } from './dropPosition'
 import styles from './blockDrag.module.css'
 
@@ -8,10 +10,11 @@ type Options = {
   viewport: RefObject<HTMLDivElement | null>
   canvas: RefObject<HTMLDivElement | null>
   enabled: boolean
-  onMove(blockId: string, destination: BlockDestination): void
+  view: EditorView | null
+  onMove(blockIds: readonly string[], destination: BlockDestination): void
 }
 
-function createOverlay(canvas: HTMLElement, element: Element) {
+function createOverlay(canvas: HTMLElement, element: Element, count: number) {
   const document = canvas.ownerDocument
   const layer = document.createElement('div')
   const preview = document.createElement('div')
@@ -29,6 +32,12 @@ function createOverlay(canvas: HTMLElement, element: Element) {
     }
   }
   preview.append(clone)
+  if (count > 1) {
+    const badge = document.createElement('span')
+    badge.className = styles.count
+    badge.textContent = String(count)
+    preview.append(badge)
+  }
   line.className = styles.line
   layer.append(preview, line)
   canvas.append(layer)
@@ -39,13 +48,13 @@ function createOverlay(canvas: HTMLElement, element: Element) {
   } }
 }
 
-export function useBlockDrag({ content, viewport, canvas, enabled, onMove }: Options) {
+export function useBlockDrag({ content, viewport, canvas, enabled, view, onMove }: Options) {
   const [active, setActive] = useState(false)
   const cancel = useRef<() => void>(undefined)
   const suppressClick = useRef(false)
   const move = useRef(onMove)
   useLayoutEffect(() => { move.current = onMove }, [onMove])
-  useLayoutEffect(() => () => cancel.current?.(), [enabled])
+  useLayoutEffect(() => () => cancel.current?.(), [enabled, view])
 
   function start(event: PointerEvent<HTMLButtonElement>, blockId: string, closeMenu: () => void) {
     const surface = canvas.current
@@ -53,7 +62,9 @@ export function useBlockDrag({ content, viewport, canvas, enabled, onMove }: Opt
     const scroll = viewport.current
     const document = surface?.ownerDocument
     const window = document?.defaultView
-    if (!enabled || cancel.current || event.button !== 0 || event.isPrimary === false || !surface || !column || !scroll || !document || !window) return
+    if (!enabled || !view || cancel.current || event.button !== 0 || event.isPrimary === false || !surface || !column || !scroll || !document || !window) return
+    const sourceIds = blockMoveSource(view.state, blockId)
+    const sourceExists = () => !view.isDestroyed && !!blockMoveRange(view.state.doc, sourceIds)
     const listeners = new AbortController()
     const options = { capture: true, signal: listeners.signal }
     const { pointerId, clientX: startX, clientY: startY } = event
@@ -81,7 +92,7 @@ export function useBlockDrag({ content, viewport, canvas, enabled, onMove }: Opt
 
     function measure() {
       const blocks = blockElements(column!)
-      if (!blocks.some(block => block.id === blockId) ||
+      if (!sourceExists() || !blocks.some(block => block.id === blockId) ||
           (destination && !blocks.some(block => block.id === destination?.blockId))) {
         finish()
         return false
@@ -131,12 +142,12 @@ export function useBlockDrag({ content, viewport, canvas, enabled, onMove }: Opt
       if (!overlay) {
         if (Math.hypot(x - startX, y - startY) < 5) return
         const source = blockElements(column).find(block => block.id === blockId)
-        if (!source) return finish()
+        if (!source || !sourceExists()) return finish()
         surface.setPointerCapture?.(pointerId)
         suppressClick.current = true
         closeMenu()
         setActive(true)
-        overlay = createOverlay(surface, source.element)
+        overlay = createOverlay(surface, source.element, sourceIds.length)
         frame = window.requestAnimationFrame(tick)
       }
       pointer.preventDefault()
@@ -152,7 +163,7 @@ export function useBlockDrag({ content, viewport, canvas, enabled, onMove }: Opt
       }
       const target = destination
       finish()
-      if (target) move.current(blockId, target)
+      if (target) move.current(sourceIds, target)
     }, options)
     const cancelPointer = (pointer: globalThis.PointerEvent) => {
       if (pointer.pointerId === pointerId) finish()

@@ -3,6 +3,7 @@ import { AllSelection, NodeSelection, Selection, TextSelection } from '@tiptap/p
 import { Step, StepMap, StepResult, type Mappable } from '@tiptap/pm/transform'
 import type { EditorView } from '@tiptap/pm/view'
 import { isolateHistory } from '../history'
+import { blockMoveRange } from './blockMoveSource'
 
 export type BlockDestination = { blockId: string; side: 'before' | 'after' }
 
@@ -28,7 +29,7 @@ class MoveBlockStep extends Step {
     const start = Math.min(from, target)
     const end = Math.max(to, target)
     if (start < 0 || end > doc.content.size || [from, to, target].some(pos => doc.resolve(pos).depth !== 0) ||
-        from >= to || (from <= target && target <= to) || doc.nodeAt(from)?.nodeSize !== to - from) {
+        from >= to || (from <= target && target <= to)) {
       return StepResult.fail('Invalid block move boundaries')
     }
     const node = doc.content.cut(from, to)
@@ -70,13 +71,21 @@ class MoveBlockStep extends Step {
 
 Step.jsonID('tbrMoveBlock', MoveBlockStep)
 
-function movedSelection(selection: Selection, step: MoveBlockStep, doc: Node) {
+function movedSelection(selection: Selection, step: MoveBlockStep, doc: Node, group: boolean) {
   const { from, to, newFrom, target } = step
   const shift = newFrom - from
   if (selection instanceof AllSelection) return new AllSelection(doc)
   if (selection instanceof NodeSelection && selection.from === from) return NodeSelection.create(doc, newFrom)
   if (selection instanceof TextSelection && selection.from > from && selection.to < to) {
     return TextSelection.create(doc, selection.anchor + shift, selection.head + shift)
+  }
+  if (group && selection instanceof TextSelection && selection.from < to && selection.to > from) {
+    const relocate = (pos: number) => {
+      if (pos <= from) return Selection.findFrom(doc.resolve(newFrom), 1, true)?.from ?? newFrom
+      if (pos >= to) return Selection.findFrom(doc.resolve(to + shift), -1, true)?.to ?? to + shift
+      return pos + shift
+    }
+    return TextSelection.between(doc.resolve(relocate(selection.anchor)), doc.resolve(relocate(selection.head)))
   }
   const crossesSource = selection.from < to && selection.to > from
   const crossesDestination = selection.from < target && selection.to > target
@@ -86,13 +95,13 @@ function movedSelection(selection: Selection, step: MoveBlockStep, doc: Node) {
   return selection.map(doc, step.getMap())
 }
 
-export function moveBlock(view: EditorView, blockId: string, destination: BlockDestination) {
-  if (!view.editable || view.composing || view.isDestroyed || blockId === destination.blockId) return false
+export function moveBlock(view: EditorView, blockId: string | readonly string[], destination: BlockDestination) {
+  if (!view.editable || view.composing || view.isDestroyed) return false
   const { state } = view
-  let source: { from: number; to: number } | undefined
+  const ids = typeof blockId === 'string' ? [blockId] : blockId
+  const source = blockMoveRange(state.doc, ids)
   let target: number | undefined
   state.doc.forEach((node, offset) => {
-    if (node.attrs.id === blockId) source = { from: offset, to: offset + node.nodeSize }
     if (node.attrs.id === destination.blockId) target = offset + (destination.side === 'after' ? node.nodeSize : 0)
   })
   if (!source || target === undefined || (source.from <= target && target <= source.to)) return false
@@ -100,7 +109,7 @@ export function moveBlock(view: EditorView, blockId: string, destination: BlockD
   const step = new MoveBlockStep(source.from, source.to, target)
   const transaction = state.tr
   if (transaction.maybeStep(step).failed) return false
-  transaction.setSelection(movedSelection(state.selection, step, transaction.doc))
+  transaction.setSelection(movedSelection(state.selection, step, transaction.doc, ids.length > 1))
   view.dispatch(isolateHistory(transaction).setMeta('preventClearDocument', true))
   view.focus()
   return true

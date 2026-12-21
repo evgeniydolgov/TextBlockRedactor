@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
 
 import { Editor } from '@tiptap/core'
-import { TextSelection } from '@tiptap/pm/state'
+import { AllSelection, TextSelection } from '@tiptap/pm/state'
+import { CellSelection } from '@tiptap/pm/tables'
 import { describe, expect, it, vi } from 'vitest'
 import { moveBlock } from '../blockActions/moveBlock'
+import { blockMoveRange, blockMoveSource } from '../blockActions/blockMoveSource'
 import { updateFileId } from '../attachments/updateFileId'
 import { editorExtensions } from '../extensions'
 import { redoEditorChange, undoEditorChange } from '../history'
@@ -26,6 +28,105 @@ function withEditor(doc: NoteDocument, test: (editor: Editor, update: ReturnType
 }
 
 describe('block move', () => {
+  it('includes atomic blocks at the ends of select all', () => {
+    withEditor(normalizeNoteDocument([
+      { ...makeBlock('divider', {}, []), id: id(1) }, paragraph(2),
+      { ...makeBlock('divider', {}, []), id: id(3) },
+    ]), (editor, update) => {
+      const { view } = editor
+      view.dispatch(view.state.tr.setSelection(new AllSelection(view.state.doc)))
+      const ids = blockMoveSource(view.state, id(2))
+      expect(ids).toEqual([id(1), id(2), id(3)])
+      expect(moveBlock(view, ids, { blockId: id(3), side: 'after' })).toBe(false)
+      expect(update).not.toHaveBeenCalled()
+    })
+  })
+  it('selects contiguous whole blocks and excludes touching neighbors', () => {
+    withEditor([1, 2, 3, 4].map(n => paragraph(n, 'abc')), editor => {
+      const { view } = editor
+      for (const [anchor, head] of [[4, 16], [16, 4], [7, 13]]) {
+        view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, anchor, head)))
+        expect(blockMoveSource(view.state, id(2))).toEqual([id(2), id(3)])
+        expect(blockMoveSource(view.state, id(4))).toEqual([id(4)])
+      }
+      expect(blockMoveRange(view.state.doc, [id(2), id(3)])).toEqual({ from: 5, to: 15 })
+      expect(blockMoveRange(view.state.doc, [id(3), id(2)])).toBeUndefined()
+      expect(blockMoveRange(view.state.doc, [id(1), id(3)])).toBeUndefined()
+      expect(blockMoveRange(view.state.doc, [id(1), id(5)])).toBeUndefined()
+    })
+  })
+
+  it('treats a cell selection as one block and includes a table inside a text range', () => {
+    withEditor(normalizeNoteDocument([paragraph(1, 'abc'), table(id(2)), paragraph(3, 'def')]), editor => {
+      const { view } = editor
+      const doc = view.state.doc
+      const end = doc.child(0).nodeSize + doc.child(1).nodeSize
+      view.dispatch(view.state.tr.setSelection(TextSelection.create(doc, 2, end + 2)))
+      expect(blockMoveSource(view.state, id(2))).toEqual([id(1), id(2), id(3)])
+      const cells: number[] = []
+      doc.descendants((node, pos) => {
+        if (node.type.spec.tableRole === 'cell' || node.type.spec.tableRole === 'header_cell') cells.push(pos)
+      })
+      expect(cells.length).toBeGreaterThan(1)
+      view.dispatch(view.state.tr.setSelection(CellSelection.create(doc, cells[0], cells[1])))
+      expect(blockMoveSource(view.state, id(2))).toEqual([id(2)])
+    })
+  })
+
+  it('undoes a selected group separately from earlier typing and retains touching boundaries', () => {
+    withEditor([1, 2, 3, 4, 5].map(n => paragraph(n, 'abc')), editor => {
+      const { view } = editor
+      view.dispatch(view.state.tr.insertText('x', 1))
+      const before = snapshot(editor)
+      view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 17, 5)))
+      const source = blockMoveSource(view.state, id(2))
+      expect(source).toEqual([id(2), id(3)])
+      expect(moveBlock(view, source, { blockId: id(5), side: 'after' })).toBe(true)
+      expect(view.state.selection.anchor).toBeGreaterThan(view.state.selection.head)
+      expect(view.state.doc.textBetween(view.state.selection.from, view.state.selection.to, '|')).toBe('abc|abc')
+      expect(undoEditorChange(view)).toBe(true)
+      expect(snapshot(editor)).toEqual(before)
+      expect(redoEditorChange(view)).toBe(true)
+      expect(snapshot(editor).map(block => block.id)).toEqual([1, 4, 5, 2, 3].map(id))
+    })
+  })
+
+  it.each(['before', 'after'])('moves a mixed group intact, retaining selection and fileId confirmed %s the move', timing => {
+    withEditor(normalizeNoteDocument([
+      paragraph(1, 'abc'), makeBlock('file', { url: '' }, []), paragraph(3, 'def'),
+      table(id(4)), paragraph(5, ''), paragraph(6, 'ghi'),
+    ]), (editor, update) => {
+      const { view } = editor
+      const ids = [id(1), id(2), id(3), id(4), id(5)]
+      const end = view.state.doc.child(0).nodeSize + view.state.doc.child(1).nodeSize + 2
+      view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, end, 2)))
+      const before = snapshot(editor)
+      const selected = view.state.doc.textBetween(view.state.selection.from, view.state.selection.to)
+      if (timing === 'before') {
+        expect(editor.commands.command(updateFileId('file', id(2), 'ready', '', 'document.pdf'))).toBe(true)
+      }
+      const prepared = snapshot(editor)
+      expect(blockMoveRange(view.state.doc, ids)).toBeDefined()
+      update.mockClear()
+      expect(moveBlock(view, ids, { blockId: id(3), side: 'before' })).toBe(false)
+      expect(moveBlock(view, ids, { blockId: id(6), side: 'before' })).toBe(false)
+      expect(moveBlock(view, ids, { blockId: id(6), side: 'after' })).toBe(true)
+      expect(snapshot(editor)).toEqual([prepared[5], ...prepared.slice(0, 5)])
+      expect(update).toHaveBeenCalledTimes(1)
+      expect(view.state.selection.anchor).toBeGreaterThan(view.state.selection.head)
+      expect(view.state.doc.textBetween(view.state.selection.from, view.state.selection.to)).toBe(selected)
+      if (timing === 'after') {
+        expect(editor.commands.command(updateFileId('file', id(2), 'ready', '', 'document.pdf'))).toBe(true)
+      }
+      expect(undoEditorChange(view)).toBe(true)
+      expect(snapshot(editor).map(block => block.id)).toEqual(before.map(block => block.id))
+      expect(snapshot(editor)[1].props).toMatchObject({ url: 'ready' })
+      expect(redoEditorChange(view)).toBe(true)
+      expect(snapshot(editor)[2].props).toMatchObject({ url: 'ready' })
+      expect(moveBlock(view, ids, { blockId: id(6), side: 'before' })).toBe(true)
+      expect(snapshot(editor).map(block => block.id)).toEqual(before.map(block => block.id))
+    })
+  })
   it.each([
     ['formatted paragraph', makeBlock('paragraph', paragraph(2).props)],
     ['empty paragraph', paragraph(2, '')],

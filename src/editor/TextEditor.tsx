@@ -123,9 +123,9 @@ export function TextEditor({
   const formatting = useFormattingCommands(editor, editable, allowCodeBlockCreation)
   useLayoutEffect(() => preparation.clear, [preparation, editable, uploads])
   const drag = useBlockDrag({
-    content, viewport, canvas, enabled: editable && !!editor,
-    onMove: (blockId, destination) => {
-      if (editor) moveBlock(editor.view, blockId, destination)
+    content, viewport, canvas, enabled: editable && !!editor, view: editor?.view ?? null,
+    onMove: (blockIds, destination) => {
+      if (editor) moveBlock(editor.view, blockIds, destination)
     },
   })
 

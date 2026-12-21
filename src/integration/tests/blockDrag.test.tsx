@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import { act } from 'react'
+import { AllSelection, TextSelection } from '@tiptap/pm/state'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { TextBlockRedactor } from '../TextBlockRedactor'
@@ -97,6 +98,73 @@ afterEach(async () => {
 })
 
 describe('block drag in the editor', () => {
+  it.each(['inside', 'all', 'Escape', 'outside', 'readonly', 'new note'])('cancels a group gesture for %s', async reason => {
+    await render()
+    geometry()
+    const view = (editor as HTMLElement & { editor: import('@tiptap/core').Editor }).editor.view
+    const selection = reason === 'all' ? new AllSelection(view.state.doc) : TextSelection.create(view.state.doc, 4, 11)
+    await act(async () => view.dispatch(view.state.tr.setSelection(selection)))
+    await press(2)
+    await pointer(canvas, 'pointermove', 190)
+    expect(canvas.querySelector(`.${styles.count}`)).toBeTruthy()
+    if (reason === 'Escape') {
+      await act(async () => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })))
+    } else if (reason === 'readonly') {
+      await render(false)
+    } else if (reason === 'new note') {
+      await render(true, 'another-note')
+    }
+    await pointer(canvas, 'pointerup', reason === 'inside' ? 85 : 190, reason === 'outside' ? 400 : 70)
+    expect(canvas.querySelector(`.${styles.preview}`)).toBeNull()
+    expect(order()).toEqual(base.map(block => block.id))
+    expect(onChange).not.toHaveBeenCalled()
+    expect(drafts()).toEqual([])
+    if (reason !== 'new note') expect(view.state.selection.eq(selection)).toBe(true)
+    await act(async () => vi.advanceTimersByTimeAsync(1000))
+    expect(send).not.toHaveBeenCalled()
+  })
+
+  it('cancels when an ungrabbed participant disappears', async () => {
+    await render()
+    geometry()
+    const view = (editor as HTMLElement & { editor: import('@tiptap/core').Editor }).editor.view
+    await act(async () => view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 4, 11))))
+    await press(2)
+    await pointer(canvas, 'pointermove', 190)
+    await act(async () => view.dispatch(view.state.tr.delete(3, 6)))
+    await pointer(canvas, 'pointerup', 190)
+    expect(canvas.querySelector(`.${styles.preview}`)).toBeNull()
+    expect(onChange).toHaveBeenCalledExactlyOnceWith(base.filter(block => block.id !== id(2)))
+  })
+
+  it('drags only the grabbed block outside the selection', async () => {
+    await render()
+    geometry()
+    const view = (editor as HTMLElement & { editor: import('@tiptap/core').Editor }).editor.view
+    await act(async () => view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 4, 11))))
+    await drag(0, 260)
+    expect(onChange).toHaveBeenCalledExactlyOnceWith([...base.slice(1), base[0]])
+  })
+  it('moves a selected group by its middle handle and delivers one range packet', async () => {
+    await render()
+    geometry()
+    const view = (editor as HTMLElement & { editor: import('@tiptap/core').Editor }).editor.view
+    await act(async () => view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 11, 4))))
+    await press(2)
+    await pointer(canvas, 'pointermove', 190)
+    expect(canvas.querySelector(`.${styles.count}`)?.textContent).toBe('3')
+    expect(canvas.querySelectorAll(`.${styles.line}`)).toHaveLength(1)
+    expect(onChange).not.toHaveBeenCalled()
+    await pointer(canvas, 'pointerup', 190)
+    const expected = [base[0], base[4], base[5], ...base.slice(1, 4), base[6]]
+    expect(onChange).toHaveBeenCalledExactlyOnceWith(expected)
+    expect(view.state.selection.anchor).toBeGreaterThan(view.state.selection.head)
+    await act(async () => vi.advanceTimersByTimeAsync(1000))
+    expect(send).toHaveBeenCalledExactlyOnceWith({ noteId, operations: [
+      { operation: 'DELETE', ids: [2, 3, 4, 5, 6].map(id) },
+      { operation: 'CREATE', blocks: expected.slice(1, 6), position: { after: id(1), before: id(7) } },
+    ] })
+  })
   it('moves second to fifth with one snapshot and one existing range packet', async () => {
     await render()
     geometry()
