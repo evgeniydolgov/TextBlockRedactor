@@ -39,7 +39,7 @@ export function useAttachmentActionsPosition(preview: HTMLDivElement | null, vis
   useLayoutEffect(() => {
     const strip = ref.current
     const viewport = preview?.closest<HTMLElement>('[data-tbr-editor-viewport]')
-    if (!strip || !preview || !viewport || !visible) return
+    if (!strip || !preview || !viewport || !visible) return undefined
     const position = () => placeActions(strip, preview, viewport)
     position()
     const stopObserving = observeAttachmentLayout(preview, [strip, viewport], position)

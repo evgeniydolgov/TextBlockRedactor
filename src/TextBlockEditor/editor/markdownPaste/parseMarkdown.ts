@@ -5,7 +5,7 @@ import { parseMarkdownBlocks } from './blocks'
 import { parseMarkdownInline } from './inline'
 
 export function parseFormattedMarkdown(source: string, schema: Schema) {
-  if (!source.trim()) return
+  if (!source.trim()) return undefined
 
   const { blocks, hasStructure } = parseMarkdownBlocks(source)
   let recognized = hasStructure
@@ -17,7 +17,7 @@ export function parseFormattedMarkdown(source: string, schema: Schema) {
     recognized ||= result.hasFormatting
     return { block, content: result.content }
   })
-  if (!recognized || !parsed.length) return
+  if (!recognized || !parsed.length) return undefined
 
   const nodes = parsed.map(({ block, content }) => {
     const inline = inlineContentToNodes(content).map(node => schema.nodeFromJSON(node))

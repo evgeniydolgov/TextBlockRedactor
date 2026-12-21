@@ -22,12 +22,12 @@ function fromDOM(editor: Editor, cell: HTMLTableCellElement, pointer?: MouseEven
   const view = editor.view
   const wrapper = cell.closest<HTMLElement>('[data-block-id]')
   const table = cell.closest('table')
-  if (!wrapper || !table) return
+  if (!wrapper || !table) return undefined
   const inside = cell.firstElementChild
   const $pos = view.state.doc.resolve(inside ? view.posAtDOM(inside, 0) : view.posAtDOM(cell, 0))
   const found = findTable($pos)
   const $cell = cellAround($pos)
-  if (!found || !$cell) return
+  if (!found || !$cell) return undefined
   const rect = TableMap.get(found.node).findCell($cell.pos - found.start)
   let row = rect.top
   let column = rect.left
@@ -47,7 +47,7 @@ function fromDOM(editor: Editor, cell: HTMLTableCellElement, pointer?: MouseEven
 
 function fromSelection(editor: Editor): Anchor | undefined {
   const target = currentTableTarget(editor.state)
-  if (!target) return
+  if (!target) return undefined
   let position = -1
   editor.state.doc.forEach((node, pos) => { if (node === target.node) position = pos })
   const map = TableMap.get(target.node)
@@ -132,7 +132,7 @@ export function TableControls({ editor, contentRef, viewportRef }: {
     const content = contentRef.current
     const overlay = layer.current
     const viewport = overlay?.closest<HTMLElement>('[data-tbr-editor-viewport]')
-    if (!content || !viewport || !overlay) return
+    if (!content || !viewport || !overlay) return undefined
     const doc = content.ownerDocument
     const resizeObserver = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(() => measure())
     const update = (next: Anchor | undefined) => {

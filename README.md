@@ -95,6 +95,8 @@ import { TextBlockRedactor } from './TextBlockEditor'
 
 ## Разработка
 
+Проверяйте переносимый редактор на TypeScript 6 и 5.9.3 с настройками принимающего приложения командами `node node_modules/typescript/bin/tsc -b` и `npx --no-install vitest run tests/portability`. Типы `EditorBlockUpdate` и `EditorBlocksOperations` доступны из общего входа для прямого подключения методов REST. [Пример сохранения](docs/blocknote-view-integration.md#сохранение-через-blocksagent).
+
 - [Карта проекта](human-map.md) показывает границы модулей, маршруты данных и расположение проверок.
 - [Основные спецификации](openspec/specs/) описывают действующее поведение. `npm.cmd run spec -- list` показывает открытые изменения, `npm.cmd run spec -- list --specs` перечисляет спецификации.
 - Для подготовки, реализации и архивации изменений используйте навыки `$openspec-propose`, `$openspec-apply-change` и `$openspec-archive-change`. Команды `openspec` из навыков запускайте через `npm.cmd run spec -- <аргументы>`. Обёртка отключает телеметрию.

@@ -4,4 +4,4 @@ export type {
 } from './integration'
 export type { NoteDocument, NoteBlock, ResolveImageSrc } from './editor'
 export { createRestDelivery, DeliveryRejected } from './transfer'
-export type { DeliverBlocks, BlockChange, BlocksClient, BlockOperation, TransferIssue } from './transfer'
+export type { DeliverBlocks, BlockChange, BlocksClient, EditorBlockUpdate, EditorBlocksOperations, BlockOperation, TransferIssue } from './transfer'

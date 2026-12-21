@@ -969,7 +969,7 @@ src/TextBlockEditor/
 | `react`, `react-dom` | `^19.2.8` |
 | `@tiptap/core`, `@tiptap/react`, `@tiptap/pm`, `@tiptap/extension-document`, `@tiptap/extension-paragraph`, `@tiptap/extension-text` | `3.35.1` для всех шести |
 | `uuid` | `14.0.2` |
-| `typescript` | `~6.0.2` |
+| `typescript` | `~6.0.2` локально, `5.9.3` в принимающем приложении |
 | `@types/react`, `@types/react-dom` | `^19.2.18`, `^19.2.7` |
 
 Используйте общий React/ReactDOM приложения и согласованные версии Tiptap.
@@ -978,6 +978,8 @@ ES2023, разрешение импортов с подпутями библио
 Локальная конфигурация использует `moduleResolution: bundler` и `vite/client`.
 Сборщик приложения должен поддерживать CSS Modules и импорты этих исходников.
 Для отличающихся версий библиотек требуется проверка совместимости в приложении.
+
+Проверка переносимости использует TypeScript 5.9.3 с профилем [host-tsconfig.json](../tests/portability/host-tsconfig.json), скопированным из tsconfig.json принимающего приложения. При обновлении приложения сверяйте настройки, включая noImplicitReturns, noImplicitOverride, strictNullChecks и noImplicitAny. Запустите из корня TextBlockRedactor `node node_modules/typescript/bin/tsc -b` и `npx --no-install vitest run tests/portability`. Псевдоним typescript-host нужен только для разработки. Проверки работают без соседнего репозитория.
 
 Путь `src/*` должен разрешаться в TypeScript и сборщике. Если псевдоним
 отсутствует, используйте относительный путь к папке, например
@@ -1055,27 +1057,42 @@ export function WritableNote({ client, ...props }: Props) {
 `useNoteSaveChanges` и `useNoteFunctions` монтируются в ветке BlockNote,
 поскольку их эффекты могут самостоятельно сохранять заметку.
 
-Пример подключения в приложении
+Публичные типы `EditorBlockUpdate` (NoteBlock с noteId) и `EditorBlocksOperations` (noteId и массив BlockOperation) описывают тела запросов клиента. В переходный период расширьте сигнатуры общих методов в BlocksAgent. Promise<any> здесь соответствует существующему API приложения.
+
+```ts
+import type { Block } from '@blocknote/core'
+import type { BlocksOperationsRequest } from 'src/types/BlockTypes'
+import type { EditorBlockUpdate, EditorBlocksOperations } from 'src/TextBlockEditor'
+
+export const updateBlock = (
+  blockId: string,
+  data: Block | EditorBlockUpdate,
+): Promise<any> => {
+  // Существующая реализация API
+}
+
+export const updateBlocksOperations = (
+  data: BlocksOperationsRequest | EditorBlocksOperations,
+): Promise<any> => {
+  // Существующая реализация API
+}
+```
+
+Пример подключения в приложении со стабильными импортированными методами
 
 ```tsx
 import { useState } from 'react'
 import { updateBlock, updateBlocksOperations } from 'src/agents/BlocksAgent'
-import { BlocksOperation } from 'src/types/BlockTypes'
 import { NoteLocalStorage } from 'src/utils/noteLocalStorage'
 import { useFileService } from '@scom/sdk-web/react'
 import { TextBlockRedactor, createRestDelivery, type TransferIssue } from 'src/TextBlockEditor'
 
 const deliver = createRestDelivery({
   updateBlock,
-  updateBlocksOperations: ({ noteId, operations }) => updateBlocksOperations({
-    noteId,
-    operations: operations.map(op => op.operation === 'DELETE'
-      ? { ...op, operation: BlocksOperation.DELETE }
-      : { ...op, operation: BlocksOperation.CREATE }),
-  }),
+  updateBlocksOperations,
 })
 
-export function WritableNote({ noteId, blocks }: { noteId: string; blocks: readonly unknown[] }) {
+export function WritableNote({ noteId, blocks, isEditable }: { noteId: string; blocks: readonly unknown[]; isEditable: boolean }) {
   const [issue, setIssue] = useState<TransferIssue | null>(null)
   const fileService = useFileService()
 
@@ -1083,6 +1100,7 @@ export function WritableNote({ noteId, blocks }: { noteId: string; blocks: reado
     <TextBlockRedactor
       noteId={noteId}
       blocks={blocks}
+      editable={isEditable}
       deliver={deliver}
       storage={NoteLocalStorage}
       fileService={fileService}

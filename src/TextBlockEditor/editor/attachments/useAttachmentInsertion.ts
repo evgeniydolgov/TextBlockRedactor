@@ -35,7 +35,7 @@ function resolveTarget(view: EditorView, target: PendingTarget): InsertionTarget
   if ('afterBlockId' in target) {
     const position = resolveAfterBlock(view.state.doc, target)
     if (position !== undefined) return { event: target.event, position }
-    return
+    return undefined
   }
   return target.event === 'drop' ? target : { event: 'paste', selection: target.bookmark.resolve(view.state.doc) }
 }

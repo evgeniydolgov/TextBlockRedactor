@@ -70,7 +70,7 @@ export function BlockMenu({ id, trigger, viewport, openedWith, label, placement,
 
   useLayoutEffect(() => {
     const menu = menuRef.current
-    if (!root || !menu) return
+    if (!root || !menu) return undefined
     const document = root.ownerDocument
     const window = document.defaultView!
     const position = () => placeMenu(menu, trigger, viewport, root, placement)

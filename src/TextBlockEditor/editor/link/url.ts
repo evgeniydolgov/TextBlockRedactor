@@ -12,6 +12,7 @@ export function linkAddressError(input: string): string | undefined {
   } catch {
     return invalidAddress
   }
+  return undefined
 }
 
 export function openableHref(input: string): string | undefined {

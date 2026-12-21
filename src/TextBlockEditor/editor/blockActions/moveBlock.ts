@@ -37,7 +37,7 @@ class MoveBlockStep extends Step {
     return StepResult.fromReplace(doc, start, end, new Slice(content, 0, 0))
   }
 
-  getMap() {
+  override getMap() {
     const { from, to, target } = this
     const size = to - from
     return new StepMap(target < from ? [target, 0, size, from, size, 0] : [from, size, 0, target, 0, size])
@@ -61,7 +61,7 @@ class MoveBlockStep extends Step {
     return { stepType: 'tbrMoveBlock', from: this.from, to: this.to, target: this.target }
   }
 
-  static fromJSON(_schema: Schema, json: Record<string, unknown>) {
+  static override fromJSON(_schema: Schema, json: Record<string, unknown>) {
     const { from, to, target } = json
     if (typeof from !== 'number' || typeof to !== 'number' || typeof target !== 'number' ||
         ![from, to, target].every(Number.isSafeInteger)) throw new RangeError('Invalid block move step')

@@ -46,6 +46,7 @@ function backgroundOf(node: Node) {
   const type = node.type.name
   if (type === 'paragraph' || type === 'heading') return node.attrs.backgroundColor as string
   if (isSimpleTextBlockType(type)) return (node.attrs.props?.backgroundColor as string | undefined) || 'default'
+  return undefined
 }
 
 export function getBlockBackground(doc: Node, blockId: string) {

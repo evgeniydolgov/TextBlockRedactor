@@ -11,14 +11,14 @@ type TextRange = { from: number; to: number; current: Mark | undefined }
 function getStyleTarget(state: EditorState, style: InlineStyle | InlineColor, selection = state.selection) {
   const { schema } = state
   const mark = schema.marks[style]
-  if (!(selection instanceof TextSelection || selection instanceof AllSelection)) return
+  if (!(selection instanceof TextSelection || selection instanceof AllSelection)) return undefined
 
   const cursor = selection instanceof TextSelection ? selection.$cursor : null
   if (cursor) {
-    if ((cursor.depth !== 1 && cursor.parent.type.name !== 'tableCellText') || !cursor.parent.type.allowsMarkType(mark)) return
+    if ((cursor.depth !== 1 && cursor.parent.type.name !== 'tableCellText') || !cursor.parent.type.allowsMarkType(mark)) return undefined
     const stored = selection.eq(state.selection) ? state.storedMarks : null
     const marks = stored ?? cursor.marks()
-    if (style !== 'code' && schema.marks.code.isInSet(marks)) return
+    if (style !== 'code' && schema.marks.code.isInSet(marks)) return undefined
     return { current: mark.isInSet(marks), cursor: true } as const
   }
 
@@ -38,7 +38,7 @@ function getStyleTarget(state: EditorState, style: InlineStyle | InlineColor, se
     visit(selection.$from.parent, selection.$from.before())
   } else state.doc.forEach(visit)
 
-  if (ranges.length === 0) return
+  if (ranges.length === 0) return undefined
   return { cursor: false, ranges } as const
 }
 

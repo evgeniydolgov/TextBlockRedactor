@@ -2,7 +2,7 @@ import { isAbsolute, join, relative, resolve } from 'node:path'
 import { readFileSync } from 'node:fs'
 import ts from 'typescript'
 import { expect, it } from 'vitest'
-import { fullExample, minimalExample } from './consumerExamples'
+import { directExample, fullExample, minimalExample } from './consumerExamples'
 import { isInside } from './moduleBoundary'
 
 function checkConsumer() {
@@ -14,6 +14,7 @@ function checkConsumer() {
   const examples = new Map([
     [join(project, 'src', 'EmptyNote.tsx'), minimalExample],
     [join(project, 'src', 'WritableNote.tsx'), fullExample],
+    [join(project, 'src', 'DirectNote.tsx'), directExample],
     [join(project, 'src', 'RelativeNote.tsx'), minimalExample.replace('src/TextBlockEditor', './TextBlockEditor')],
   ])
   const options: ts.CompilerOptions = {

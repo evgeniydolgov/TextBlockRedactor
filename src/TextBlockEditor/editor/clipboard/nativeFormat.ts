@@ -27,12 +27,12 @@ function encode(selection: Selection) {
       content: inlineContentFromNode({ content: $from.doc.slice(selection.from, selection.to).content.toJSON() }),
     }
   }
-  if (!slice.content.childCount || slice.openStart > 1 || slice.openEnd > 1) return
+  if (!slice.content.childCount || slice.openStart > 1 || slice.openEnd > 1) return undefined
 
   const blocks = []
   for (const node of slice.content.content) {
     const type = node.type.name
-    if (!isClipboardBlockType(type)) return
+    if (!isClipboardBlockType(type)) return undefined
     const { props, content } = blockTypes[type].fromNode(node.toJSON(), '')
     blocks.push({ type, props, content })
   }
@@ -78,18 +78,18 @@ function decodeBlock<Type extends ClipboardBlockType>(type: Type, entry: Record<
 }
 
 export function readEditorFragment(raw: string, schema: Schema) {
-  if (!raw) return
+  if (!raw) return undefined
   try {
     const payload: unknown = JSON.parse(raw)
-    if (!isRecord(payload) || payload.version !== clipboardVersion) return
+    if (!isRecord(payload) || payload.version !== clipboardVersion) return undefined
     if (payload.kind === 'inline') {
       const content = normalizeInlineContent(payload.content, invalidClipboard)
       const fragment = Fragment.fromArray(inlineContentToNodes(content).map(node => schema.nodeFromJSON(node)))
       if (fragment.size) return { kind: 'inline' as const, fragment }
-      return
+      return undefined
     }
     if (payload.kind !== 'blocks' || !Array.isArray(payload.blocks) || !payload.blocks.length ||
-        typeof payload.openStart !== 'boolean' || typeof payload.openEnd !== 'boolean') return
+        typeof payload.openStart !== 'boolean' || typeof payload.openEnd !== 'boolean') return undefined
 
     const blocks = payload.blocks.map((entry: unknown) => {
       if (!isRecord(entry) || !isClipboardBlockType(entry.type) || !Array.isArray(entry.content)) {
@@ -100,6 +100,6 @@ export function readEditorFragment(raw: string, schema: Schema) {
     const edges: ClipboardEdges = { openStart: payload.openStart, openEnd: payload.openEnd }
     return { kind: 'blocks' as const, blocks, edges }
   } catch {
-    return
+    return undefined
   }
 }

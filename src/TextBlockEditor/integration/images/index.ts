@@ -33,7 +33,7 @@ export function useNoteUploads({
   const canPaste = hasDelivery && (hasUrlOverride || canPasteFiles)
 
   useLayoutEffect(() => {
-    if (!canPaste) return
+    if (!canPaste) return undefined
     const url: UploadImage | undefined = hasUrlOverride ? async (sourceUrl, options) => {
       const send = currentUpload.current
       if (!send) throw new Error('Обработчик загрузки по URL отключён.')

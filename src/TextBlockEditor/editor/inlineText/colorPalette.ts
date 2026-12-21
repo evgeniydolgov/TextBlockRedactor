@@ -26,11 +26,11 @@ export function normalizeColor(kind: InlineColor, value: string): PaletteColor |
     if (hex.length === 4 || hex.length === 5) hex = '#' + [...hex.slice(1)].map(char => char.repeat(2)).join('')
     if (hex.length === 9 && hex.endsWith('ff')) hex = hex.slice(0, 7)
   } else {
-    if (!/^(?:rgba?|hsla?)\([\d.,%+\-/\s]*(?:(?:deg|grad|rad|turn)[\d.,%+\-/\s]*)?\)$/.test(literal)) return
+    if (!/^(?:rgba?|hsla?)\([\d.,%+\-/\s]*(?:(?:deg|grad|rad|turn)[\d.,%+\-/\s]*)?\)$/.test(literal)) return undefined
     const probe = typeof document === 'undefined' ? undefined : document.createElement('span')
     if (probe) probe.style.color = literal
     const rgb = (probe?.style.color ?? literal).match(/^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)(?:\s*,\s*1(?:\.0+)?)?\s*\)$/)
-    if (!rgb || rgb.slice(1, 4).some(value => Number(value) > 255)) return
+    if (!rgb || rgb.slice(1, 4).some(value => Number(value) > 255)) return undefined
     hex = '#' + rgb.slice(1, 4).map(value => Number(value).toString(16).padStart(2, '0')).join('')
   }
   return (Object.keys(colorPalette) as PaletteColor[]).find(name => colorPalette[name][kind].toLowerCase() === hex)

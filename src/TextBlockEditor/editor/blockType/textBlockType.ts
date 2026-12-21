@@ -16,6 +16,7 @@ function getTextBlockType(node: Node): TextBlockType | undefined {
   const { name } = node.type
   if (name === 'paragraph' || name === 'codeBlock' || isSimpleTextBlockType(name)) return name
   if (node.type.name === 'heading' && isHeadingLevel(node.attrs.level)) return node.attrs.level
+  return undefined
 }
 
 function selectedTextBlocks(state: EditorState) {

@@ -15,7 +15,7 @@ export function useFormattingCommands(editor: Editor | null, editable: boolean, 
   const status = useEditorState({
     editor,
     selector: ({ editor }) => {
-      if (!editor) return
+      if (!editor) return undefined
       const { state } = editor
       const selection = getLinkSelection(state)
       return {
@@ -85,12 +85,13 @@ export function useFormattingCommands(editor: Editor | null, editable: boolean, 
     discardColor: colors.discard,
     applyColor: colors.apply,
     getLinkTarget(source?: 'shortcut'): LinkTarget | undefined {
-      if (!editor?.isEditable) return
+      if (!editor?.isEditable) return undefined
       const { state } = editor
       const ranges = getLinkSelection(state)
       const row = source === 'shortcut' && getLinkControls(state, ranges).row
       if (row) return { kind: 'edit', row }
       if (ranges.length) return { kind: 'selection', doc: state.doc, selection: state.selection }
+      return undefined
     },
     saveLink(target: LinkTarget, fields: LinkFields) {
       return editor?.isEditable

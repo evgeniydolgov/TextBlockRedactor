@@ -13,12 +13,12 @@ const missingBlock = 'Блок изменился или был удалён. О
 
 function linkRow(node: Node): LinkRow | undefined {
   const first = node.firstChild
-  if (node.type.name !== 'paragraph' || !first) return
+  if (node.type.name !== 'paragraph' || !first) return undefined
   const mark = node.type.schema.marks[linkMarkName]
   const href = linkHrefFromMark(mark.isInSet(first.marks))
-  if (href === undefined) return
+  if (href === undefined) return undefined
   for (let index = 1; index < node.childCount; index++) {
-    if (linkHrefFromMark(mark.isInSet(node.child(index).marks)) !== href) return
+    if (linkHrefFromMark(mark.isInSet(node.child(index).marks)) !== href) return undefined
   }
   return { id: node.attrs.id, href, text: node.textContent }
 }
@@ -85,7 +85,7 @@ export function applyLinkFields(
     const text = fields.caption.trim() ? fields.caption : href
     const current = linkRow(block.node)
     if (current?.href !== target.row.href || current.text !== target.row.text) return missingBlock
-    if (current.href === href && current.text === text) return
+    if (current.href === href && current.text === text) return undefined
 
     const from = block.position + 1
     const to = from + block.node.content.size
@@ -94,4 +94,5 @@ export function applyLinkFields(
     transaction.setSelection(TextSelection.create(transaction.doc, from))
   }
   if (transaction.docChanged) dispatch(transaction.scrollIntoView())
+  return undefined
 }

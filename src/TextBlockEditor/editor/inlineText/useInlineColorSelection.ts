@@ -9,7 +9,7 @@ export function useInlineColorSelection(editor: Editor | null, editable: boolean
   const saved = useRef<{ bookmark: SelectionBookmark; empty: boolean } | null>(null)
 
   useLayoutEffect(() => {
-    if (!editor || !editable) return
+    if (!editor || !editable) return undefined
     const mapSelection = ({ transaction, appendedTransactions }: EditorEvents['transaction']) => {
       const current = saved.current
       if (!current) return

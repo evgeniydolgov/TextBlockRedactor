@@ -5,9 +5,10 @@ export type AfterBlockTarget = { afterBlockId: string }
 
 export function afterBlockTarget(position: ResolvedPos): AfterBlockTarget | undefined {
   const { name } = position.parent.type
-  if (position.depth !== 1 || !(name === 'heading' || name === 'codeBlock' || isSimpleTextBlockType(name))) return
+  if (position.depth !== 1 || !(name === 'heading' || name === 'codeBlock' || isSimpleTextBlockType(name))) return undefined
   const id: unknown = position.parent.attrs.id
   if (typeof id === 'string') return { afterBlockId: id }
+  return undefined
 }
 
 export function resolveAfterBlock(doc: Node, target: AfterBlockTarget): number | undefined {

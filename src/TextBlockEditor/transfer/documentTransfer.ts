@@ -40,6 +40,7 @@ export function createDocumentTransfer({
     } catch (error) {
       onIssue({ kind: 'storage', error })
     }
+    return undefined
   }
 
   function clearDraft({ writeId }: PendingSnapshot) {

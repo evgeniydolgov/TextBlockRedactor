@@ -31,10 +31,10 @@ export function useNoteOpening({
     // Consume the opening callback before it runs, including StrictMode effect replay.
     initialDocumentHandler.current = undefined
     publish?.(structuredClone(initialContent))
-    if (!hasDelivery) return
+    if (!hasDelivery) return undefined
 
     const send = handlers.current.deliver
-    if (!send) return
+    if (!send) return undefined
     return connect(
       (id, change) => (handlers.current.deliver ?? send)(id, change),
       issue => handlers.current.onIssue?.(issue),

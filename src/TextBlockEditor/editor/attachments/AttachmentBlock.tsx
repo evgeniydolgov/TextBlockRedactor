@@ -77,7 +77,7 @@ export function AttachmentBlock({ editor, getPos, id, type, fileId, name, captio
   }
 
   useLayoutEffect(() => {
-    if (!fileId) return
+    if (!fileId) return undefined
     function syncSelection() {
       const { selection } = editor.state
       const selected = selection instanceof NodeSelection && selection.from === getPos()
@@ -90,7 +90,7 @@ export function AttachmentBlock({ editor, getPos, id, type, fileId, name, captio
 
   useLayoutEffect(() => {
     const element = block.current
-    if (!active || !element) return
+    if (!active || !element) return undefined
     const document = element.ownerDocument
     function dismissOutside(event: Event) {
       const target = event.target

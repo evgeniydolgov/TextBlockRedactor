@@ -30,12 +30,12 @@ export function createHtmlAppearance(document: Document) {
   const cache = new Map<string, string | undefined>()
 
   function resolveColor(value: string) {
-    if (contextualColors.has(value) || (!numericColor.test(value) && !/^[a-z]+$/i.test(value))) return
+    if (contextualColors.has(value) || (!numericColor.test(value) && !/^[a-z]+$/i.test(value))) return undefined
     const probe = document.createElement('span')
     probe.style.setProperty('color', value, 'important')
     const parsed = probe.style.color
     if (!parsed || numericColor.test(parsed)) return parsed || undefined
-    if (!document.body || !document.defaultView) return
+    if (!document.body || !document.defaultView) return undefined
 
     // Resolve literal CSS names independently of source styles and the editor palette.
     probe.hidden = true

@@ -33,7 +33,7 @@ function codeSpans(source: string) {
 }
 
 function htmlAt(source: string, index: number) {
-  if (source[index] !== '<') return
+  if (source[index] !== '<') return undefined
   htmlTag.lastIndex = index
   return htmlTag.exec(source)?.[0]
 }
@@ -71,18 +71,19 @@ function destination(source: string, start: number) {
     }
     if (angle) {
       if (character === '>') break
-      if (character === '<' || character === '\n') return
+      if (character === '<' || character === '\n') return undefined
     } else {
       if (/\s/.test(character) || (character === ')' && depth === 0)) break
       if (character === '(') depth++
       if (character === ')') depth--
     }
   }
-  if (depth || (angle && source[index] !== '>')) return
+  if (depth || (angle && source[index] !== '>')) return undefined
   const href = source.slice(from, index).replace(/\\([!-/:-@[-\x60{-~])/g, '$1')
   const suffix = /[ \t]*(?:(?<=\s)(?:"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|\((?:\\.|[^)\\\n])*\))[ \t]*)?\)/y
   suffix.lastIndex = index + Number(angle)
   if (suffix.test(source)) return { href, end: suffix.lastIndex }
+  return undefined
 }
 
 function flanking(source: string, index: number, run: string) {

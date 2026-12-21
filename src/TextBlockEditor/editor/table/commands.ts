@@ -36,9 +36,9 @@ function at(cells: PositionedCell[], row: number, column: number) {
 
 export function currentTableTarget(state: EditorState): TableTarget | undefined {
   const table = findTable(state.selection.$from)
-  if (!table || findTable(state.selection.$to)?.node !== table.node) return
+  if (!table || findTable(state.selection.$to)?.node !== table.node) return undefined
   const $cell = selectionCell(state)
-  if (!$cell) return
+  if (!$cell) return undefined
   const rect = TableMap.get(table.node).findCell($cell.pos - table.start)
   return { id: table.node.attrs.id, node: table.node, row: rect.top, column: rect.left }
 }
@@ -58,23 +58,23 @@ export function selectedCells(state: EditorState) {
 
 export function mergeBounds(state: EditorState) {
   const selection = state.selection
-  if (!(selection instanceof CellSelection) || selection.$anchorCell.pos === selection.$headCell.pos) return
+  if (!(selection instanceof CellSelection) || selection.$anchorCell.pos === selection.$headCell.pos) return undefined
   const table = findTable(selection.$anchorCell)
-  if (!table) return
+  if (!table) return undefined
   const map = TableMap.get(table.node)
   const rect = map.rectBetween(selection.$anchorCell.pos - table.start, selection.$headCell.pos - table.start)
   const positions = new Set<number>()
   for (let row = rect.top; row < rect.bottom; row++) {
     for (let col = rect.left; col < rect.right; col++) {
       const position = map.map[row * map.width + col]
-      if (!position) return
+      if (!position) return undefined
       positions.add(position)
     }
   }
   if ([...positions].some(pos => {
     const cell = map.findCell(pos)
     return cell.left < rect.left || cell.right > rect.right || cell.top < rect.top || cell.bottom > rect.bottom
-  })) return
+  })) return undefined
   return rect
 }
 

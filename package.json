@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && vite build",
+    "build": "node node_modules/typescript/bin/tsc -b && vite build",
     "lint": "oxlint",
     "preview": "vite preview",
     "spec": "node scripts/openspec.mjs"
@@ -30,6 +30,7 @@
     "jsdom": "26.1.0",
     "oxlint": "^1.81.0",
     "typescript": "~6.0.2",
+    "typescript-host": "npm:typescript@5.9.3",
     "vite": "^8.3.0",
     "vitest": "5.1.2"
   }

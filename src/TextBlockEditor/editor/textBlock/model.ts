@@ -52,13 +52,14 @@ function createTextBlock<Type extends SimpleTextBlockType>(
 export function defineSimpleTextBlock<Type extends SimpleTextBlockType>(type: Type): BlockDefinition<SimpleTextBlock<Type>> {
   return {
     normalize({ props, content }, id, invalid) {
+      let normalized: JsonObject | undefined
       if (props !== undefined) {
         if (!isJsonObject(props)) return invalid('props должен быть сериализуемым объектом')
         for (const [name, validate] of Object.entries(blockProps[type])) {
           if (Object.hasOwn(props, name) && !validate(props[name])) return invalid(`неверное значение props.${name}`)
         }
+        normalized = { ...props }
       }
-      const normalized = props && { ...props }
       if (normalized) {
         for (const name of inlineColors) {
           const value = normalized[name]

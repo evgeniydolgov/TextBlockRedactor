@@ -115,7 +115,7 @@ export function TextEditor({
     if (editor) reportCount(characterCount(editor.state.doc))
   }, [editor])
   useLayoutEffect(() => {
-    if (!limitNotice) return
+    if (!limitNotice) return undefined
     const timer = setTimeout(() => setLimitNotice(undefined), 3000)
     return () => clearTimeout(timer)
   }, [limitNotice])
@@ -143,7 +143,7 @@ export function TextEditor({
   }, [editor, allowCodeBlockCreation])
 
   useLayoutEffect(() => {
-    if (!editor || !uploads) return
+    if (!editor || !uploads) return undefined
     return uploads.attachEditor((type, blockId, fileId, name) => editor.commands.command(command => {
       if (!updateFileId(type, blockId, fileId, '', name)(command)) return false
       command.tr.setMeta(confirmedAttachment, true)

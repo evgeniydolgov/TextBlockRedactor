@@ -47,7 +47,7 @@ export const paragraphModel: BlockModel<ParagraphBlock> = {
       props: {
         textColor: normalizeColor('textColor', textColor) ?? 'default',
         backgroundColor: normalizeColor('backgroundColor', backgroundColor) ?? 'default',
-        ...(textAlignment && { textAlignment }),
+        ...(isTextAlignment(textAlignment) && { textAlignment }),
       },
       content: normalizeInlineContent(content, invalid),
       children: [],

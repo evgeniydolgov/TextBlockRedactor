@@ -29,6 +29,7 @@ const editorHistory = Extension.create({
         if (transactions.some(transaction => transaction.getMeta(isolatedHistory))) {
           return closeHistory(state.tr)
         }
+        return undefined
       },
     }),
   ],

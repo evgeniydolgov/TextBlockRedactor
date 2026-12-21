@@ -1,7 +1,7 @@
 export { diffBlocks } from './diffBlocks'
 export type { BlockChange, DeliverBlocks } from './diffBlocks'
 export { createRestDelivery } from './restDelivery'
-export type { BlockOperation, BlocksClient } from './restDelivery'
+export type { BlockOperation, BlocksClient, EditorBlockUpdate, EditorBlocksOperations } from './restDelivery'
 export { createLocalDraftStore } from './localDraftStore'
 export type { DraftStore } from './localDraftStore'
 export { createDocumentTransfer, DeliveryRejected } from './documentTransfer'

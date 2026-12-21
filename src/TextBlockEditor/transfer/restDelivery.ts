@@ -5,9 +5,12 @@ export type BlockOperation =
   | { operation: 'DELETE'; ids: string[] }
   | { operation: 'CREATE'; blocks: NoteDocument; position: { after: string | null; before: string | null } }
 
+export type EditorBlockUpdate = NoteBlock & { noteId: string }
+export type EditorBlocksOperations = { noteId: string; operations: BlockOperation[] }
+
 export type BlocksClient = {
-  updateBlock(id: string, block: NoteBlock & { noteId: string }): Promise<unknown>
-  updateBlocksOperations(request: { noteId: string; operations: BlockOperation[] }): Promise<unknown>
+  updateBlock(id: string, block: EditorBlockUpdate): Promise<unknown>
+  updateBlocksOperations(request: EditorBlocksOperations): Promise<unknown>
 }
 
 export function createRestDelivery(client: BlocksClient): DeliverBlocks {

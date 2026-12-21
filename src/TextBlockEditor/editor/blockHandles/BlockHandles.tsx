@@ -68,7 +68,7 @@ export function BlockHandles({ contentRef, dragActive, onDragPointerDown, allowC
     const canvas = rail?.parentElement
     const viewport = canvas?.parentElement
     const content = contentRef.current
-    if (!rail || !canvas || !viewport || !content) return
+    if (!rail || !canvas || !viewport || !content) return undefined
 
     let activeBlock: HTMLElement | null = null
     const ownerDocument = content.ownerDocument

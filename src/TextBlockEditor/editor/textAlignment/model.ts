@@ -19,7 +19,7 @@ export function supportsTextAlignment(type: string): boolean {
 }
 
 export function getTextAlignment(node: Node): TextAlignment | undefined {
-  if (!supportsTextAlignment(node.type.name)) return
+  if (!supportsTextAlignment(node.type.name)) return undefined
   const value: unknown = hasAlignmentAttribute(node.type.name)
     ? node.attrs.textAlignment
     : node.attrs.props?.textAlignment

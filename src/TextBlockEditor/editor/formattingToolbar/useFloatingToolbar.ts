@@ -45,9 +45,9 @@ export function useFloatingToolbar({ enabled, viewportRef, contentRef, selection
   const shown = available && dismissed !== selection
 
   useEffect(() => {
-    if (!enabled) return
+    if (!enabled) return undefined
     const content = contentRef.current
-    if (!content) return
+    if (!content) return undefined
     const document = content.ownerDocument
     const includes = (target: EventTarget | null) => target instanceof Node &&
       (content.contains(target) || Boolean(toolbarRef.current?.contains(target)))
@@ -91,7 +91,7 @@ export function useFloatingToolbar({ enabled, viewportRef, contentRef, selection
   useLayoutEffect(() => {
     const toolbar = toolbarRef.current
     const viewport = viewportRef.current
-    if (!shown || !toolbar || !viewport) return
+    if (!shown || !toolbar || !viewport) return undefined
     const document = toolbar.ownerDocument
     const position = () => placeToolbar(toolbar, viewport, getSelectionRects())
     const onKeyDown = (event: KeyboardEvent) => {

@@ -1,4 +1,4 @@
-import { DOMParser, Fragment, type Node, type Schema, type TagParseRule } from '@tiptap/pm/model'
+import { DOMParser, Fragment, type Node, type Schema, type ParseRule, type TagParseRule } from '@tiptap/pm/model'
 import { isClipboardBlockType } from '../clipboard/nativeFormat'
 import { inlineColors, inlineStyleNames } from '../inlineText/model'
 import { linkMarkAttributes, linkMarkName } from '../link/markModel'
@@ -27,9 +27,10 @@ function pasteParser(schema: Schema, appearance: ReturnType<typeof createHtmlApp
       },
     }
   }
+  const isTagRule = (rule: ParseRule): rule is TagParseRule => typeof rule.tag === 'string'
   const rules = DOMParser.fromSchema(schema).rules.flatMap(rule => {
     const type = 'node' in rule ? rule.node : undefined
-    if (typeof rule.tag === 'string' && (type === 'paragraph' || type === 'heading' || type === 'quote')) {
+    if (isTagRule(rule) && (type === 'paragraph' || type === 'heading' || type === 'quote')) {
       return [withBlockAppearance(rule, type)]
     }
     return isClipboardBlockType(type) || (rule.mark && supportedMarks.has(rule.mark)) ? [rule] : []
@@ -90,14 +91,14 @@ export function parseFormattedHtml(html: string, document: Document, schema: Sch
   const template = document.createElement('template')
   template.innerHTML = html
   const root = template.content
-  if (root.querySelector('table, img, picture, audio, video, iframe, object, embed, figure, a[download]')) return
+  if (root.querySelector('table, img, picture, audio, video, iframe, object, embed, figure, a[download]')) return undefined
 
   const hasTextBlock = root.querySelector(textBlocks)
   const appearance = createHtmlAppearance(document)
   prepareText(root)
   flattenLists(root, appearance.readBlock)
   const { children } = pasteParser(schema, appearance).parse(root)
-  if (!hasTextBlock && !children.some(block => block.content.size)) return
+  if (!hasTextBlock && !children.some(block => block.content.size)) return undefined
 
   const isOpenParagraph = (block: Node) => block.type === schema.nodes.paragraph &&
     block.attrs.textAlignment === 'left' && block.attrs.textColor === 'default' && block.attrs.backgroundColor === 'default'

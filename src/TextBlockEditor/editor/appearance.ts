@@ -12,7 +12,7 @@ export function useEditorTheme(root: RefObject<HTMLDivElement | null>, theme: Ed
 
   useLayoutEffect(() => {
     const element = root.current
-    if (!element || theme) return
+    if (!element || theme) return undefined
 
     const ancestors: Element[] = []
     for (let parent = element.parentElement; parent; parent = parent.parentElement) {

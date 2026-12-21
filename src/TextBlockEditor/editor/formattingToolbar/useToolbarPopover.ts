@@ -49,7 +49,7 @@ export function useToolbarPopover({ popupRef, trigger, viewportRef, floatingTool
     const popup = popupRef.current
     const viewport = viewportRef.current
     const boundary = floatingToolbar ? viewport : viewport?.parentElement
-    if (!popup || !trigger || !boundary) return
+    if (!popup || !trigger || !boundary) return undefined
 
     const document = popup.ownerDocument
     const window = document.defaultView

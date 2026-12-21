@@ -37,7 +37,7 @@ export function AttachmentPopover({ id, label, trigger, onClose, variant, childr
 
   useLayoutEffect(() => {
     const panel = ref.current
-    if (!root || !viewport || !panel) return
+    if (!root || !viewport || !panel) return undefined
     const document = root.ownerDocument
     const onPointerDown = ({ target }: PointerEvent) => {
       if (target instanceof Node && !panel.contains(target) && !trigger.contains(target)) onClose()

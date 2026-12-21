@@ -40,7 +40,7 @@ export function createNoteOpening(restoreDraft: boolean, drafts: DraftStore) {
     onConfirmed?: TransferOptions['onConfirmed'],
   ) {
     const prepared = input
-    if (!prepared) return
+    if (!prepared) return undefined
 
     const issue = readIssue
     readIssue = undefined
