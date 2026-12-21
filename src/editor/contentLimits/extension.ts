@@ -5,6 +5,7 @@ import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view'
 import { v7 } from 'uuid'
 import { characterCount, MAX_BLOCK_LENGTH, MAX_NOTE_LENGTH, safeTextPrefix } from './model'
 import styles from './notice.module.css'
+import { tableCommand } from '../table/transaction'
 
 const noticeKey = new PluginKey<DecorationSet>('contentLimitNotice')
 const continuationKey = new PluginKey<ReadonlyMap<string, ReadonlySet<string>>>('contentLimitContinuations')
@@ -12,8 +13,8 @@ type Continuation = readonly [source: string, target: string]
 const timers = new WeakMap<EditorView, ReturnType<typeof setTimeout>>()
 const notifications = new WeakMap<EditorView, (message: string) => void>()
 
-export function reportTextLimit(view: EditorView) {
-  notifications.get(view)?.(view.state.selection.$from.parent.type.name === 'tableCellText'
+export function reportTextLimit(view: EditorView, cell = view.state.selection.$from.parent.type.name === 'tableCellText') {
+  notifications.get(view)?.(cell
     ? 'Достигнут лимит текста' : 'Достигнут лимит заметки')
 }
 
@@ -100,6 +101,7 @@ export const ContentLimits = Extension.create<{ notify: (message: string) => voi
         },
         filterTransaction(tr, state) {
           if (!tr.docChanged) return true
+          if (isHistoryTransaction(tr)) return true
           const before = characterCount(state.doc)
           const after = characterCount(tr.doc)
           if (after > Math.max(before, MAX_NOTE_LENGTH)) {
@@ -110,6 +112,22 @@ export const ContentLimits = Extension.create<{ notify: (message: string) => voi
           for (const table of tr.doc.children.filter(node => node.type.name === 'table')) {
             const prior = priorTables.get(table.attrs.id)
             if (table === prior) continue
+            // A structural command can move an existing oversized cell to another index.
+            if (prior && tr.getMeta(tableCommand) === table.attrs.id) {
+              const oversized = new Map<string, number>()
+              for (const row of prior.children) for (const cell of row.children) {
+                if (cell.textContent.length > MAX_BLOCK_LENGTH) {
+                  oversized.set(cell.textContent, (oversized.get(cell.textContent) ?? 0) + 1)
+                }
+              }
+              for (const row of table.children) for (const cell of row.children) {
+                if (cell.textContent.length <= MAX_BLOCK_LENGTH) continue
+                const count = oversized.get(cell.textContent) ?? 0
+                if (!count) { notify('Достигнут лимит ячейки'); return false }
+                oversized.set(cell.textContent, count - 1)
+              }
+              continue
+            }
             for (let row = 0; row < table.childCount; row++) {
               const priorRow = prior?.maybeChild(row)
               if (table.child(row) === priorRow) continue

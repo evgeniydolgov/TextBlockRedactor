@@ -39,7 +39,10 @@ export function getLinkSelection(state: EditorState) {
   if (selection.empty || !(selection instanceof TextSelection || selection instanceof AllSelection)) return ranges
 
   const mark = schema.marks[linkMarkName]
-  for (const { node, position } of selectedTopLevelBlocks(state)) {
+  const blocks = selection.$from.sameParent(selection.$to) && selection.$from.parent.type.name === 'tableCellText'
+    ? [{ node: selection.$from.parent, position: selection.$from.before() }]
+    : selectedTopLevelBlocks(state)
+  for (const { node, position } of blocks) {
     if (!node.type.allowsMarkType(mark)) continue
     node.forEach((text, offset) => {
       const start = position + 1 + offset

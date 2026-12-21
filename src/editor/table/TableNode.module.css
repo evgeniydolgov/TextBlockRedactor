@@ -2,20 +2,40 @@
   max-inline-size: 100%;
   overflow-x: auto;
   margin-block: 0.5rem;
-  padding-block: 0.125rem;
+  padding-block: 12px;
+  padding-inline-end: 22px;
 }
 
 .block table {
   border-collapse: collapse;
-  background: var(--tbr-surface);
+  table-layout: fixed;
+  background: transparent;
 }
 
-.block td {
-  min-inline-size: 3rem;
+.block :is(td, th) {
+  position: relative;
+  min-inline-size: 0;
   max-inline-size: 24rem;
   padding: 0.35rem 0.55rem;
   border: 1px solid var(--tbr-border);
   vertical-align: top;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+.block th {
+  font-weight: bold;
+  text-align: left;
+}
+
+.block [data-text-alignment='center'] { text-align: center; }
+.block [data-text-alignment='right'] { text-align: right; }
+.block [data-text-alignment='justify'] { text-align: justify; }
+
+.block :global(.selectedCell)::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: var(--tbr-table-selection);
 }

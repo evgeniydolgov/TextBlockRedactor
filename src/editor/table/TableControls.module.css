@@ -1,0 +1,67 @@
+.layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 9;
+}
+
+.handle, .resize {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  pointer-events: auto;
+  background: var(--tbr-menu-surface);
+  color: var(--tbr-menu-text);
+  border: 1px solid var(--tbr-border);
+  border-radius: 4px;
+  padding: 0;
+  font: inherit;
+  inline-size: 22px;
+  block-size: 22px;
+  cursor: pointer;
+}
+
+.handle {
+  display: grid;
+  place-items: center;
+}
+
+.handle > svg {
+  display: block;
+  pointer-events: none;
+}
+
+.handle:where(:enabled:hover, :focus-visible, [aria-expanded='true']) {
+  background: var(--tbr-menu-hover);
+  outline: none;
+}
+
+.handle:disabled { opacity: 0.45; cursor: default; }
+.resize {
+  inline-size: 8px;
+  block-size: 24px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  cursor: col-resize;
+  touch-action: none;
+}
+.resize:hover, .resize:focus-visible {
+  background: var(--tbr-table-resize);
+  outline: none;
+}
+
+.item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  inline-size: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--tbr-menu-text);
+  padding: 6px 10px;
+  text-align: left;
+  cursor: pointer;
+}
+.item:where(:enabled:hover, :focus-visible) { background: var(--tbr-menu-hover); outline: none; }
+.item:disabled { opacity: 0.45; cursor: default; }
+.swatch { inline-size: 16px; block-size: 16px; border: 1px solid var(--tbr-border); border-radius: 3px; }

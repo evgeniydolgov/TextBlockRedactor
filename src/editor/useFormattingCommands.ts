@@ -8,6 +8,8 @@ import { useInlineColorSelection } from './inlineText/useInlineColorSelection'
 import { applyLinkFields, getLinkControls, getLinkSelection, type LinkFields, type LinkTarget } from './link/commands'
 import { getTextAlignmentStatus, setTextAlignment } from './textAlignment/commands'
 import type { SelectableAlignment } from './textAlignment/model'
+import { currentTableTarget, mergeBounds, runTableAction, selectedCells } from './table/commands'
+import { CellSelection } from '@tiptap/pm/tables'
 
 export function useFormattingCommands(editor: Editor | null, editable: boolean, allowCodeBlockCreation: boolean) {
   const status = useEditorState({
@@ -22,7 +24,10 @@ export function useFormattingCommands(editor: Editor | null, editable: boolean, 
         colors: getInlineColorsStatus(state),
         alignment: getTextAlignmentStatus(state),
         links: getLinkControls(state, selection),
-        selection,
+        selection: state.selection instanceof CellSelection
+          ? selectedCells(state).map(({ position, node }) => ({ from: position, to: position + node.nodeSize }))
+          : selection,
+        mergeCells: Boolean(mergeBounds(state)),
       }
     },
   })
@@ -31,6 +36,12 @@ export function useFormattingCommands(editor: Editor | null, editable: boolean, 
   const getSelectionRects = useCallback(() => {
     if (!editor) return []
     const { state, view } = editor
+    if (state.selection instanceof CellSelection) {
+      return selectedCells(state).flatMap(({ position }) => {
+        const element = view.nodeDOM(position)
+        return element instanceof HTMLElement ? [element.getBoundingClientRect()] : []
+      })
+    }
     return getLinkSelection(state).flatMap(({ from, to }) => {
       const start = view.domAtPos(from, 1)
       const end = view.domAtPos(to, -1)
@@ -47,6 +58,11 @@ export function useFormattingCommands(editor: Editor | null, editable: boolean, 
 
   return {
     status,
+    mergeCells() {
+      if (!editor?.isEditable) return
+      const target = currentTableTarget(editor.state)
+      if (target) runTableAction(editor.view, target, { kind: 'merge' })
+    },
     getSelectionRects,
     setBlockType(type: TextBlockType) {
       if (editor?.isEditable && setTextBlockType(editor.state, editor.view.dispatch, type, allowCodeBlockCreation)) {

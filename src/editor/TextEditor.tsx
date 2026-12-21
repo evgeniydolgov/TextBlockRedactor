@@ -20,6 +20,7 @@ import { noteDocumentToTiptap, tiptapToNoteDocument } from './model/noteDocument
 import { normalizeNoteDocument, type NoteDocument } from './model/noteDocument'
 import { pastePlainText } from './plainTextPaste'
 import { pasteTable } from './table'
+import { TableControls } from './table/TableControls'
 import { FormattingToolbar, type MenuView } from './formattingToolbar/FormattingToolbar'
 import { useFormattingCommands } from './useFormattingCommands'
 import { TrailingRow } from './trailingRow/TrailingRow'
@@ -182,6 +183,7 @@ export function TextEditor({
               onRemove={blockId => removeBlock(editor.view, blockId)}
               onBackground={(blockId, value) => setBlockBackground(editor.view, blockId, value)}
             />}
+            {editable && editor && !drag.active && <TableControls editor={editor} contentRef={content} viewportRef={viewport} />}
             {editable && editor && <TrailingRow onContinue={() => continueDocument(editor.view)} />}
           </div>
         </EditorEditabilityContext.Provider>

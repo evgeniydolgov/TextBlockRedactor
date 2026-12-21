@@ -70,6 +70,8 @@ export function FormattingToolbar({ menuView, allowCodeBlockCreation, commands, 
             onSelect={commands.setBlockType}
           />
           <InlineFormattingControls items={styleItems} status={status?.formatting} onToggle={commands.toggleStyle} />
+          {status?.mergeCells && <button type="button" data-toolbar-control="" aria-label="Объединить ячейки"
+            title="Объединить ячейки" onMouseDown={event => event.preventDefault()} onClick={commands.mergeCells}>▦</button>}
           <TextAlignmentControls items={alignmentItems} status={status?.alignment ?? 'unavailable'} onSelect={commands.setAlignment} />
           <InlineColorControls status={status?.colors} viewportRef={viewportRef}
             floatingToolbar={menuView === 'floating'} onOpen={commands.rememberColor}

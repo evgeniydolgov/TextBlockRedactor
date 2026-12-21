@@ -21,6 +21,7 @@
 }
 
 .canvas {
+  position: relative;
   flex: 1 0 auto;
   display: grid;
   grid-template-columns: var(--tbr-column-padding) var(--tbr-column-actions) minmax(0, 1fr) var(--tbr-column-padding);

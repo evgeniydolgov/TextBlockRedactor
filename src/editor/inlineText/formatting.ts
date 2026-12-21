@@ -15,7 +15,7 @@ function getStyleTarget(state: EditorState, style: InlineStyle | InlineColor, se
 
   const cursor = selection instanceof TextSelection ? selection.$cursor : null
   if (cursor) {
-    if (cursor.depth !== 1 || !cursor.parent.type.allowsMarkType(mark)) return
+    if ((cursor.depth !== 1 && cursor.parent.type.name !== 'tableCellText') || !cursor.parent.type.allowsMarkType(mark)) return
     const stored = selection.eq(state.selection) ? state.storedMarks : null
     const marks = stored ?? cursor.marks()
     if (style !== 'code' && schema.marks.code.isInSet(marks)) return
@@ -23,7 +23,7 @@ function getStyleTarget(state: EditorState, style: InlineStyle | InlineColor, se
   }
 
   const ranges: TextRange[] = []
-  state.doc.forEach((block, position) => {
+  const visit = (block: import('@tiptap/pm/model').Node, position: number) => {
     const start = position + 1
     const end = start + block.content.size
     if (selection.from >= end || selection.to <= start || !block.type.allowsMarkType(mark)) return
@@ -33,7 +33,10 @@ function getStyleTarget(state: EditorState, style: InlineStyle | InlineColor, se
       const to = Math.min(start + offset + text.nodeSize, selection.to)
       if (from < to) ranges.push({ from, to, current: mark.isInSet(text.marks) })
     })
-  })
+  }
+  if (selection.$from.sameParent(selection.$to) && selection.$from.parent.type.name === 'tableCellText') {
+    visit(selection.$from.parent, selection.$from.before())
+  } else state.doc.forEach(visit)
 
   if (ranges.length === 0) return
   return { cursor: false, ranges } as const

@@ -639,12 +639,13 @@ describe('editor appearance and read-only mode', () => {
   it('anchors one pair to top-level blocks without changing the selection or clipboard on hover', async () => {
     prepareSelection()
     const headingId = '019a0000-0000-7000-8000-000000000004'
-    let updateSize: (() => void) | undefined
+    const updateSizes = new Set<() => void>()
     vi.stubGlobal('ResizeObserver', class {
-      constructor(update: () => void) { updateSize = update }
+      private update: () => void
+      constructor(update: () => void) { this.update = update; updateSizes.add(update) }
       observe() {}
       unobserve() {}
-      disconnect() {}
+      disconnect() { updateSizes.delete(this.update) }
     })
     const source: NoteDocument = [
       { ...paragraph(firstId, ''), content: [
@@ -737,7 +738,7 @@ describe('editor appearance and read-only mode', () => {
     railBounds.mockReturnValue(bounds(50, 540, 44))
     viewportBounds.mockReturnValue(bounds(50, 350, 390))
     tableBounds.mockReturnValue(bounds(235, 135, 310))
-    await act(async () => updateSize!())
+    await act(async () => { for (const update of updateSizes) update() })
     expect(handle()?.style.top).toBe('197px')
 
     const active = handle()!

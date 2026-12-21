@@ -3,12 +3,14 @@
 import { act } from 'react'
 import type { Editor } from '@tiptap/core'
 import { NodeSelection } from '@tiptap/pm/state'
+import { CellSelection, TableMap } from '@tiptap/pm/tables'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { version } from 'uuid'
 import type { NoteDocument } from '../../editor'
 import { createParagraph } from '../../editor/model/noteDocument'
 import { table, tableId } from '../../editor/table/tests/tableFixture'
+import { currentTableTarget, runTableAction } from '../../editor/table/commands'
 import { createLocalDraftStore, createRestDelivery } from '../../transfer'
 import { memoryStorage } from '../../demo/memoryStorage'
 import { TextBlockRedactor } from '../TextBlockRedactor'
@@ -73,6 +75,219 @@ async function paste(html: string, selection?: number | { from: number; to: numb
 }
 
 describe('TextBlockRedactor table integration', () => {
+  it('opens and saves formatted BlockNote cells and width-only changes', async () => {
+    const formatted = table()
+    formatted.content.headerRows = 1
+    formatted.content.headerCols = 1
+    formatted.content.columnWidths = [160, null, 120]
+    formatted.content.rows[0].cells[0].props.backgroundColor = 'yellow'
+    formatted.content.rows[0].cells[0].content = [
+      { type: 'link', href: 'https://example.com', content: [{ type: 'text', text: 'Link', styles: { bold: true } }] },
+    ]
+    const blocks = [createParagraph(firstId, 'Before'), formatted, createParagraph(lastId, 'After')]
+    const onChange = vi.fn()
+    const onInitialDocument = vi.fn()
+    const storage = memoryStorage()
+    const drafts = createLocalDraftStore(storage)
+    const updateBlock = vi.fn(async () => {})
+    const updateBlocksOperations = vi.fn(async () => {})
+    const deliver = createRestDelivery({ updateBlock, updateBlocksOperations })
+    vi.useFakeTimers()
+    await act(async () => root.render(<TextBlockRedactor noteId="styled" blocks={blocks} onChange={onChange}
+      onInitialDocument={onInitialDocument} theme="dark" background="transparent" storage={storage} deliver={deliver} />))
+    expect(onInitialDocument).toHaveBeenCalledExactlyOnceWith(blocks)
+    expect(onChange).not.toHaveBeenCalled()
+    expect(renderedTable()?.querySelector('th a strong')?.textContent ?? renderedTable()?.querySelector('th strong a')?.textContent).toBe('Link')
+    expect(renderedTable()?.querySelector('col')?.style.width).toBe('160px')
+    expect(renderedTable()?.closest('[data-tbr-theme="dark"]')).not.toBeNull()
+    expect(renderedTable()?.querySelector('th')?.style.backgroundColor).toBe('rgb(251, 243, 219)')
+    await act(async () => root.render(<TextBlockRedactor noteId="styled" blocks={blocks} onChange={onChange}
+      onInitialDocument={onInitialDocument} theme="light" background="surface" storage={storage} deliver={deliver} />))
+    expect(renderedTable()?.closest('[data-tbr-theme="light"]')).not.toBeNull()
+    expect(renderedTable()?.querySelector('th')?.style.backgroundColor).toBe('rgb(251, 243, 219)')
+    expect(onChange).not.toHaveBeenCalled()
+    await act(async () => {
+      const instance = editor()
+      instance.commands.setTextSelection(cellTextPosition(1, 1))
+      expect(runTableAction(instance.view, currentTableTarget(instance.state)!, { kind: 'width', column: 1, width: 180 })).toBe(true)
+    })
+    const updated = onChange.mock.lastCall?.[0][1]
+    expect(updated.content.columnWidths).toEqual([160, 180, 120])
+    expect(updated.content.headerRows).toBe(1)
+    expect(updated.content.rows[0]).toEqual(formatted.content.rows[0])
+    expect(drafts.read('styled')[0].document[1]).toEqual(updated)
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000) })
+    expect(updateBlock).toHaveBeenCalledExactlyOnceWith(tableId, { ...updated, noteId: 'styled' })
+    expect(updateBlocksOperations).not.toHaveBeenCalled()
+    const delivered = [blocks[0], updated, blocks[2]]
+    await act(async () => root.render(<TextBlockRedactor noteId="styled-reopened" blocks={delivered} />))
+    expect(renderedTable()?.querySelectorAll('col')[1]?.style.width).toBe('180px')
+    expect(renderedTable()?.querySelector('th a')?.textContent).toBe('Link')
+  })
+
+  it('shows merge in the header for empty cell selections and clears it in view mode', async () => {
+    const formatted = table()
+    formatted.content.rows = [{ cells: [formatted.content.rows[1].cells[2], structuredClone(formatted.content.rows[1].cells[2])] }]
+    const blocks = [createParagraph(firstId, 'Before'), formatted, createParagraph(lastId, 'After')]
+    const onChange = vi.fn()
+    const render = (editable: boolean) => act(async () => root.render(<TextBlockRedactor noteId="empty-cells" blocks={blocks} editable={editable} onChange={onChange} />))
+    await render(true)
+    await act(async () => {
+      const instance = editor()
+      const start = instance.state.doc.child(0).nodeSize + 1
+      const map = TableMap.get(instance.state.doc.child(1))
+      instance.view.dispatch(instance.state.tr.setSelection(CellSelection.create(instance.state.doc, start + map.map[0], start + map.map[1])))
+    })
+    const merge = host.querySelector<HTMLButtonElement>('[aria-label="Объединить ячейки"]')
+    expect(merge).not.toBeNull()
+    await act(async () => merge?.click())
+    expect(onChange.mock.lastCall?.[0][1].content.rows[0].cells[0].props.colspan).toBe(2)
+    await render(false)
+    expect(host.querySelector('[aria-label="Объединить ячейки"]')).toBeNull()
+    expect(host.querySelector('[aria-label="Действия ячейки"]')).toBeNull()
+  })
+
+  function mockTableGeometry() {
+    const makeRect = (left: number, top: number, width: number, height: number) => ({
+      left, top, width, height, right: left + width, bottom: top + height, x: left, y: top, toJSON: () => ({}),
+    } as DOMRect)
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      if (this.tagName === 'TABLE') return makeRect(100, 100, 360, 90)
+      if (this.tagName === 'COL') return makeRect(100 + [...this.parentElement!.children].indexOf(this) * 120, 100, 120, 90)
+      if (this instanceof HTMLTableRowElement) return makeRect(100, 100 + this.rowIndex * 30, 360, 30)
+      if (this instanceof HTMLTableCellElement) return makeRect(100, 100, 120 * this.colSpan, 30)
+      if (this.matches('[data-block-id]')) return makeRect(100, 88, 400, 114)
+      return makeRect(0, 0, 800, 600)
+    })
+  }
+
+  it('keeps table fills independent of toolbar colors and reopens inherited text colors', async () => {
+    mockTableGeometry()
+    const original = table()
+    original.props.textColor = 'brown'
+    const cell = original.content.rows[1].cells[1]
+    cell.props.textColor = 'blue'
+    cell.content = [{ type: 'text', text: 'Дата', styles: { bold: true } }]
+    const blocks = [createParagraph(firstId), original, createParagraph(lastId)]
+    const onChange = vi.fn()
+    await act(async () => root.render(<TextBlockRedactor noteId="fills" blocks={blocks} onChange={onChange} />))
+    const from = cellTextPosition(1, 1)
+    const selectWord = () => act(async () => { editor().commands.setTextSelection({ from, to: from + 4 }) })
+    const latest = (): typeof original => onChange.mock.lastCall![0][1]
+    const currentCell = () => latest().content.rows[1].cells[1]
+    const click = (button: HTMLButtonElement) => act(async () => button.click())
+    async function fill(scope: 'строки' | 'столбца' | 'ячейки', color: string) {
+      await click(host.querySelector<HTMLButtonElement>(`[aria-label="Действия ${scope}"]`)!)
+      const items = (menu: string) => [...host.querySelectorAll<HTMLButtonElement>(
+        `[role="menu"][aria-label="${menu}"] [role="menuitem"]`,
+      )]
+      const actions = items('Действия таблицы')
+      expect(actions.map(item => item.textContent)).not.toContain('Цвет текста')
+      const label = `Заливка ${scope}`
+      await click(actions.find(item => item.textContent === label)!)
+      await click(items(label).find(item => item.textContent === color)!)
+    }
+    async function format(section: 'Цвет текста' | 'Подложка текста', color: string) {
+      await selectWord()
+      await click(host.querySelector<HTMLButtonElement>('button[aria-label="Цвета"]')!)
+      const group = [...host.querySelectorAll('[role="menu"][aria-label="Цвета"] [role="group"]')]
+        .find(item => document.getElementById(item.getAttribute('aria-labelledby')!)?.textContent === section)!
+      await click([...group.querySelectorAll<HTMLButtonElement>('button')].find(item => item.textContent?.includes(color))!)
+    }
+
+    await format('Цвет текста', 'Красный')
+    await format('Подложка текста', 'Зелёный')
+    await fill('столбца', 'Жёлтый')
+    const styled = [{ type: 'text', text: 'Дата', styles: { bold: true, textColor: 'red', backgroundColor: 'green' } }]
+    expect(currentCell().content).toEqual(styled)
+    expect(currentCell().props).toMatchObject({ textColor: 'blue', backgroundColor: 'yellow' })
+    await fill('ячейки', 'Авто')
+    expect(currentCell().content).toEqual(styled)
+    expect(currentCell().props.backgroundColor).toBe('default')
+    expect(latest().content.rows[0].cells[0].props).toMatchObject({ colspan: 3, backgroundColor: 'yellow' })
+
+    await fill('строки', 'Розовый')
+    await format('Подложка текста', 'Авто')
+    expect(currentCell().content).toEqual([{ type: 'text', text: 'Дата', styles: { bold: true, textColor: 'red' } }])
+    await format('Цвет текста', 'Авто')
+    expect(currentCell().content).toEqual(cell.content)
+    expect(currentCell().props).toEqual({ ...cell.props, backgroundColor: 'pink' })
+    await format('Цвет текста', 'Красный')
+    await format('Подложка текста', 'Зелёный')
+    expect(currentCell().content).toEqual(styled)
+    expect(currentCell().props.backgroundColor).toBe('pink')
+    await format('Цвет текста', 'Авто')
+    expect(currentCell().content).toEqual([{ type: 'text', text: 'Дата', styles: { bold: true, backgroundColor: 'green' } }])
+
+    const saved = onChange.mock.lastCall![0]
+    const reopened = vi.fn()
+    await act(async () => root.render(<TextBlockRedactor noteId="fills-reopened" blocks={saved} onInitialDocument={reopened} />))
+    expect(reopened).toHaveBeenCalledExactlyOnceWith(saved)
+    expect(saved[1].props.textColor).toBe('brown')
+    const rendered = renderedTable()!.querySelectorAll('tr')[1].cells[1]
+    expect(rendered.style.color).toBe('rgb(11, 110, 153)')
+    expect(rendered.style.backgroundColor).toBe('rgb(244, 223, 235)')
+    expect(rendered.querySelector('[data-tbr-color="textColor"]')).toBeNull()
+    expect(rendered.querySelector('[data-tbr-color="backgroundColor"]')?.getAttribute('data-tbr-color-value')).toBe('green')
+  })
+
+  it('uses the row menu and commits a resize only on pointer release', async () => {
+    mockTableGeometry()
+    const blocks = [createParagraph(firstId, 'Before'), table(), createParagraph(lastId, 'After')]
+    const onChange = vi.fn()
+    const render = (editable: boolean) => act(async () => root.render(<TextBlockRedactor noteId="table-controls" blocks={blocks} editable={editable} onChange={onChange} />))
+    await render(true)
+    await act(async () => { editor().commands.setTextSelection(cellTextPosition(0, 0)) })
+    for (const label of ['Действия строки', 'Действия столбца', 'Действия ячейки', 'Добавить строку', 'Добавить столбец']) {
+      const button = host.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!
+      expect(button.textContent).toBe('')
+      const icon = button.querySelector('svg[aria-hidden="true"][focusable="false"]')!
+      expect(icon.getAttribute('width')).toBe('16')
+      expect(icon.getAttribute('height')).toBe('16')
+    }
+    const trigger = host.querySelector<HTMLButtonElement>('[aria-label="Действия строки"]')
+    expect(trigger).not.toBeNull()
+    await act(async () => editor().view.dom.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', altKey: true, bubbles: true, cancelable: true })))
+    expect(host.querySelector('[aria-label="Действия таблицы"]')).not.toBeNull()
+    await act(async () => document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })))
+    expect(host.querySelector('[aria-label="Действия таблицы"]')).toBeNull()
+    expect(document.activeElement).toBe(trigger)
+    await act(async () => trigger?.click())
+    const menu = host.querySelector('[aria-label="Действия таблицы"]')
+    const below = Array.from(menu?.querySelectorAll('button') ?? []).find(button => button.textContent === 'Вставить строку ниже')
+    expect(below).not.toBeUndefined()
+    await act(async () => below?.click())
+    expect(onChange).toHaveBeenCalledTimes(1)
+    expect(renderedTable()?.querySelectorAll('tr')).toHaveLength(4)
+    const resize = host.querySelector<HTMLButtonElement>('[aria-label="Изменить ширину столбца"]')
+    expect(resize).not.toBeNull()
+    function pointer(target: EventTarget, name: string, clientX: number) {
+      const event = new MouseEvent(name, { bubbles: true, cancelable: true, button: 0, clientX })
+      Object.defineProperty(event, 'pointerId', { value: 1 })
+      target.dispatchEvent(event)
+    }
+    await act(async () => { pointer(resize!, 'pointerdown', 220); pointer(document, 'pointermove', 260) })
+    expect(onChange).toHaveBeenCalledTimes(1)
+    await act(async () => { pointer(document, 'pointerup', 260) })
+    expect(onChange).toHaveBeenCalledTimes(2)
+    expect(onChange.mock.lastCall?.[0][1].content.columnWidths[0]).toBe(160)
+    await act(async () => {
+      pointer(host.querySelector('[aria-label="Изменить ширину столбца"]')!, 'pointerdown', 220)
+      pointer(document, 'pointermove', 300)
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+      pointer(document, 'pointerup', 300)
+    })
+    expect(onChange).toHaveBeenCalledTimes(2)
+    await act(async () => {
+      pointer(host.querySelector('[aria-label="Изменить ширину столбца"]')!, 'pointerdown', 220)
+      pointer(document, 'pointermove', 300)
+    })
+    await render(false)
+    await act(async () => pointer(document, 'pointerup', 300))
+    expect(onChange).toHaveBeenCalledTimes(2)
+    expect(host.querySelector('[aria-label="Изменить ширину столбца"]')).toBeNull()
+  })
+
   it('opens a server table with original geometry and leaves the source untouched', async () => {
     const source = [createParagraph(firstId, 'До'), { ...table(), noteId: 'n', position: 2, createdAt: 'server' }, createParagraph(lastId, 'После')]
     const original = structuredClone(source)
@@ -100,7 +315,7 @@ describe('TextBlockRedactor table integration', () => {
       editor().commands.insertContent(' и справа')
     })
     const mergedEdit = structuredClone(table())
-    mergedEdit.content.rows[1].cells[0].content[0].text = 'Слева и справа'
+    mergedEdit.content.rows[1].cells[0].content = [{ type: 'text', text: 'Слева и справа', styles: {} }]
     expect(onChange.mock.lastCall?.[0]).toEqual([source[0], mergedEdit, source[2]])
 
     await act(async () => {
@@ -129,7 +344,7 @@ describe('TextBlockRedactor table integration', () => {
       editor().commands.insertContent('!')
     })
     const changed = structuredClone(table())
-    changed.content.rows[1].cells[0].content[0].text = 'Слева!'
+    changed.content.rows[1].cells[0].content = [{ type: 'text', text: 'Слева!', styles: {} }]
     const snapshot = [source[0], changed, source[2]]
     expect(drafts.read('edit-delivery')[0].document).toEqual(snapshot)
     await act(async () => { await vi.advanceTimersByTimeAsync(1000) })
@@ -154,7 +369,7 @@ describe('TextBlockRedactor table integration', () => {
     ])
 
     await act(async () => {
-      editor().view.dom.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
+      editor().view.dom.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', shiftKey: true, bubbles: true, cancelable: true }))
       editor().commands.insertContent('next')
     })
     const changed = onChange.mock.lastCall?.[0]
@@ -311,7 +526,11 @@ describe('TextBlockRedactor table integration', () => {
   it('restores a table draft and delivers the full table as a CREATE', async () => {
     const storage = memoryStorage()
     const drafts = createLocalDraftStore(storage)
-    const restored = [createParagraph(firstId, 'До'), table(), createParagraph(lastId, 'После')]
+    const formatted = table()
+    formatted.content.headerRows = 1
+    formatted.content.columnWidths = [null, 180, null]
+    formatted.content.rows[0].cells[0].props.textColor = 'red'
+    const restored = [createParagraph(firstId, 'До'), formatted, createParagraph(lastId, 'После')]
     drafts.open('draft-table').write(restored)
     const updateBlock = vi.fn(async () => {})
     const updateBlocksOperations = vi.fn(async () => {})
@@ -324,7 +543,7 @@ describe('TextBlockRedactor table integration', () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(1000) })
     expect(updateBlock).not.toHaveBeenCalled()
     expect(updateBlocksOperations).toHaveBeenCalledExactlyOnceWith({
-      noteId: 'draft-table', operations: [{ operation: 'CREATE', blocks: [table()], position: { after: firstId, before: lastId } }],
+      noteId: 'draft-table', operations: [{ operation: 'CREATE', blocks: [formatted], position: { after: firstId, before: lastId } }],
     })
   })
 
@@ -374,7 +593,7 @@ describe('TextBlockRedactor table integration', () => {
 
   it('rejects an unsupported saved table without writing a draft', async () => {
     const invalid = structuredClone(table())
-    invalid.content.rows[0].cells[0].content[0].styles = { bold: true } as never
+    invalid.content.rows[0].cells[0].content = [{ type: 'text', text: 'invalid', styles: { unknown: true } as never }]
     const storage = memoryStorage()
     const drafts = createLocalDraftStore(storage)
     await expect(act(async () => root.render(<TextBlockRedactor noteId="invalid-table" blocks={[invalid]} storage={storage} />))).rejects.toThrow(/Блок 1|styles|ячейк/i)
@@ -398,7 +617,7 @@ describe('TextBlockRedactor table integration', () => {
     expect(pasted?.type).toBe('table')
     if (pasted?.type !== 'table') return
     expect(version(pasted.id)).toBe(7)
-    expect(pasted.content.rows[0].cells.map(cell => cell.content.map(part => part.text).join(''))).toEqual(['A', 'B'])
+    expect(pasted.content.rows[0].cells.map(cell => cell.content.map(part => part.type === 'text' ? part.text : '').join(''))).toEqual(['A', 'B'])
     expect(changed?.at(-1)?.type).toBe('paragraph')
 
     const instance = editor()

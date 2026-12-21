@@ -142,7 +142,7 @@ describe('content limits', () => {
     const editor = create([block])
     try {
       const total = characterCount(editor.state.doc)
-      expect(total).toBe(block.content.rows.flatMap(row => row.cells).reduce((sum, c) => sum + c.content.map(t => t.text).join('').length, 0))
+      expect(total).toBe(block.content.rows.flatMap(row => row.cells).reduce((sum, c) => sum + c.content.map(t => t.type === 'text' ? t.text : t.content.map(part => part.text).join('')).join('').length, 0))
       editor.commands.setTextSelection(4)
       pasteCellText(editor.view, event('12345'), event('12345').clipboardData!)
       expect(characterCount(editor.state.doc)).toBe(total + 2)

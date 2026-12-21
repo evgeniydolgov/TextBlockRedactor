@@ -45,7 +45,7 @@ describe('table block model', () => {
     expect(diffBlocks([original], [equal])).toBeNull()
 
     const changedText = structuredClone(original)
-    changedText.content.rows[2].cells[0].content[0].text = 'Другой текст'
+    changedText.content.rows[2].cells[0].content = [{ type: 'text', text: 'Другой текст', styles: {} }]
     expect(sameBlock(original, changedText)).toBe(false)
     expect(diffBlocks([original], [changedText])).toEqual({ kind: 'edit', block: changedText })
 
@@ -57,7 +57,7 @@ describe('table block model', () => {
   it.each([
     ['invalid ID', { ...table(), id: 'invalid' }],
     ['nested child', { ...table(), children: [createParagraph(firstId)] }],
-    ['styled text', { ...table(), content: { ...table().content, rows: [{ cells: [{ ...cell('bold'), content: [{ type: 'text', text: 'bold', styles: { bold: true } }] }] }] } }],
+    ['unknown style', { ...table(), content: { ...table().content, rows: [{ cells: [{ ...cell('bold'), content: [{ type: 'text', text: 'bold', styles: { unknown: true } }] }] }] } }],
     ['overlap', { ...table(), content: { type: 'tableContent', columnWidths: [], rows: [
       { cells: [cell('A'), cell('B', 1, 2)] },
       { cells: [cell('C', 2)] },
@@ -66,6 +66,29 @@ describe('table block model', () => {
     ['too many columns', { ...table(), content: { type: 'tableContent', columnWidths: [], rows: [{ cells: Array.from({ length: 51 }, () => cell('x')) }] } }],
   ])('rejects %s with block position and reason', (_name, invalid) => {
     expect(() => normalizeNoteDocument([createParagraph(firstId), invalid])).toThrow(/Блок 2: .+/)
+  })
+
+  it('roundtrips headings, partial widths, colored cells and styled links', () => {
+    const original = table()
+    original.props.textColor = 'gray'
+    original.content.headerRows = 1
+    original.content.headerCols = 1
+    original.content.columnWidths = [null, 160, 120]
+    original.content.rows[0].cells[0].props.backgroundColor = 'yellow'
+    original.content.rows[0].cells[0].props.textAlignment = 'center'
+    original.content.rows[0].cells[0].content = [
+      { type: 'link', href: 'https://example.com', content: [{ type: 'text', text: 'Link', styles: { bold: true } }] },
+    ]
+    expect(tiptapToNoteDocument(noteDocumentToTiptap([original]))).toEqual([original])
+    const changed = structuredClone(original)
+    changed.content.columnWidths[1] = 170
+    expect(sameBlock(original, changed)).toBe(false)
+    changed.content.columnWidths[1] = -1
+    expect(() => normalizeNoteDocument([changed])).toThrow()
+    const automatic = table()
+    automatic.content.columnWidths = [null, null, null]
+    automatic.content.headerRows = 0
+    expect(normalizeNoteDocument([automatic])).toEqual([table()])
   })
 
   it('preserves a table across a range with edits on either side', () => {

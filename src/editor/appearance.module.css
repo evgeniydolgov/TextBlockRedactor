@@ -1,10 +1,12 @@
 .palette {
   color-scheme: light;
-  --tbr-text: #1c2833;
-  --tbr-text-muted: #435360;
-  --tbr-surface: #fff;
-  --tbr-surface-muted: #f0f3f5;
-  --tbr-border: #ccd2d8;
+  --tbr-text: var(--tbr-menu-text);
+  --tbr-text-muted: var(--tbr-menu-text-muted);
+  --tbr-surface: var(--tbr-menu-surface);
+  --tbr-surface-muted: var(--tbr-menu-hover);
+  --tbr-border: #cdcdcd;
+  --tbr-table-selection: #3f3f3f33;
+  --tbr-table-resize: #595959;
   --tbr-active-focus-mark: linear-gradient(currentColor, currentColor) center bottom 1px / 0.75em 2px no-repeat;
   --tbr-focus: #315fba;
   --tbr-link: #2456a6;
@@ -26,11 +28,10 @@
 
 .palette[data-tbr-theme='dark'] {
   color-scheme: dark;
-  --tbr-text: #e6edf3;
-  --tbr-text-muted: #b7c4d2;
-  --tbr-surface: #1b222a;
-  --tbr-surface-muted: #242d37;
-  --tbr-border: #536274;
+  --tbr-surface-muted: #292929;
+  --tbr-border: #555;
+  --tbr-table-selection: #cfcfcf33;
+  --tbr-table-resize: #afafaf;
   --tbr-focus: #a1bbf0;
   --tbr-link: #a4c4ff;
   --tbr-error: #ffaba8;
