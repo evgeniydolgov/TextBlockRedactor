@@ -1,9 +1,7 @@
 import { useState } from 'react'
 import { memoryStorage } from './demo/memoryStorage'
-import type { NoteDocument } from './editor'
-import { exampleNotes } from './exampleNotes'
-import { TextBlockRedactor, type MenuView } from './integration'
-import { createRestDelivery, type TransferIssue } from './transfer'
+import { exampleNotes } from './demo/exampleNotes'
+import { TextBlockRedactor, createRestDelivery, type NoteDocument, type MenuView, type TransferIssue } from './TextBlockEditor'
 import styles from './App.module.css'
 
 type RequestPreview = { method: 'PUT' | 'POST'; path: string; body: unknown }

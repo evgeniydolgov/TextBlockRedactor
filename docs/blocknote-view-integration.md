@@ -6,7 +6,7 @@
 ## Вход
 
 ```tsx
-import { TextBlockRedactor } from './integration'
+import { TextBlockRedactor } from 'src/TextBlockEditor'
 
 <TextBlockRedactor noteId={note.id} blocks={note.blocks} />
 ```
@@ -820,8 +820,7 @@ UUID, язык, переносы и отступы с телом запроса 
 
 ```tsx
 import { useFileService } from '@scom/sdk-web/react'
-import { TextBlockRedactor } from './integration'
-import type { DeliverBlocks } from './transfer'
+import { TextBlockRedactor, type DeliverBlocks } from 'src/TextBlockEditor'
 
 export function NoteEditor({ noteId, blocks, deliver }: {
   noteId: string
@@ -950,37 +949,97 @@ export function NoteEditor({ noteId, blocks, deliver }: {
 
 ## Перенос в приложение
 
-Для подключения с сохранением скопируйте `src/editor/`, `src/integration/`,
-`src/transfer/` и `src/storage.ts` в одну общую папку целевого приложения,
-исключив папки `tests/`. Сохраните следующую структуру.
+Скопируйте целиком каталог `src/TextBlockEditor/` в одноимённый каталог
+принимающего приложения. Он содержит рабочие исходники и CSS Modules.
 
 ```text
-text-block-redactor/
+src/TextBlockEditor/
+  index.ts
   editor/
   integration/
   transfer/
   storage.ts
 ```
 
-Например, при размещении в `src/vendor/text-block-redactor/` импорт будет таким:
+Установите библиотечные зависимости в проекте приложения. Приведены версии
+из [package.json](../package.json), на которых выполняются локальные проверки.
+
+| Зависимость | Версия |
+| --- | --- |
+| `react`, `react-dom` | `^19.2.8` |
+| `@tiptap/core`, `@tiptap/react`, `@tiptap/pm`, `@tiptap/extension-document`, `@tiptap/extension-paragraph`, `@tiptap/extension-text` | `3.35.1` для всех шести |
+| `uuid` | `14.0.2` |
+| `typescript` | `~6.0.2` |
+| `@types/react`, `@types/react-dom` | `^19.2.18`, `^19.2.7` |
+
+Используйте общий React/ReactDOM приложения и согласованные версии Tiptap.
+В конфигурации TypeScript нужны TSX, JSX runtime React, DOM, ESM, возможности
+ES2023, разрешение импортов с подпутями библиотек и типы для `*.module.css`.
+Локальная конфигурация использует `moduleResolution: bundler` и `vite/client`.
+Сборщик приложения должен поддерживать CSS Modules и импорты этих исходников.
+Для отличающихся версий библиотек требуется проверка совместимости в приложении.
+
+Путь `src/*` должен разрешаться в TypeScript и сборщике. Если псевдоним
+отсутствует, используйте относительный путь к папке, например
+`./TextBlockEditor` из файла в `src/`. Все компоненты, адаптеры и типы
+подключения доступны через корневой `index.ts`.
+
+Минимальный пример локального редактирования
 
 ```tsx
-import { TextBlockRedactor } from 'src/vendor/text-block-redactor/integration'
+import { TextBlockRedactor } from 'src/TextBlockEditor'
+
+export function EmptyNote() {
+  return <TextBlockRedactor noteId="example" blocks={[]} />
+}
 ```
 
-Нужные зависимости: `@tiptap/core`, `@tiptap/react`, `@tiptap/pm`,
-`@tiptap/extension-document`, `@tiptap/extension-paragraph`,
-`@tiptap/extension-text` — все версии `3.35.1`; `uuid` — `14.0.2`.
-Используйте React/ReactDOM 19 самого приложения. Список версий есть также в
-[package.json](../package.json). Не копируйте `node_modules`, `main.tsx`, App,
-общие стили демонстрации или конфигурацию Vite. Скопируйте вместе с компонентами
-их CSS Modules. `TextEditor` импортирует `editor/TextEditor.module.css`,
-селектор импортирует `editor/blockType/TextBlockTypeSelector.module.css`,
-`ImageView` импортирует `editor/image/ImageView.module.css`,
-`FileView` импортирует `editor/file/FileView.module.css`,
-`TableNode` импортирует `editor/table/TableNode.module.css`, а
-`TextBlockRedactor` импортирует `integration/noteScroll.module.css`.
-Сборка принимающего приложения должна поддерживать импорты `*.module.css`.
+Доступную высоту задаёт раскладка приложения. Для flex-колонки с выделенной
+высотой укажите `display: flex`, `flex-direction: column`, `min-height: 0`
+и при необходимости `min-width: 0` в сжимаемом контейнере. Редактор занимает
+оставшееся пространство, прокрутка находится внутри него. Подробнее
+в разделе [Прокрутка в ограниченной панели](#прокрутка-в-ограниченной-панели).
+
+Полный пример с адаптерами приложения
+
+```tsx
+import { useMemo } from 'react'
+import {
+  TextBlockRedactor, createRestDelivery,
+  type BlocksClient, type EditorStorage, type EditorFileService, type TransferIssue,
+} from 'src/TextBlockEditor'
+
+type Props = {
+  noteId: string
+  blocks: readonly unknown[]
+  client: BlocksClient
+  storage: EditorStorage
+  fileService: EditorFileService
+  onIssue: (issue: TransferIssue) => void
+}
+
+export function WritableNote({ client, ...props }: Props) {
+  const deliver = useMemo(() => createRestDelivery(client), [client])
+  return <TextBlockRedactor {...props} deliver={deliver} />
+}
+```
+
+Передайте стабильные экземпляры адаптеров. `client` реализует `updateBlock`
+и `updateBlocksOperations`, `storage` обслуживает черновики и временные источники,
+`fileService` предоставляет загрузку и скачивание. Если API гарантированно
+отклонил сохранение, клиент отклоняет Promise с `DeliveryRejected`, который
+экспортируется из того же входа. Приложение получает ошибки через `onIssue`.
+
+При обновлении старого подключения замените импорты из прежних каталогов
+`integration`, `editor` (типы документа и `ResolveImageSrc`), `transfer`
+(адаптер REST, класс отказа и типы доставки) и `storage.ts` (тип `EditorStorage`)
+на импорт из `src/TextBlockEditor`.
+
+Для очередного обновления сохраните предыдущую папку и версии зависимостей,
+замените каталог `src/TextBlockEditor/` целиком, сверяясь с актуальным манифестом.
+Адаптеры приложения хранятся снаружи этой папки. Проверьте открытие заметки,
+редактирование, восстановление черновика и загрузку файла. Для отката
+восстановите предыдущую папку вместе с совместимыми версиями зависимостей.
 
 В «Заметках» `NoteContent` уже получает `activeNote.id` и `activeNote.blocks`.
 Передайте эти значения в ветку `TextBlockRedactor` после загрузки заметки.
@@ -996,15 +1055,15 @@ import { TextBlockRedactor } from 'src/vendor/text-block-redactor/integration'
 `useNoteSaveChanges` и `useNoteFunctions` монтируются в ветке BlockNote,
 поскольку их эффекты могут самостоятельно сохранять заметку.
 
-Пример для размещения рядом с каталогами `integration/` и `transfer/`:
+Пример подключения в приложении
 
 ```tsx
 import { useState } from 'react'
 import { updateBlock, updateBlocksOperations } from 'src/agents/BlocksAgent'
 import { BlocksOperation } from 'src/types/BlockTypes'
 import { NoteLocalStorage } from 'src/utils/noteLocalStorage'
-import { TextBlockRedactor } from './integration'
-import { createRestDelivery, type TransferIssue } from './transfer'
+import { useFileService } from '@scom/sdk-web/react'
+import { TextBlockRedactor, createRestDelivery, type TransferIssue } from 'src/TextBlockEditor'
 
 const deliver = createRestDelivery({
   updateBlock,
@@ -1018,6 +1077,7 @@ const deliver = createRestDelivery({
 
 export function WritableNote({ noteId, blocks }: { noteId: string; blocks: readonly unknown[] }) {
   const [issue, setIssue] = useState<TransferIssue | null>(null)
+  const fileService = useFileService()
 
   return <>
     <TextBlockRedactor
@@ -1025,6 +1085,7 @@ export function WritableNote({ noteId, blocks }: { noteId: string; blocks: reado
       blocks={blocks}
       deliver={deliver}
       storage={NoteLocalStorage}
+      fileService={fileService}
       onInitialDocument={() => setIssue(null)}
       onIssue={setIssue}
     />
@@ -1055,7 +1116,7 @@ export function WritableNote({ noteId, blocks }: { noteId: string; blocks: reado
 ### Хранилище черновиков и вложений
 
 `TextBlockRedactor` принимает один необязательный проп `storage`. Тип
-`EditorStorage` экспортируется из `integration`. Он включает синхронные
+`EditorStorage` экспортируется из `src/TextBlockEditor`. Он включает синхронные
 `getItem(key: string): string | null | undefined`,
 `setItem(key: string, value: string): void` и `removeItem(key: string): void`.
 Оба значения `null` и `undefined` означают, что записи по ключу нет.
@@ -1087,7 +1148,7 @@ export function WritableNote({ noteId, blocks }: { noteId: string; blocks: reado
   в памяти, отправка продолжается. После закрытия вкладки этот снимок может
   быть потерян.
 - `rejected` означает гарантированный отказ без записи. Клиент сообщает о нём,
-  отклоняя Promise с `new DeliveryRejected(message)` из `./transfer`. Когда
+  отклоняя Promise с `new DeliveryRejected(message)` из `src/TextBlockEditor`. Когда
   актуальный снимок отличается от отклонённого, трансфер даст ему одну попытку
   сохранения после обычной паузы. Правка во время отклонённого запроса тоже
   учитывается. При повторном отказе черновик остаётся в хранилище, а
