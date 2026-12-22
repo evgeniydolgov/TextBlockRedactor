@@ -1,5 +1,5 @@
 import type { Attribute } from '@tiptap/core'
-import { displayColor } from '../inlineText/colorPalette'
+import { displayEditorColor } from '../inlineText/colorPalette'
 import { inlineColors, type InlineColor } from '../inlineText/model'
 
 export function isBlockColor(value: unknown): value is string {
@@ -7,7 +7,7 @@ export function isBlockColor(value: unknown): value is string {
 }
 
 export function displayBlockColor(kind: InlineColor, value: unknown): string | undefined {
-  return typeof value === 'string' ? displayColor(kind, value) : undefined
+  return typeof value === 'string' ? displayEditorColor(kind, value) : undefined
 }
 
 export const colorProperties = {

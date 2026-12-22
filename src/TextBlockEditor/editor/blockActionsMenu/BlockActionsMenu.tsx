@@ -1,6 +1,6 @@
 import { Fragment, useState } from 'react'
 import { BlockMenu, type BlockMenuAnchor } from '../blockHandles/BlockMenu'
-import { colorPalette } from '../inlineText/colorPalette'
+import { colorPalette, displayEditorColor } from '../inlineText/colorPalette'
 import styles from './BlockActionsMenu.module.css'
 
 const items = [
@@ -10,8 +10,8 @@ const items = [
 
 const backgrounds = [
   { value: 'default', label: 'По умолчанию', swatch: undefined },
-  ...Object.entries(colorPalette).map(([name, { label, backgroundColor }]) =>
-    ({ value: name, label, swatch: backgroundColor }),
+  ...Object.entries(colorPalette).map(([name, { label }]) =>
+    ({ value: name, label, swatch: displayEditorColor('backgroundColor', name) }),
   ),
 ]
 

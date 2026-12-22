@@ -3,7 +3,7 @@ import { flushSync } from 'react-dom'
 import type { Editor } from '@tiptap/core'
 import { TableMap, findTable, cellAround } from '@tiptap/pm/tables'
 import { BlockMenu } from '../blockHandles/BlockMenu'
-import { colorPalette, type PaletteColor } from '../inlineText/colorPalette'
+import { colorPalette, displayEditorColor, type PaletteColor } from '../inlineText/colorPalette'
 import { currentTableTarget, runTableAction, type Axis, type TableAction, type TableTarget } from './commands'
 import type { TableColor } from './model'
 import { defaultColumnWidth } from './layout'
@@ -304,7 +304,7 @@ export function TableControls({ editor, contentRef, viewportRef }: {
         {item('Назад', () => setFillOpen(false))}
         {fillColors.map(value => <button key={value} type="button" role="menuitem" tabIndex={-1} className={styles.item}
           onClick={() => apply(menu.target, { kind: 'fill', axis: menu.scope, value })}>
-          <span className={styles.swatch} aria-hidden="true" style={{ backgroundColor: value === 'default' ? undefined : colorPalette[value].backgroundColor }} />
+          <span className={styles.swatch} aria-hidden="true" style={{ backgroundColor: value === 'default' ? undefined : displayEditorColor('backgroundColor', value) }} />
           {value === 'default' ? 'Авто' : colorPalette[value].label}
         </button>)}
       </> : <>

@@ -1,6 +1,7 @@
 import { useContext, useLayoutEffect, useRef, useState } from 'react'
 import { EditorContent, useEditor } from '@tiptap/react'
 import type { keydownHandler } from '@tiptap/pm/keymap'
+import { backgroundVariables } from './inlineText/colorPalette'
 import { useEditorTheme, type EditorAppearanceProps } from './appearance'
 import { editorExtensions } from './extensions'
 import { UploadContext } from './attachments/uploadFeature'
@@ -14,6 +15,7 @@ import { confirmedAttachment, EditorEditabilityContext } from './editability'
 import { useAttachmentInsertion } from './attachments/useAttachmentInsertion'
 import { continueDocument, insertBlock } from './blockType/insertBlock'
 import { pasteCodeBlockText } from './codeBlock/CodeBlockNode'
+import { createClipboardSerializer } from './clipboard/serializer'
 import { copyEditorFragment, pasteFormattedClipboard, transformClipboardSlice } from './clipboard'
 import { pasteLink } from './link/paste'
 import { noteDocumentToTiptap, tiptapToNoteDocument } from './model/noteDocumentConverter'
@@ -120,6 +122,10 @@ export function TextEditor({
     return () => clearTimeout(timer)
   }, [limitNotice])
 
+  useLayoutEffect(() => {
+    if (editor) editor.view.setProps({ clipboardSerializer: createClipboardSerializer(editor.schema, resolvedTheme) })
+  }, [editor, resolvedTheme])
+
   const formatting = useFormattingCommands(editor, editable, allowCodeBlockCreation)
   useLayoutEffect(() => preparation.clear, [preparation, editable, uploads])
   const drag = useBlockDrag({
@@ -161,7 +167,7 @@ export function TextEditor({
     <div
       ref={root}
       className={`${styles.editor} ${appearanceStyles.palette}`}
-      style={{ fontFamily }}
+      style={{ fontFamily, ...backgroundVariables(resolvedTheme) }}
       data-tbr-theme={resolvedTheme}
       data-tbr-background={background}
     >

@@ -1058,7 +1058,7 @@ describe('shared formatting toolbar', () => {
     const trigger = () => formatButton('Цвета')
     const preview = () => trigger().querySelector('span')!
     expect(preview().style.color).toBe('rgb(224, 62, 62)')
-    expect(preview().style.backgroundColor).toBe('rgb(251, 243, 219)')
+    expect(preview().style.backgroundColor).toBe('var(--tbr-document-background-yellow, #FBF3DB)')
     await act(async () => trigger().click())
     const groups = [...colorMenu().querySelectorAll('[role="group"]')]
     expect(groups.map(group => document.getElementById(group.getAttribute('aria-labelledby')!)?.textContent))
@@ -1159,6 +1159,51 @@ describe('shared formatting toolbar', () => {
     expect(onChange).not.toHaveBeenCalled()
   })
 
+  it('switches document backgrounds and copies literal colors independently per editor', async () => {
+    mockSelectionGeometry()
+    const block = paragraph(firstId, 'Текст')
+    block.props.backgroundColor = 'red'
+    block.content = [{ type: 'text', text: 'Текст', styles: { backgroundColor: 'yellow' } }]
+    const onChange = vi.fn()
+    const storage = memoryStorage()
+    const deliver = vi.fn(async () => undefined)
+    const blocks = [block]
+    const render = (theme: 'light' | 'dark', editable = true) => act(async () => root.render(
+      <>
+        <TextBlockRedactor noteId="first-theme" {...{ blocks, theme, editable, onChange, storage, deliver }} />
+        <TextBlockRedactor noteId="second-theme" blocks={blocks} theme="light" />
+      </>,
+    ))
+    const roots = () => [...host.querySelectorAll<HTMLElement>('[data-tbr-theme]')]
+    const textbox = () => roots()[0].querySelector<HTMLElement & { editor: Editor }>('[role="textbox"]')!
+    const backgrounds = () => roots().map(node => node.style.getPropertyValue('--tbr-document-background-red'))
+    await render('light')
+    expect(backgrounds()).toEqual(['#FBE4E4', '#FBE4E4'])
+    const original = textbox()
+    await act(async () => { original.editor.commands.setTextSelection({ from: 1, to: 5 }) })
+    const selection = original.editor.state.selection
+    await render('dark')
+    expect(backgrounds()).toEqual(['#642828', '#FBE4E4'])
+    expect(roots()[0].style.getPropertyValue('--tbr-document-background-yellow')).toBe('#51420D')
+    expect(original.querySelector('p')?.style.backgroundColor).toBe('var(--tbr-document-background-red, #FBE4E4)')
+    expect(original.querySelector<HTMLElement>('[data-tbr-color="backgroundColor"]')?.style.backgroundColor)
+      .toBe('var(--tbr-document-background-yellow, #FBF3DB)')
+    expect(original.editor.state.selection.eq(selection)).toBe(true)
+    const copied = await copyFrom(original)
+    expect(copied.get('text/html')).toContain('rgb(81, 66, 13)')
+    expect(copied.get('text/html')).not.toContain('var(--tbr-document-background')
+    expect(copied.get(editorClipboardType)).toContain('"backgroundColor":"yellow"')
+    await render('dark', false)
+    expect(textbox()).toBe(original)
+    expect(backgrounds()).toEqual(['#642828', '#FBE4E4'])
+    await render('light')
+    expect(textbox()).toBe(original)
+    expect(backgrounds()).toEqual(['#FBE4E4', '#FBE4E4'])
+    expect(onChange).not.toHaveBeenCalled()
+    expect(createLocalDraftStore(storage).read('first-theme')).toEqual([])
+    expect(deliver).not.toHaveBeenCalled()
+  })
+
   it('moves the same ordered controls across modes and themes while preserving selection and undo', async () => {
     mockSelectionGeometry()
     vi.useFakeTimers()
@@ -1198,6 +1243,9 @@ describe('shared formatting toolbar', () => {
 
     await act(async () => formatButton('Цвета').click())
     const palette = colorMenu()
+    const yellowOption = colorOption(colorSection('Подложка текста'), 'Жёлтый')
+    expect(yellowOption.querySelector<HTMLElement>('span')?.style.backgroundColor).toBe('var(--tbr-document-background-yellow, #FBF3DB)')
+    expect(palette.closest<HTMLElement>('[data-tbr-theme]')?.style.getPropertyValue('--tbr-document-background-yellow')).toBe('#51420D')
     expect(palette.contains(document.activeElement)).toBe(true)
     expect(editor.state.selection.eq(selection)).toBe(true)
     await act(async () => colorOption(colorSection('Цвет текста'), 'Синий').click())
@@ -1752,10 +1800,14 @@ describe('block menus and end of document', () => {
     await act(async () => root.render(<TextBlockRedactor {...{ noteId, blocks, storage, deliver, onChange }} />))
     await act(async () => textbox().editor.commands.setTextSelection(1))
     const selection = textbox().editor.state.selection
-    await click(button(await openPalette(secondId), 'Красный'))
+    const redOption = button(await openPalette(secondId), 'Красный')
+    expect(redOption.querySelector<HTMLElement>('span')?.style.backgroundColor).toBe('var(--tbr-document-background-red, #FBE4E4)')
+    const coloredMarker = blockElement(secondId).querySelector<HTMLElement>('[data-tbr-color="backgroundColor"]')
+    expect(coloredMarker?.style.backgroundColor).toBe('var(--tbr-document-background-yellow, #FBF3DB)')
+    await click(redOption)
     const colored = { ...block, props: { ...block.props, backgroundColor: 'red' } }
     expect(onChange).toHaveBeenCalledExactlyOnceWith([blocks[0], colored])
-    expect(blockElement(secondId).style.backgroundColor).toBe('rgb(251, 228, 228)')
+    expect(blockElement(secondId).style.backgroundColor).toBe('var(--tbr-document-background-red, #FBE4E4)')
     expect(textbox().editor.state.selection.eq(selection)).toBe(true)
     expect(drafts.read(noteId)[0].document).toEqual([blocks[0], colored])
     await flushDebounce()
@@ -1792,7 +1844,7 @@ describe('block menus and end of document', () => {
     await act(async () => root.render(<TextBlockRedactor noteId="block-color-types" {...{ blocks, onChange }} />))
     await click(button(await openPalette(firstId), 'Розовый'))
     expect(onChange).toHaveBeenCalledExactlyOnceWith([{ ...block, props: { ...block.props, backgroundColor: 'pink' } }])
-    expect(blockElement(firstId).style.backgroundColor).toBe('rgb(244, 223, 235)')
+    expect(blockElement(firstId).style.backgroundColor).toBe('var(--tbr-document-background-pink, #F4DFEB)')
     await click(button(await openPalette(firstId), 'По умолчанию'))
     expect(onChange).toHaveBeenLastCalledWith(blocks)
     expect(blockElement(firstId).style.backgroundColor).toBe('')
@@ -2063,7 +2115,7 @@ describe('formatted HTML clipboard paste', () => {
     await act(async () => root.render(<TextBlockRedactor noteId="external-appearance" blocks={[]} onChange={onChange} />))
     const textbox = await selectParagraph(0)
     await pasteText(textbox, 'fallback', `
-      <p style="color: #E03E3E; background-color: #DDEBF1; text-align: center; font-size: 99px">До
+      <p style="color: #E03E3E; background-color: #203F60; text-align: center; font-size: 99px">До
         <strong><a href="https://example.test/guide" style="color: #4D6461; background-color: rgba(0, 0, 255, 0.4)">ссылка</a></strong>
         <code style="color: red">код</code> <em style="color: var(--secret); background-color: Canvas">текст</em>
       </p>`)
@@ -2084,7 +2136,7 @@ describe('formatted HTML clipboard paste', () => {
     ])
     const element = textbox.querySelector('p')!
     expect(element.style.color).toBe('rgb(224, 62, 62)')
-    expect(element.style.backgroundColor).toBe('rgb(221, 235, 241)')
+    expect(element.style.backgroundColor).toBe('var(--tbr-document-background-blue, #DDEBF1)')
     expect(element.getAttribute('data-text-alignment')).toBe('center')
     expect(element.style.fontSize).toBe('')
   })
@@ -2216,7 +2268,7 @@ describe('formatted HTML clipboard paste', () => {
     const blocks = mode === 'confirmed' ? snapshot : source
     await act(async () => root.render(<TextBlockRedactor {...{ noteId, storage, deliver, onInitialDocument, blocks }} />))
     expect(onInitialDocument).toHaveBeenCalledExactlyOnceWith(snapshot)
-    expect(host.querySelector('h2')?.style.backgroundColor).toBe('rgb(221, 235, 241)')
+    expect(host.querySelector('h2')?.style.backgroundColor).toBe('var(--tbr-document-background-blue, #DDEBF1)')
   })
 
   it.each([true, false])('keeps styled neighbors and code whitespace with allowCodeBlockCreation=%s', async allowCodeBlockCreation => {
@@ -2811,7 +2863,7 @@ describe('TextBlockRedactor', () => {
     const menu = colorMenu()
     const preview = trigger.querySelector('span')!
     expect(preview.style.color).toBe('')
-    expect(preview.style.backgroundColor).toBe('rgb(251, 243, 219)')
+    expect(preview.style.backgroundColor).toBe('var(--tbr-document-background-yellow, #FBF3DB)')
     expect(colorSection('Цвет текста').textContent).toContain('Разные цвета')
     expect(colorSection('Цвет текста').querySelector('[aria-checked="true"]')).toBeNull()
     expect(colorOption(colorSection('Подложка текста'), 'Жёлтый').getAttribute('aria-checked')).toBe('true')
@@ -2870,13 +2922,13 @@ describe('TextBlockRedactor', () => {
     await act(async () => root.render(<TextBlockRedactor blocks={[server]} {...{ noteId, storage, deliver, onChange }} />))
     expect(host.querySelector('[data-tbr-color="textColor"]')).toBeNull()
     const background = host.querySelector<HTMLElement>('[data-tbr-color="backgroundColor"]')!
-    expect(background.style.backgroundColor).toBe('rgb(221, 235, 241)')
+    expect(background.style.backgroundColor).toBe('var(--tbr-document-background-blue, #DDEBF1)')
     expect(onChange).not.toHaveBeenCalled()
     await selectParagraph(0)
     const trigger = formatButton('Цвета')
     const preview = trigger.querySelector('span')!
     expect(preview.style.color).toBe('')
-    expect(preview.style.backgroundColor).toBe('rgb(221, 235, 241)')
+    expect(preview.style.backgroundColor).toBe('var(--tbr-document-background-blue, #DDEBF1)')
     await act(async () => {
       expect(trigger.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }))).toBe(false)
       trigger.click()
@@ -2922,7 +2974,7 @@ describe('TextBlockRedactor', () => {
       ],
     }])
     const mark = host.querySelector<HTMLElement>('[data-tbr-color="backgroundColor"]')
-    expect(mark?.style.backgroundColor).toBe('rgb(251, 243, 219)')
+    expect(mark?.style.backgroundColor).toBe('var(--tbr-document-background-yellow, #FBF3DB)')
   })
 
   it('aligns a mixed selection beginning in a quote and sends one batch', async () => {

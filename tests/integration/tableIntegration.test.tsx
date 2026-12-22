@@ -102,11 +102,13 @@ describe('TextBlockRedactor table integration', () => {
     expect(renderedTable()?.querySelector('th a strong')?.textContent ?? renderedTable()?.querySelector('th strong a')?.textContent).toBe('Link')
     expect(renderedTable()?.querySelector('col')?.style.width).toBe('160px')
     expect(renderedTable()?.closest('[data-tbr-theme="dark"]')).not.toBeNull()
-    expect(renderedTable()?.querySelector('th')?.style.backgroundColor).toBe('rgb(251, 243, 219)')
+    expect(renderedTable()?.closest<HTMLElement>('[data-tbr-theme]')?.style.getPropertyValue('--tbr-document-background-yellow')).toBe('#51420D')
+    expect(renderedTable()?.querySelector('th')?.style.backgroundColor).toBe('var(--tbr-document-background-yellow, #FBF3DB)')
     await act(async () => root.render(<TextBlockRedactor noteId="styled" blocks={blocks} onChange={onChange}
       onInitialDocument={onInitialDocument} theme="light" background="surface" storage={storage} deliver={deliver} />))
     expect(renderedTable()?.closest('[data-tbr-theme="light"]')).not.toBeNull()
-    expect(renderedTable()?.querySelector('th')?.style.backgroundColor).toBe('rgb(251, 243, 219)')
+    expect(renderedTable()?.closest<HTMLElement>('[data-tbr-theme]')?.style.getPropertyValue('--tbr-document-background-yellow')).toBe('#FBF3DB')
+    expect(renderedTable()?.querySelector('th')?.style.backgroundColor).toBe('var(--tbr-document-background-yellow, #FBF3DB)')
     expect(onChange).not.toHaveBeenCalled()
     await act(async () => {
       const instance = editor()
@@ -172,7 +174,7 @@ describe('TextBlockRedactor table integration', () => {
     cell.content = [{ type: 'text', text: 'Дата', styles: { bold: true } }]
     const blocks = [createParagraph(firstId), original, createParagraph(lastId)]
     const onChange = vi.fn()
-    await act(async () => root.render(<TextBlockRedactor noteId="fills" blocks={blocks} onChange={onChange} />))
+    await act(async () => root.render(<TextBlockRedactor noteId="fills" blocks={blocks} onChange={onChange} theme="dark" />))
     const from = cellTextPosition(1, 1)
     const selectWord = () => act(async () => { editor().commands.setTextSelection({ from, to: from + 4 }) })
     const latest = (): typeof original => onChange.mock.lastCall![0][1]
@@ -187,7 +189,12 @@ describe('TextBlockRedactor table integration', () => {
       expect(actions.map(item => item.textContent)).not.toContain('Цвет текста')
       const label = `Заливка ${scope}`
       await click(actions.find(item => item.textContent === label)!)
-      await click(items(label).find(item => item.textContent === color)!)
+      const option = items(label).find(item => item.textContent === color)!
+      if (color === 'Жёлтый') {
+        expect(option.querySelector<HTMLElement>('span')?.style.backgroundColor).toBe('var(--tbr-document-background-yellow, #FBF3DB)')
+        expect(option.closest<HTMLElement>('[data-tbr-theme]')?.style.getPropertyValue('--tbr-document-background-yellow')).toBe('#51420D')
+      }
+      await click(option)
     }
     async function format(section: 'Цвет текста' | 'Подложка текста', color: string) {
       await selectWord()
@@ -228,7 +235,7 @@ describe('TextBlockRedactor table integration', () => {
     expect(saved[1].props.textColor).toBe('brown')
     const rendered = renderedTable()!.querySelectorAll('tr')[1].cells[1]
     expect(rendered.style.color).toBe('rgb(11, 110, 153)')
-    expect(rendered.style.backgroundColor).toBe('rgb(244, 223, 235)')
+    expect(rendered.style.backgroundColor).toBe('var(--tbr-document-background-pink, #F4DFEB)')
     expect(rendered.querySelector('[data-tbr-color="textColor"]')).toBeNull()
     expect(rendered.querySelector('[data-tbr-color="backgroundColor"]')?.getAttribute('data-tbr-color-value')).toBe('green')
   })

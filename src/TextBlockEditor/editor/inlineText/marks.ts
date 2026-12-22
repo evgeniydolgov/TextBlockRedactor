@@ -1,6 +1,6 @@
 import { Mark } from '@tiptap/core'
 import { inlineColors, inlineStyleNames, type InlineStyle } from './model'
-import { displayColor } from './colorPalette'
+import { displayEditorColor } from './colorPalette'
 
 export const inlineFormattingGroup = 'inlineFormatting'
 
@@ -29,7 +29,7 @@ const colorMarks = inlineColors.map(name => Mark.create({
   parseHTML: () => [{ tag: `span[data-tbr-color="${name}"]` }],
   renderHTML({ mark }) {
     const { value } = mark.attrs
-    const color = typeof value === 'string' ? displayColor(name, value) : undefined
+    const color = typeof value === 'string' ? displayEditorColor(name, value) : undefined
     const property = name === 'textColor' ? 'color' : 'background-color'
     return ['span', {
       'data-tbr-color': name,

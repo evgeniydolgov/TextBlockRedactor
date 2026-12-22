@@ -1,6 +1,6 @@
 import { useCallback, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react'
 import { useToolbarPopover } from '../formattingToolbar/useToolbarPopover'
-import { colorPalette, displayColor, isPaletteColor, type PaletteColor } from './colorPalette'
+import { colorPalette, displayEditorColor, isPaletteColor, type PaletteColor } from './colorPalette'
 import type { InlineColorStatus } from './formatting'
 import type { InlineColor } from './model'
 import styles from './InlineColorControls.module.css'
@@ -20,7 +20,7 @@ function currentLabel(status: InlineColorStatus | undefined) {
 }
 
 function previewColor(channel: InlineColor, status: InlineColorStatus | undefined) {
-  return status?.kind === 'value' && status.value !== null ? displayColor(channel, status.value) : undefined
+  return status?.kind === 'value' && status.value !== null ? displayEditorColor(channel, status.value) : undefined
 }
 
 type Props = {
@@ -140,7 +140,7 @@ export function InlineColorControls({ status, viewportRef, floatingToolbar, onOp
                         <span className={styles.preview} aria-hidden="true"
                           style={{
                             [channel === 'textColor' ? 'color' : 'backgroundColor']: color === null
-                              ? undefined : colorPalette[color][channel],
+                              ? undefined : displayEditorColor(channel, color),
                           }}
                         >А</span>
                         <span className={styles.label}>{color === null ? automatic : colorPalette[color].label}</span>
