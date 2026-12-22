@@ -963,18 +963,46 @@ src/TextBlockEditor/
   storage.ts
 ```
 
-Установите библиотечные зависимости в проекте приложения. Приведены версии
-из [package.json](../package.json), на которых выполняются локальные проверки.
+Обеспечьте доступность библиотечных зависимостей в проекте приложения.
+Приведены версии из [package.json](../package.json), на которых выполняются
+локальные проверки.
 
 | Зависимость | Версия |
 | --- | --- |
 | `react`, `react-dom` | `^19.2.8` |
-| `@tiptap/core`, `@tiptap/react`, `@tiptap/pm`, `@tiptap/extension-document`, `@tiptap/extension-paragraph`, `@tiptap/extension-text` | `3.35.1` для всех шести |
+| `@tiptap/core`, `@tiptap/react`, `@tiptap/pm`, `@tiptap/extension-document`, `@tiptap/extension-paragraph`, `@tiptap/extension-text` | `3.31.3` для всех шести |
 | `uuid` | `14.0.2` |
 | `typescript` | `~6.0.2` локально, `5.9.3` в принимающем приложении |
 | `@types/react`, `@types/react-dom` | `^19.2.18`, `^19.2.7` |
 
 Используйте общий React/ReactDOM приложения и согласованные версии Tiptap.
+Если Tiptap предоставляет SDK UI, импорты редактора должны разрешаться
+из этого же набора пакетов версии 3.31.3. Сборке и TypeScript приложения
+должны быть доступны все шесть пакетов из таблицы и подпути
+`@tiptap/pm/commands`, `@tiptap/pm/history`, `@tiptap/pm/keymap`,
+`@tiptap/pm/model`, `@tiptap/pm/state`, `@tiptap/pm/tables`,
+`@tiptap/pm/transform`, `@tiptap/pm/view`.
+У `@tiptap/react` также есть необязательные зависимости
+`@tiptap/extension-bubble-menu` и `@tiptap/extension-floating-menu`.
+Они закреплены на 3.31.3 в локальном lock-файле.
+
+В корне принимающего приложения проверьте дерево зависимостей командой
+
+```sh
+npm ls @tiptap/core @tiptap/react @tiptap/pm @tiptap/extension-document @tiptap/extension-paragraph @tiptap/extension-text @tiptap/extension-bubble-menu @tiptap/extension-floating-menu prosemirror-model prosemirror-state prosemirror-view prosemirror-transform prosemirror-tables prosemirror-history --all
+```
+
+Для используемых пакетов Tiptap ожидается версия 3.31.3, для каждого
+используемого пакета ProseMirror — один экземпляр с его собственной версией.
+Сверьте разрешение импортов в сборке приложения и проверьте её типы.
+Отдельная установка зависимостей внутри `src/TextBlockEditor/` не требуется.
+
+Локально на Tiptap 3.31.3 проверены сборка, публичный вход в TypeScript
+6.0.3 и 5.9.3, групповое перемещение блоков с Undo/Redo и сохранением UUID,
+передача диапазона изменений и заливка нескольких ячеек. Фактическое
+разрешение зависимостей из SDK UI и работа в принимающем приложении
+требуют проверки в его окружении.
+
 В конфигурации TypeScript нужны TSX, JSX runtime React, DOM, ESM, возможности
 ES2023, разрешение импортов с подпутями библиотек и типы для `*.module.css`.
 Локальная конфигурация использует `moduleResolution: bundler` и `vite/client`.
